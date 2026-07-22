@@ -28,7 +28,7 @@ use resolvematrix::{
 };
 use ruma::{
 	CanonicalJsonObject, CanonicalJsonValue, EventId, OwnedEventId, OwnedRoomId,
-	OwnedRoomOrAliasId, OwnedServerName, RoomId, RoomVersionId, UInt,
+	OwnedRoomOrAliasId, OwnedServerName, OwnedUserId, RoomId, RoomVersionId, UInt,
 	api::federation::event::get_room_state,
 	events::{AnyStateEvent, StateEventType},
 	serde::Raw,
@@ -1303,6 +1303,29 @@ impl crate::Context<'_> {
 			let is_stale = if stale_map.contains(server_name) { "Yes" } else { "No" };
 			self.write_str(&format!("| {server_name} | {retries} | {retry_at} | {is_stale} |\n"))
 				.await?;
+		}
+
+		Ok(())
+	}
+	
+	pub(super) async fn recalculate_presence_recipients(&self, user_id: OwnedUserId) -> Result {
+		match self
+			.services
+			.presence
+			.calculate_and_persist_recipient_users(&user_id)
+			.await
+		{
+			| Some((stream_id, delta)) => {
+				self.write_str(&format!(
+					"Recalculated presence recipients for {user_id} at stream ID {stream_id}."
+				))
+				.await?;
+				self.write_str(&format!("Delta:\n{delta:#?}")).await?;
+			},
+			| None => {
+				self.write_str(&format!("No changes to presence recipients for {user_id}."))
+					.await?;
+			},
 		}
 
 		Ok(())

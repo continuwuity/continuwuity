@@ -1,5 +1,5 @@
 use clap::Subcommand;
-use conduwuit::Result;
+use conduwuit::{Result, config::experiments::ToggledExperiment};
 use futures::StreamExt;
 use ruma::OwnedUserId;
 
@@ -19,6 +19,12 @@ pub enum PresenceCommand {
 	PresenceSince {
 		/// UNIX timestamp since (u64)
 		since: u64,
+	},
+
+	/// Returns the list of users allowed to see a given user's presence.
+	GetRecipientUsers {
+		/// Full user ID
+		user_id: OwnedUserId,
 	},
 }
 
@@ -42,6 +48,19 @@ pub(super) async fn process(subcommand: PresenceCommand, context: &Context<'_>) 
 				.map(|(user_id, count, bytes)| (user_id.to_owned(), count, bytes.to_vec()))
 				.collect()
 				.await;
+			let query_time = timer.elapsed();
+
+			write!(context, "Query completed in {query_time:?}:\n\n```rs\n{results:#?}\n```")
+		},
+		| PresenceCommand::GetRecipientUsers { .. }
+			if !services.config.experiments.msc4495.is_enabled() =>
+		{
+			write!(context, "This command requires MSC4495 to be enabled.")
+		},
+		| PresenceCommand::GetRecipientUsers { user_id } => {
+			let timer = tokio::time::Instant::now();
+
+			let results = services.presence.get_recipients(&user_id).await;
 			let query_time = timer.elapsed();
 
 			write!(context, "Query completed in {query_time:?}:\n\n```rs\n{results:#?}\n```")
