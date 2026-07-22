@@ -1307,7 +1307,7 @@ impl crate::Context<'_> {
 
 		Ok(())
 	}
-	
+
 	pub(super) async fn recalculate_presence_recipients(&self, user_id: OwnedUserId) -> Result {
 		match self
 			.services

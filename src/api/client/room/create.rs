@@ -5,7 +5,9 @@ use std::{
 
 use axum::extract::State;
 use conduwuit::{
-	Err, Error, Result, debug, debug_info, err, info,
+	Err, Error, Result,
+	config::experiments::ToggledExperiment,
+	debug, debug_info, err, info,
 	matrix::{StateKey, pdu::PartialPdu},
 	trace,
 	utils::{self, to_canonical_object},
@@ -35,6 +37,7 @@ use ruma::{
 			member::{MembershipState, RoomMemberEventContent},
 			name::RoomNameEventContent,
 			power_levels::RoomPowerLevelsEventContent,
+			presence_sharing::{PresenceSharingHint, RoomPresenceSharingEventContent},
 			server_acl::RoomServerAclEventContent,
 			topic::RoomTopicEventContent,
 		},
@@ -527,6 +530,17 @@ pub(crate) async fn create_room_route(
 		server_initial_state.push(PartialPdu::state(
 			String::new(),
 			&RoomServerAclEventContent::new(true, vec!["*".to_owned()], deny_list),
+		));
+	}
+
+	if services.config.experiments.msc4495.is_enabled() {
+		server_initial_state.push(PartialPdu::state(
+			String::new(),
+			&RoomPresenceSharingEventContent::new(match preset {
+				| RoomPreset::PrivateChat | RoomPreset::TrustedPrivateChat =>
+					PresenceSharingHint::Suggest,
+				| _ => PresenceSharingHint::Forbid,
+			}),
 		));
 	}
 

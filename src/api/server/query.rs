@@ -1,5 +1,5 @@
 use axum::extract::State;
-use conduwuit::{Err, Result, err, config::experiments::ToggledExperiment};
+use conduwuit::{Err, Result, config::experiments::ToggledExperiment, err};
 use futures::StreamExt;
 use rand::seq::SliceRandom;
 use ruma::{
