@@ -396,6 +396,7 @@ features = [
     "unstable-msc4480",
     "unstable-msc4466",
     "unstable-msc4494",
+    "unstable-msc4495",
     "unstable-msc4484",
     "unstable-msc4540",
     "unstable-msc4560",

@@ -118,6 +118,19 @@ pub struct Experiments {
 	/// default: false
 	#[serde(default)]
 	pub msc4494: SimpleExperiment,
+	/// MSC4495: Selective Presence
+	///
+	/// Allows users to select which users should have access to their presence.
+	/// Selective Presence aims to improve both the performance of distributing
+	/// presence alongside giving users more control over their privacy.
+	///
+	/// Requires a supporting client to be useful. Enabling Selective Presence
+	/// will disable presence sharing by default, so users will not send
+	/// presence to anyone unless they explicitly allowlist users.
+	///
+	/// https://github.com/matrix-org/matrix-spec-proposals/pull/4495
+	#[serde(default)]
+	pub msc4495: SimpleExperiment,
 	/// MSC4556: Notary request limits
 	///
 	/// Creates a new key notary server route that has stricter limits on how

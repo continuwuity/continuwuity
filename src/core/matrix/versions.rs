@@ -56,5 +56,10 @@ pub fn unstable_features(experiments: &Experiments) -> BTreeMap<String, bool> {
 		// Delayed events (https://github.com/matrix-org/matrix-spec-proposals/pull/4140)
 		// Proposal merged, expected for spec v1.20/v2.0
 		("org.matrix.msc4140.stable".to_owned(), true),
+		// Selective Presence (https://github.com/matrix-org/matrix-spec-proposals/pull/4495)
+		(
+			"org.continuwuity.presence_v2.msc4495".to_owned(),
+			experiments.msc4495.is_enabled(),
+		),
 	])
 }
