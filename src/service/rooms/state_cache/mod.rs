@@ -1,7 +1,10 @@
 mod update;
 mod via;
 
-use std::{collections::HashMap, sync::Arc};
+use std::{
+	collections::{HashMap, HashSet},
+	sync::Arc,
+};
 
 use conduwuit::{
 	Pdu, Result, SyncRwLock,
@@ -9,7 +12,11 @@ use conduwuit::{
 	utils::{ReadyExt, stream::TryIgnore},
 };
 use database::{Deserialized, Ignore, Interfix, Map};
-use futures::{Stream, StreamExt, future::join5, pin_mut};
+use futures::{
+	Stream, StreamExt,
+	future::{join5, ready},
+	pin_mut,
+};
 use ruma::{
 	OwnedRoomId, OwnedServerName, OwnedUserId, RoomId, ServerName, UserId,
 	events::{AnyStrippedStateEvent, room::member::MembershipState},
@@ -189,6 +196,24 @@ impl Service {
 		self.server_rooms(server)
 			.any(async |room_id| self.is_joined(user_id, &room_id).await)
 			.await
+	}
+
+	/// Returns all servers that can see a user by sharing at least one room.
+	pub async fn servers_seeing_user(&self, user_id: &UserId) -> HashSet<OwnedServerName> {
+		let mut servers = HashSet::new();
+		let rooms_joined = self.rooms_joined(user_id);
+		pin_mut!(rooms_joined);
+
+		while let Some(room_id) = rooms_joined.next().await {
+			self.room_servers(&room_id)
+				.for_each(|server| {
+					servers.insert(server);
+					ready(())
+				})
+				.await;
+		}
+
+		servers
 	}
 
 	/// Returns true if user_a and user_b share at least one room.
