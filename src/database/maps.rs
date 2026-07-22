@@ -171,6 +171,10 @@ pub(super) static MAPS: &[Descriptor] = &[
 		..descriptor::SEQUENTIAL_SMALL
 	},
 	Descriptor {
+		name: "userid_presencerecipients",
+		..descriptor::RANDOM
+	},
+	Descriptor {
 		name: "readreceiptid_readreceipt",
 		..descriptor::RANDOM
 	},
