@@ -6,12 +6,11 @@ use std::{
 };
 
 use conduwuit::{
-	Err, Result, at, debug_error, err, info,
+	Err, EventTypeExt, Result, at, debug_error, err, info,
 	matrix::{
 		Event, StateKey,
 		pdu::{PduEvent, PduId, RawPduId},
 	},
-	state_res::EventTypeExt,
 	trace, utils,
 	utils::{
 		stream::{BroadbandExt, IterStream, ReadyExt},

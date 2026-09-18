@@ -8,7 +8,7 @@ use axum::extract::State;
 use conduwuit::{
 	Err, Error, Result, at, debug_warn, error, extract_variant, is_equal_to,
 	matrix::{
-		Event, TypeStateKey,
+		Event, StateKey,
 		pdu::{PduCount, PduEvent, sticky},
 	},
 	result::LogErr,
@@ -64,7 +64,7 @@ use crate::{
 };
 
 type SyncInfo<'a> = (&'a UserId, &'a DeviceId, u64, &'a sync_events::msc4186::Request);
-type TodoRooms = BTreeMap<OwnedRoomId, (BTreeSet<TypeStateKey>, usize, u64)>;
+type TodoRooms = BTreeMap<OwnedRoomId, (BTreeSet<(StateEventType, StateKey)>, usize, u64)>;
 type KnownRooms = BTreeMap<String, BTreeMap<OwnedRoomId, u64>>;
 type KnownRoomUpdates = BTreeMap<String, BTreeSet<OwnedRoomId>>;
 
@@ -1229,7 +1229,7 @@ async fn push_sticky_event(
 async fn collect_required_state(
 	services: &Services,
 	room_id: &RoomId,
-	required_state_request: &BTreeSet<TypeStateKey>,
+	required_state_request: &BTreeSet<(StateEventType, StateKey)>,
 ) -> Vec<Raw<AnySyncStateEvent>> {
 	let mut required_state = Vec::new();
 	let mut wildcard_types: HashSet<&StateEventType> = HashSet::new();

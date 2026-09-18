@@ -7,7 +7,7 @@ use conduwuit::{
 	matrix::{Event, StateKey},
 	metrics::KeyValue,
 	result::FlatOk,
-	state_res, trace,
+	trace,
 	utils::hash::sha256,
 	warn,
 };
@@ -20,6 +20,7 @@ use ruma::{
 	},
 	events::{StateEventType, room::member::MembershipState},
 	room_version_rules::RoomVersionRules,
+	state_res,
 };
 use serde::Deserialize;
 use service::Services;
@@ -163,14 +164,14 @@ async fn create_invite(
 		}
 
 		let invite_pdu = PduEvent::from_id_val(&body.event_id, signed_event.clone())?;
-		if !services
+		if let Err(rejection_reason) = services
 			.rooms
 			.event_handler
-			.current_state_check_6(&invite_pdu, &room_version_rules, &create_event)
-			.await?
+			.current_state_check_6(&invite_pdu, &room_version_rules)
+			.await
 		{
 			return Err!(Request(Forbidden(
-				"Invite is not authorised by the current room state."
+				"Invite is not authorised by the current room state: {rejection_reason}"
 			)));
 		}
 
@@ -476,18 +477,14 @@ pub(crate) async fn validate_invite_create_event(
 	pdu: &PduEvent,
 	room_version_rules: &RoomVersionRules,
 ) -> Result {
-	if !state_res::auth_check(
-		room_version_rules,
+	if let Err(msg) = state_res::check_state_independent_auth_rules(
+		&room_version_rules.authorization,
 		pdu,
-		|_, _| async {
+		|_| -> Option<conduwuit::Pdu> {
 			unreachable!("No state should be fetched when processing a lone create event");
 		},
-		pdu,
-	)
-	.await
-	.unwrap_or_default()
-	{
-		return Err!(Request(InvalidParam("m.room.create event fails auth check")));
+	) {
+		return Err!(Request(InvalidParam("m.room.create event fails auth check: {msg}")));
 	}
 
 	let can_federate = pdu.get_content::<MFederate>()?.mfederate;
