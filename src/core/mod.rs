@@ -22,7 +22,7 @@ pub use conduwuit_build_metadata as build_metadata;
 pub use config::Config;
 pub use error::Error;
 pub use info::version::*;
-pub use matrix::{Event, EventTypeExt, Pdu, PduCount, PduEvent, PduId, pdu, state_res};
+pub use matrix::{Event, EventTypeExt, Pdu, PduCount, PduEvent, PduId, pdu};
 pub use parking_lot::{
 	MappedMutexGuard as SyncMappedMutexGuard, Mutex as SyncMutex, MutexGuard as SyncMutexGuard,
 	RwLock as SyncRwLock, RwLockReadGuard as SyncRwLockReadGuard,

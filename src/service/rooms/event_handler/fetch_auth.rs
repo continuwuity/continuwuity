@@ -1,6 +1,6 @@
 use std::collections::{HashMap, hash_map};
 
-use conduwuit::{Err, Event, EventTypeExt, PduEvent, Result, err, warn};
+use conduwuit::{Err, Event, EventTypeExt, PduEvent, Result, debug_info, err, warn};
 use ruma::{
 	OwnedEventId, ServerName, api::federation::authorization::get_event_authorization,
 	room_version_rules::RoomVersionRules,
@@ -107,12 +107,8 @@ impl super::Service {
 		// can correctly detect if one of them is rejected. We don't remove
 		// the event from the map in case the caller incorrectly then
 		// identifies that event as missing, rather than rejected.
-		self.authorise_remote_auth_chain(
-			&auth_chain_map,
-			room_version_rules,
-			create_event.as_pdu(),
-		)
-		.await?;
+		self.authorise_remote_auth_chain(&auth_chain_map, room_version_rules)
+			.await?;
 
 		Ok(auth_chain_map)
 	}
@@ -122,15 +118,11 @@ impl super::Service {
 	///
 	/// An empty `Ok` is returned unless the auth chain is missing required
 	/// events (which means the remote server returned an invalid response).
-	async fn authorise_remote_auth_chain<Pdu>(
+	async fn authorise_remote_auth_chain(
 		&self,
 		auth_chain_map: &HashMap<OwnedEventId, PduEvent>,
 		room_version_rules: &RoomVersionRules,
-		create_event: &Pdu,
-	) -> Result<()>
-	where
-		Pdu: Event + Send + Sync,
-	{
+	) -> Result<()> {
 		let pdu_objects = auth_chain_map
 			.iter()
 			.map(|(event_id, pdu)| (event_id.clone(), pdu.to_canonical_object()))
@@ -198,15 +190,8 @@ impl super::Service {
 					},
 				}
 			}
-			if !self
-				.auth_state_check_4(
-					&pdu,
-					room_version_rules,
-					create_event.as_pdu(),
-					&auth_events_by_key,
-				)
-				.await?
-			{
+			if let Some(msg) = self.auth_state_check_4(&pdu, room_version_rules) {
+				debug_info!("Rejecting auth chain event {event_id}: {msg}");
 				self.reject_and_persist(&event_id, &pdu.to_canonical_object());
 			} else {
 				self.services
