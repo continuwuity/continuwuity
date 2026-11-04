@@ -356,8 +356,8 @@ version = "1.1.1"
 
 # Used for matrix spec type definitions and helpers
 [workspace.dependencies.ruma]
-git = "https://github.com/ruma/ruma.git"
-rev = "d6621e1355419c5ef9a7c260b28ae1c0e6722b86"
+git = "https://github.com/gingershaped/ruwuma.git"
+rev = "4eeece8f461b653d16f91064256080e8a959f584"
 features = [
     "appservice-api-c",
     "client-api",
@@ -390,6 +390,7 @@ features = [
     "unstable-msc4363",
     "unstable-msc4406",
     "unstable-msc4439",
+    "unstable-msc4322",
     "unstable-msc4354",
     "unstable-msc4388",
     "unstable-msc4480",
