@@ -12,7 +12,7 @@ pub use account::{AccessTokenStatus, AccountStatus};
 use conduwuit::{Err, Error, Result, err, utils};
 use database::Map;
 pub use device::{DeviceToken, PreviousTokenAction};
-pub use profile::ProfileFieldChange;
+pub use profile::{ProfileFieldChange, ProfileQuerier};
 use ruma::{UserId, api::error::ErrorKind, encryption::CrossSigningKey, serde::Raw};
 use serde::{Deserialize, Serialize};
 

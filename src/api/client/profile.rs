@@ -29,10 +29,18 @@ pub(crate) async fn get_profile_route(
 	State(services): State<crate::State>,
 	body: Ruma<get_profile::v3::Request>,
 ) -> Result<get_profile::v3::Response> {
-	if services.config.require_auth_for_profile_requests && body.identity.is_none() {
-		return Err!(Request(Unauthorized(
-			"This server requires authentication to access user profiles."
-		)));
+	let querying_user = body
+		.identity
+		.as_ref()
+		.and_then(|identity| identity.sender_user())
+		.into();
+
+	if !services
+		.users
+		.user_can_see_profile(&body.user_id, querying_user)
+		.await
+	{
+		return Err!(Request(Unauthorized("You cannot access this user's profile.")));
 	}
 
 	let Some(profile) = fetch_full_profile(&services, &body.user_id).await else {
@@ -46,10 +54,18 @@ pub(crate) async fn get_profile_field_route(
 	State(services): State<crate::State>,
 	body: Ruma<get_profile_field::v3::Request>,
 ) -> Result<get_profile_field::v3::Response> {
-	if services.config.require_auth_for_profile_requests && body.identity.is_none() {
-		return Err!(Request(Unauthorized(
-			"This server requires authentication to access user profiles."
-		)));
+	let querying_user = body
+		.identity
+		.as_ref()
+		.and_then(|identity| identity.sender_user())
+		.into();
+
+	if !services
+		.users
+		.user_can_see_profile(&body.user_id, querying_user)
+		.await
+	{
+		return Err!(Request(Unauthorized("You cannot access this user's profile.")));
 	}
 
 	let value = fetch_profile_field(&services, &body.user_id, body.field.clone()).await?;

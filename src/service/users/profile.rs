@@ -39,6 +39,30 @@ impl ProfileFieldChange {
 	}
 }
 
+/// The entity querying a user's profile.
+#[derive(Clone, Copy, Default)]
+pub enum ProfileQuerier<'id> {
+	/// The user owning the profile. This variant exists to improve the
+	/// ergonomics of code that looks up a user's own profile, so the user's
+	/// ID doesn't need to be passed twice.
+	Owner,
+	/// Another user, possibly but not necessarily the user owning the profile.
+	Other(&'id UserId),
+	/// An anonymous entity.
+	#[default]
+	Anonymous,
+}
+
+impl<'id> From<Option<&'id UserId>> for ProfileQuerier<'id> {
+	fn from(value: Option<&'id UserId>) -> Self {
+		if let Some(user_id) = value {
+			Self::Other(user_id)
+		} else {
+			Self::Anonymous
+		}
+	}
+}
+
 impl super::Service {
 	pub async fn set_profile_field(
 		&self,
@@ -359,5 +383,32 @@ impl super::Service {
 		self.all_profile_keys(user_id)
 			.ready_for_each(|(key, _)| self.set_profile_key(user_id, &key, None))
 			.await;
+	}
+
+	/// Check if a user can access another user's profile.
+	// This function doesn't do much of anything right now, but future MSCs that
+	// add profile access controls should be implemented here.
+	pub fn user_can_see_profile(
+		&self,
+		target_user: &UserId,
+		querying_user: ProfileQuerier<'_>,
+	) -> impl Future<Output = bool> {
+		std::future::ready(match querying_user {
+			| ProfileQuerier::Anonymous => {
+				// For unauthenticated requests we check the relevant config
+				// option.
+				!self.services.config.require_auth_for_profile_requests
+			},
+			| ProfileQuerier::Other(querying_user) if querying_user != target_user => {
+				// Currently users can't control their own profile visibility,
+				// so we always return true for authenticated
+				// requests from other users.
+				true
+			},
+			| ProfileQuerier::Owner | ProfileQuerier::Other(_) => {
+				// Users can always query their own profile.
+				true
+			},
+		})
 	}
 }
