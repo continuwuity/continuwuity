@@ -15,7 +15,6 @@ use opentelemetry_instrumentation_tower::http::server::LayerBuilder as OtelHttpL
 use tower::ServiceBuilder;
 use tower_http::{
 	catch_panic::CatchPanicLayer,
-	cors::{self, CorsLayer},
 	sensitive_headers::SetSensitiveHeadersLayer,
 	set_header::SetResponseHeaderLayer,
 	timeout::{RequestBodyTimeoutLayer, ResponseBodyTimeoutLayer, TimeoutLayer},
@@ -101,7 +100,6 @@ pub(crate) fn build(services: &Arc<Services>) -> Result<(Router, Guard)> {
 			header::CONTENT_SECURITY_POLICY,
 			HeaderValue::from_str(&CONDUWUIT_CSP.join(";"))?,
 		))
-		.layer(cors_layer(server))
 		.layer(body_limit_layer(server))
 		.layer(CatchPanicLayer::custom(move |panic| catch_panic(panic, services_.clone())));
 
@@ -145,32 +143,6 @@ fn compression_layer(server: &Server) -> tower_http::compression::CompressionLay
 	};
 
 	compression_layer
-}
-
-fn cors_layer(_server: &Server) -> CorsLayer {
-	const METHODS: [Method; 7] = [
-		Method::GET,
-		Method::HEAD,
-		Method::PATCH,
-		Method::POST,
-		Method::PUT,
-		Method::DELETE,
-		Method::OPTIONS,
-	];
-
-	let headers: [HeaderName; 5] = [
-		header::ORIGIN,
-		HeaderName::from_lowercase(b"x-requested-with").unwrap(),
-		header::CONTENT_TYPE,
-		header::ACCEPT,
-		header::AUTHORIZATION,
-	];
-
-	CorsLayer::new()
-		.allow_origin(cors::Any)
-		.allow_methods(METHODS)
-		.allow_headers(headers)
-		.max_age(Duration::from_hours(24))
 }
 
 /// Methods outside the standard set can never match a route; record them as
