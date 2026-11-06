@@ -4,10 +4,13 @@ use axum::{
 	response::Redirect,
 	routing::on,
 };
-use conduwuit_service::oauth::{
-	SessionInfo,
-	client_metadata::ClientMetadata,
-	grant::{AuthorizationCodeQuery, DeviceCodeVerifyQuery, Prompt, RequestedScopes},
+use conduwuit_service::{
+	oauth::{
+		SessionInfo,
+		client_metadata::ClientMetadata,
+		grant::{AuthorizationCodeQuery, DeviceCodeVerifyQuery, Prompt, RequestedScopes},
+	},
+	users::ProfileQuerier,
 };
 use ruma::{OwnedUserId, api::OAuthClientScope};
 use serde::{Deserialize, de::IgnoredAny};
@@ -122,7 +125,7 @@ async fn route_authorization_code(
 		scopes.retain(|scope| !existing_scopes.contains(scope));
 	}
 
-	let user_avatar = Avatar::for_local_user(&services, &user_id).await;
+	let user_avatar = Avatar::for_local_user(&services, &user_id, ProfileQuerier::Owner).await;
 
 	response!(Grant::new(
 		context,
@@ -189,7 +192,8 @@ async fn route_device_code(
 		return response!(Redirect::to(&uri));
 	};
 
-	let user_card = UserCard::for_local_user(&services, user_id.clone()).await;
+	let user_card =
+		UserCard::for_local_user(&services, user_id.clone(), ProfileQuerier::Owner).await;
 
 	match (form, query.user_code.clone()) {
 		| (None, Some(user_code)) | (Some(DeviceCodeForm::Lookup { user_code }), _) => {
@@ -220,7 +224,8 @@ async fn route_device_code(
 				scopes.retain(|scope| !existing_scopes.contains(scope));
 			}
 
-			let user_avatar = Avatar::for_local_user(&services, &user_id).await;
+			let user_avatar =
+				Avatar::for_local_user(&services, &user_id, ProfileQuerier::Owner).await;
 
 			response!(Grant::new(
 				context,

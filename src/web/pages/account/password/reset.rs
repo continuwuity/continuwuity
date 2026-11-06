@@ -5,7 +5,9 @@ use axum::{
 };
 use conduwuit_core::warn;
 use conduwuit_service::{
-	mailer::messages, threepid::session::ValidationSessions, users::HashedPassword,
+	mailer::messages,
+	threepid::session::ValidationSessions,
+	users::{HashedPassword, ProfileQuerier},
 };
 use lettre::{Address, message::Mailbox};
 use ruma::{ClientSecret, OwnedClientSecret, OwnedSessionId, UserId};
@@ -207,7 +209,8 @@ async fn route_reset_password_validate(
 				return Ok(response);
 			}
 
-			let user_card = UserCard::for_local_user(&services, user_id.clone()).await;
+			let user_card =
+				UserCard::for_local_user(&services, user_id.clone(), ProfileQuerier::Owner).await;
 
 			if let Some(form) = form {
 				if let Err(err) = form.validate() {

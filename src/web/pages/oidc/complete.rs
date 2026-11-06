@@ -10,6 +10,7 @@ use conduwuit_api::client_ip::ClientIp;
 use conduwuit_service::{
 	oauth::grant::AuthorizationCodeResponse,
 	oidc::{ClaimedLocalUser, SessionCompletionStatus},
+	users::ProfileQuerier,
 };
 use futures::FutureExt;
 use ruma::OwnedServerName;
@@ -119,8 +120,12 @@ async fn route_complete(
 					.await
 				{
 					| Ok(ClaimedLocalUser::Existing(user_id)) => {
-						let user_card =
-							UserCard::for_local_user(&services, user_id.clone()).await;
+						let user_card = UserCard::for_local_user(
+							&services,
+							user_id.clone(),
+							ProfileQuerier::Owner,
+						)
+						.await;
 
 						if let Some(password) = form.password {
 							if services

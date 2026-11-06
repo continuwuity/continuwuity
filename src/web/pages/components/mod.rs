@@ -2,7 +2,9 @@ use std::{collections::BTreeSet, time::SystemTime};
 
 use askama::{Template, filters::HtmlSafe};
 use conduwuit_core::utils;
-use conduwuit_service::{Services, oauth::client_metadata::ClientMetadata};
+use conduwuit_service::{
+	Services, oauth::client_metadata::ClientMetadata, users::ProfileQuerier,
+};
 use ruma::{
 	OwnedDeviceId, OwnedUserId, UserId,
 	api::{OAuthClientScope, client::device::Device},
@@ -25,18 +27,39 @@ pub(super) struct Avatar {
 impl HtmlSafe for Avatar {}
 
 impl Avatar {
-	pub(super) async fn for_local_user(services: &Services, user_id: &UserId) -> Self {
-		let display_name = services.users.displayname(user_id).await.ok();
+	pub(super) async fn for_local_user(
+		services: &Services,
+		user_id: &UserId,
+		querying_user: ProfileQuerier<'_>,
+	) -> Self {
+		let avatar_type = {
+			let localpart_initial = user_id
+				.localpart()
+				.chars()
+				.next()
+				.unwrap()
+				.to_ascii_uppercase();
 
-		let avatar_type = if services.users.avatar_url(user_id).await.is_ok() {
-			AvatarType::Image(profile_media_url(user_id, "avatar_url"))
-		} else if let Some(initial) = display_name
-			.as_ref()
-			.and_then(|display_name| display_name.chars().next())
-		{
-			AvatarType::Initial(initial)
-		} else {
-			AvatarType::Initial(user_id.localpart().chars().next().unwrap())
+			if services
+				.users
+				.user_can_see_profile(user_id, querying_user)
+				.await
+			{
+				let display_name = services.users.displayname(user_id).await.ok();
+
+				if services.users.avatar_url(user_id).await.is_ok() {
+					AvatarType::Image(profile_media_url(user_id, "avatar_url"))
+				} else if let Some(initial) = display_name
+					.as_ref()
+					.and_then(|display_name| display_name.chars().next())
+				{
+					AvatarType::Initial(initial)
+				} else {
+					AvatarType::Initial(localpart_initial)
+				}
+			} else {
+				AvatarType::Initial(localpart_initial)
+			}
 		};
 
 		Self { avatar_type }
@@ -97,14 +120,30 @@ impl HtmlSafe for UserCard {}
 impl UserCard {
 	const BANNER_KEY: &str = "chat.commet.profile_banner";
 
-	pub(super) async fn for_local_user(services: &Services, user_id: OwnedUserId) -> Self {
-		let display_name = services.users.displayname(&user_id).await.ok();
-		let avatar = Avatar::for_local_user(services, &user_id).await;
-		let banner = if services
+	pub(super) async fn for_local_user(
+		services: &Services,
+		user_id: OwnedUserId,
+		querying_user: ProfileQuerier<'_>,
+	) -> Self {
+		let can_see_profile = services
 			.users
-			.get_local_profile_field(&user_id, Self::BANNER_KEY.into())
-			.await
-			.is_some()
+			.user_can_see_profile(&user_id, querying_user)
+			.await;
+
+		let avatar = Avatar::for_local_user(services, &user_id, querying_user).await;
+
+		let display_name = if can_see_profile {
+			services.users.displayname(&user_id).await.ok()
+		} else {
+			None
+		};
+
+		let banner = if can_see_profile
+			&& services
+				.users
+				.get_local_profile_field(&user_id, Self::BANNER_KEY.into())
+				.await
+				.is_some()
 		{
 			Some(profile_media_url(&user_id, Self::BANNER_KEY))
 		} else {

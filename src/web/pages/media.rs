@@ -25,13 +25,14 @@ async fn get_profile_media(
 	State(services): State<crate::State>,
 	Expect(Path(ProfileMediaPath { user_id, field })): Expect<Path<ProfileMediaPath>>,
 	headers: HeaderMap,
-	requesting_user: User<true>,
+	querying_user: User<true>,
 ) -> Result {
-	if requesting_user
-		.into_session()
-		.map(|session| session.user_id)
-		.as_ref()
-		!= Some(&user_id)
+	let querying_user = querying_user.into_session().map(|session| session.user_id);
+
+	if !services
+		.users
+		.user_can_see_profile(&user_id, querying_user.as_deref().into())
+		.await
 	{
 		return Err(WebError::Forbidden(
 			"You may not access this user's profile media.".to_owned(),

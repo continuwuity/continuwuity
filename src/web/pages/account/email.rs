@@ -4,7 +4,9 @@ use axum::{
 	routing::{get, on, post},
 };
 use conduwuit_core::warn;
-use conduwuit_service::{mailer::messages, threepid::session::ValidationSessions};
+use conduwuit_service::{
+	mailer::messages, threepid::session::ValidationSessions, users::ProfileQuerier,
+};
 use lettre::{Address, message::Mailbox};
 use ruma::{ClientSecret, OwnedClientSecret, OwnedSessionId};
 use serde::{Deserialize, Serialize};
@@ -88,7 +90,7 @@ async fn route_change_email(
 	let Some(form) = form else {
 		return response!(ChangeEmail::new(
 			context.clone(),
-			UserCard::for_local_user(&services, user_id.clone()).await,
+			UserCard::for_local_user(&services, user_id.clone(), ProfileQuerier::Owner).await,
 			services
 				.threepid
 				.get_email_for_localpart(user_id.localpart())
@@ -134,7 +136,7 @@ async fn route_change_email(
 
 	response!(ChangeEmailValidate::new(
 		context,
-		UserCard::for_local_user(&services, user_id).await,
+		UserCard::for_local_user(&services, user_id.clone(), ProfileQuerier::Owner).await,
 		ChangeEmailValidateBody::ValidationPending {
 			session_id,
 			client_secret,
@@ -158,7 +160,8 @@ async fn get_change_email_validate(
 	user: User,
 ) -> Result {
 	let user_id = user.expect(LoginTarget::ChangeEmail)?;
-	let user_card = UserCard::for_local_user(&services, user_id.clone()).await;
+	let user_card =
+		UserCard::for_local_user(&services, user_id.clone(), ProfileQuerier::Owner).await;
 
 	if !services.threepid.email_requirement().may_change() {
 		return Err(WebError::Forbidden("You may not change your email address.".to_owned()));
@@ -198,7 +201,8 @@ async fn post_delete_email(
 	user: User,
 ) -> Result {
 	let user_id = user.expect(LoginTarget::ChangeEmail)?;
-	let user_card = UserCard::for_local_user(&services, user_id.clone()).await;
+	let user_card =
+		UserCard::for_local_user(&services, user_id.clone(), ProfileQuerier::Owner).await;
 
 	if !services.threepid.email_requirement().may_remove() {
 		return Err(WebError::Forbidden("You may not remove your email address.".to_owned()));

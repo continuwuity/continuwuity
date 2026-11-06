@@ -5,7 +5,7 @@ use axum::{
 	routing::get,
 };
 use conduwuit_core::utils::{IterStream, ReadyExt, stream::TryExpect};
-use conduwuit_service::threepid::EmailRequirement;
+use conduwuit_service::{threepid::EmailRequirement, users::ProfileQuerier};
 use futures::StreamExt;
 use ruma::{
 	OwnedClientSecret, OwnedDeviceId, OwnedSessionId,
@@ -82,7 +82,8 @@ async fn get_account(
 ) -> Result {
 	let user_id = user.expect(LoginTarget::Account)?;
 
-	let user_card = UserCard::for_local_user(&services, user_id.clone()).await;
+	let user_card =
+		UserCard::for_local_user(&services, user_id.clone(), ProfileQuerier::Owner).await;
 
 	if services.users.is_locked(&user_id).await.unwrap() {
 		return response!(Account::new(context, user_card, AccountBody::Locked));

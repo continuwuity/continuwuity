@@ -7,6 +7,7 @@ use axum::{
 	routing::{get, on},
 };
 use conduwuit_api::client::handle_login;
+use conduwuit_service::users::ProfileQuerier;
 use openidconnect::core::CoreAuthPrompt;
 use ruma::{
 	OwnedUserId,
@@ -125,7 +126,8 @@ async fn route_login(
 				return response!(Redirect::to(&next.unwrap_or_default().target_path()));
 			}
 
-			let user_card = UserCard::for_local_user(&services, user_id.to_owned()).await;
+			let user_card =
+				UserCard::for_local_user(&services, user_id.clone(), ProfileQuerier::Owner).await;
 
 			LoginBody::Authenticated { user_card }
 		},

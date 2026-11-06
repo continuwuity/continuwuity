@@ -1,5 +1,5 @@
 use axum::{Extension, Router, extract::State, routing::on};
-use conduwuit_service::users::HashedPassword;
+use conduwuit_service::users::{HashedPassword, ProfileQuerier};
 use ruma::UserId;
 use validator::{Validate, ValidationError, ValidationErrors};
 
@@ -73,7 +73,8 @@ async fn route_change_password(
 	}
 
 	let user_id = user.expect(LoginTarget::ChangePassword)?;
-	let user_card = UserCard::for_local_user(&services, user_id.clone()).await;
+	let user_card =
+		UserCard::for_local_user(&services, user_id.clone(), ProfileQuerier::Owner).await;
 
 	let body = if let Some(form) = form {
 		match change_password(&services, &user_id, form).await? {

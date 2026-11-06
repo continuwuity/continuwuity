@@ -1,5 +1,5 @@
 use axum::{Extension, Router, extract::State, routing::on};
-use conduwuit_service::oauth::OAuthTicket;
+use conduwuit_service::{oauth::OAuthTicket, users::ProfileQuerier};
 
 use crate::{
 	extract::PostForm,
@@ -33,7 +33,8 @@ async fn route_cross_signing_reset(
 	PostForm(form): PostForm<()>,
 ) -> Result {
 	let user_id = user.expect_recent(LoginTarget::CrossSigningReset)?;
-	let user_card = UserCard::for_local_user(&services, user_id.clone()).await;
+	let user_card =
+		UserCard::for_local_user(&services, user_id.clone(), ProfileQuerier::Owner).await;
 
 	if form.is_some() {
 		services
