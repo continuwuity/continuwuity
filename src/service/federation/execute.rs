@@ -116,7 +116,13 @@ impl super::Service {
 		level = "info",
 		skip(self, client, request, authentication),
 		fields(
-			otel.name = %span_name::<T, PathBuilderInput>(),
+			otel.name = %format_args!(
+				"{} {}",
+				T::METHOD,
+				T::PATH_BUILDER
+					.select_path(PathBuilderInput::create())
+					.unwrap_or_default()
+			),
 			otel.kind = "client",
 			http.response.status_code = tracing::field::Empty,
 			otel.status_code = tracing::field::Empty,
@@ -134,19 +140,20 @@ impl super::Service {
 		T: OutgoingRequest<PathBuilder: PathBuilder<Input<'i> = PathBuilderInput>> + Send,
 		PathBuilderInput: FederationPathBuilderInput,
 	{
-		let span = tracing::Span::current();
-
 		if !self.services.server.config.allow_federation {
-			return Err!(Config("allow_federation", "Federation is disabled."));
+			return Err!(Config("allow_federation", "Federation is disabled."))
+				.inspect_err(record_error);
 		}
 
 		if self.services.moderation.is_remote_server_forbidden(dest) {
 			return Err!(Request(Forbidden(debug_warn!(
 				"Federation with {dest} is not allowed."
-			))));
+			))))
+			.inspect_err(record_error);
 		}
 
-		self.ensure_remote_is_healthy(dest)?;
+		self.ensure_remote_is_healthy(dest)
+			.inspect_err(record_error)?;
 
 		/// How long to wait with re-resolution if a server fails to resolve
 		const UNRESOLVABLE_RETRY_AFTER: Duration = Duration::from_hours(24 * 90);
@@ -160,13 +167,19 @@ impl super::Service {
 			.inspect_err(|_| {
 				self.hit_unhealthy(dest.to_owned(), Some(UNRESOLVABLE_RETRY_AFTER));
 				self.mark_destination_stale(dest);
-			})?;
+			})
+			.map_err(Error::from)
+			.inspect_err(record_error)?;
 
-		let mut request = Request::try_from(request.try_into_http_request::<Vec<u8>>(
-			actual.base_url().as_str(),
-			authentication,
-			PathBuilderInput::create(),
-		)?)?;
+		let mut request = request
+			.try_into_http_request::<Vec<u8>>(
+				actual.base_url().as_str(),
+				authentication,
+				PathBuilderInput::create(),
+			)
+			.map_err(Error::from)
+			.and_then(|request| Request::try_from(request).map_err(Error::from))
+			.inspect_err(record_error)?;
 
 		if actual.is_override {
 			request
@@ -174,15 +187,15 @@ impl super::Service {
 				.insert(HOST, actual.host.clone().try_into()?);
 		}
 
-		self.validate_url(request.url())?;
-		self.services.server.check_running()?;
+		self.validate_url(request.url()).inspect_err(record_error)?;
+		self.services
+			.server
+			.check_running()
+			.inspect_err(record_error)?;
 
 		self.perform::<T>(dest, &actual, request, client)
 			.await
-			.inspect_err(|error| {
-				span.record("otel.status_code", "error");
-				span.record("error", tracing::field::display(error));
-			})
+			.inspect_err(record_error)
 	}
 
 	/// Actually sends the federation request, handling the response before
@@ -486,16 +499,11 @@ pub trait FederationPathBuilderInput {
 	fn create() -> Self;
 }
 
-/// Names a federation request span after the endpoint, e.g. `PUT
-/// /_matrix/federation/v1/send/{txnId}`.
-fn span_name<'i, T, PathBuilderInput>() -> String
-where
-	T: OutgoingRequest<PathBuilder: PathBuilder<Input<'i> = PathBuilderInput>>,
-	PathBuilderInput: FederationPathBuilderInput,
-{
-	T::PATH_BUILDER
-		.select_path(PathBuilderInput::create())
-		.map_or_else(|_| "fed".to_owned(), |path| format!("{} {path}", T::METHOD))
+/// Marks the current federation request span as failed.
+fn record_error(error: &Error) {
+	let span = tracing::Span::current();
+	span.record("otel.status_code", "error");
+	span.record("error", tracing::field::display(error));
 }
 
 impl FederationPathBuilderInput for () {
