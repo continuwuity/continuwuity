@@ -1,10 +1,6 @@
-use std::sync::Arc;
-
 use conduwuit::{
-	Config, Event, Server,
-	log::{Log, LogLevelReloadHandles},
+	Event,
 	matrix::{PartialPdu, PduCount},
-	metrics::Metrics,
 };
 use ruma::{
 	RoomId, UserId,
@@ -16,38 +12,11 @@ use ruma::{
 };
 use serde_json::{json, value::to_raw_value};
 
-async fn test_services() -> (Arc<crate::Services>, std::path::PathBuf) {
-	let _ = rustls::crypto::ring::default_provider().install_default();
-	let path = std::env::temp_dir()
-		.join(format!("continuwuity-relations-{:016x}", rand::random::<u64>()));
-	std::fs::create_dir(&path).unwrap();
-	let config: Config = serde_json::from_value(json!({
-		"server_name": "test.example",
-		"database_path": path,
-		"db_cache_capacity_mb": 16.0,
-		"rocksdb_write_buffer_capacity_mb": 4.0,
-		"allow_local_presence": false,
-		"dns_servers": ["127.0.0.1"],
-		"allow_invalid_tls_certificates_yes_i_know_what_the_fuck_i_am_doing_with_this_and_i_know_this_is_insecure": true
-	}))
-	.unwrap();
-	let runtime = tokio::runtime::Handle::current();
-	let server = Arc::new(Server::new(
-		config,
-		Some(runtime.clone()),
-		Log {
-			reload: LogLevelReloadHandles::default(),
-			capture: Arc::default(),
-		},
-		Metrics::new(Some(runtime), opentelemetry::global::meter("test"), None),
-	));
-	let services = crate::Services::build(server).await.unwrap();
-	(services, path)
-}
+use crate::test_utils::test_services;
 
 #[tokio::test]
 async fn recursive_relations_find_nested_annotation_through_filter() {
-	let (services, _path) = test_services().await;
+	let (services, _path, _database) = test_services().await;
 	let alice = UserId::parse("@alice:test.example").unwrap();
 
 	let bootstrap = services
