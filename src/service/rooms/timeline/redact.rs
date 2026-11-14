@@ -70,14 +70,14 @@ impl super::Service {
 			err!(Database(error!(%event_id, ?e, "Failed to convert PDU to canonical JSON")))
 		})?;
 
+		self.replace_pdu(&pdu_id, &obj).await?;
+
 		if let Some(relation) = &relation {
 			self.services
 				.pdu_metadata
 				.deindex_relation(relation, &pdu_id)
 				.await;
 		}
-
-		self.replace_pdu(&pdu_id, &obj).await?;
 
 		// So the thread isn't listed once its last event is redacted
 		if let Some(relation) = relation

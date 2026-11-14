@@ -189,7 +189,7 @@ impl Service {
 		}
 
 		let mut seen = HashSet::from([target]);
-		let mut relations = Vec::new();
+		let mut relations: Vec<(u64, RelationType)> = Vec::new();
 		let mut level = vec![target];
 		for _ in 0..=max_depth {
 			if level.is_empty() {
@@ -201,46 +201,31 @@ impl Service {
 				.copied()
 				.stream()
 				.wide_then(|target| {
-					self.relation_counts(
-						room_id,
-						target,
-						PduCount::min(),
-						Direction::Forward,
-						rel_type,
-					)
-					.collect::<Vec<_>>()
+					self.relations(room_id, target, PduCount::min(), Direction::Forward)
+						.collect::<Vec<_>>()
 				})
 				.collect()
 				.await;
 
-			level = found
+			let next: Vec<(u64, RelationType)> = found
 				.into_iter()
 				.flatten()
-				.filter(|&count| seen.insert(count))
-				.stream()
-				.wide_filter_map(|count| async move {
-					if event_type.is_none() {
-						return Some(count);
-					}
-
-					self.db
-						.get_relation_pdu(room_id, count)
-						.await
-						.filter(|(_, pdu)| event_type_matches(pdu))
-						.map(|(count, _)| count)
-				})
-				.collect()
-				.await;
-			relations.extend_from_slice(&level);
+				.filter(|&(count, _)| seen.insert(count))
+				.collect();
+			level = next.iter().map(|&(count, _)| count).collect();
+			relations.extend_from_slice(&next);
 		}
 
-		relations.retain(|&count| PduCount::Normal(count).is_after(from, dir));
+		relations.retain(|(count, rel)| {
+			PduCount::Normal(*count).is_after(from, dir)
+				&& rel_type.is_none_or(|rel_type| rel == rel_type)
+		});
 		relations.sort_unstable_by(|a, b| match dir {
-			| Direction::Forward => a.cmp(b),
-			| Direction::Backward => b.cmp(a),
+			| Direction::Forward => a.0.cmp(&b.0),
+			| Direction::Backward => b.0.cmp(&a.0),
 		});
 
-		let relations = relations.into_iter().stream();
+		let relations = relations.into_iter().map(|(count, _)| count).stream();
 		self.load_relations(user_id, room_id, relations, limit, event_type_matches)
 			.await
 	}

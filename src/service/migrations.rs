@@ -9,7 +9,7 @@ use std::{
 
 use conduwuit::{
 	Err, Error, Event, Pdu, PduCount, Result, debug, debug_info, debug_warn, err, error, info,
-	matrix::{PduEvent, RawPduId, event::relation},
+	matrix::{PduEvent, PduId, RawPduId, event::relation},
 	result::NotFound,
 	trace,
 	utils::{
@@ -252,9 +252,10 @@ migration!(stringify!($name) => $name)
 					let metadata = services.rooms.metadata.clone();
 					let state = services.rooms.state.clone();
 					let timeline = services.rooms.timeline.clone();
+					let short = services.rooms.short.clone();
 
 					services.server.runtime().spawn(async move {
-						purge_stored_aggregations(metadata, state, timeline).await;
+						purge_stored_aggregations(metadata, state, timeline, short).await;
 						db["global"].insert(b"purge_stored_aggregations", []);
 					});
 				}
@@ -1043,6 +1044,7 @@ async fn purge_stored_aggregations(
 	metadata: Arc<rooms::metadata::Service>,
 	state: Arc<rooms::state::Service>,
 	timeline: Arc<rooms::timeline::Service>,
+	short: Arc<rooms::short::Service>,
 ) {
 	type Map = BTreeMap<String, Box<serde_json::value::RawValue>>;
 
@@ -1063,14 +1065,17 @@ async fn purge_stored_aggregations(
 	let mut total_purged = 0_usize;
 	let mut all_rooms = metadata.iter_ids();
 	while let Some(room_id) = all_rooms.next().await {
+		let Ok(shortroomid) = short.get_shortroomid(&room_id).await else {
+			continue;
+		};
+
 		let mut candidates = Vec::new();
 		{
 			let mut pdus = std::pin::pin!(timeline.all_pdus(&room_id));
-			while let Some((_, pdu)) = pdus.next().await {
+			while let Some((count, pdu)) = pdus.next().await {
 				if purged_unsigned(&pdu).is_some() {
-					if let Ok(pdu_id) = timeline.get_pdu_id(pdu.event_id()).await {
-						candidates.push(pdu_id);
-					}
+					let pdu_id: RawPduId = PduId { shortroomid, shorteventid: count }.into();
+					candidates.push(pdu_id);
 				}
 			}
 		}

@@ -135,8 +135,15 @@ impl super::Service {
 		let mut latest = None;
 		for &count in replies {
 			if let Some((_, pdu)) = self.db.get_relation_pdu(room_id, count).await {
-				latest = Some(pdu);
-				break;
+				if self
+					.services
+					.state_accessor
+					.user_can_see_event(user_id, &pdu.room_id_or_hash(), pdu.event_id())
+					.await
+				{
+					latest = Some(pdu);
+					break;
+				}
 			}
 		}
 

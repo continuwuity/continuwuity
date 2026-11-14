@@ -98,6 +98,8 @@ impl Service {
 			},
 		}
 		users.push(event.sender().to_owned());
+		users.sort_unstable();
+		users.dedup();
 
 		self.update_participants(&root_id, &users)
 	}
