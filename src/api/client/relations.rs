@@ -1,7 +1,7 @@
 use axum::extract::State;
 use conduwuit::{
 	Err, Result, at, debug_warn, err,
-	matrix::{Event, event::RelationTypeEqual, pdu::PduCount},
+	matrix::{Event, pdu::PduCount},
 	utils::{IterStream, result::FlatOk, stream::WidebandExt},
 };
 use conduwuit_service::Services;
@@ -130,7 +130,9 @@ async fn paginate_relations_with_filter(
 		.timeline
 		.get_pdu(target)
 		.await
-		.map_err(|_| err!(Request(NotFound("Event not found."))))?;
+		.ok()
+		.filter(|pdu| pdu.room_id_or_hash() == room_id)
+		.ok_or_else(|| err!(Request(NotFound("Event not found."))))?;
 	// Return M_SENDER_IGNORED if the sender of base_event is ignored (MSC4406)
 	is_ignored_pdu(services, &target_pdu, sender_user).await?;
 
@@ -165,14 +167,8 @@ async fn paginate_relations_with_filter(
 			limit.saturating_add(1),
 			max_depth,
 			dir,
-			|pdu| {
-				filter_event_type
-					.as_ref()
-					.is_none_or(|kind| kind == pdu.kind())
-					&& filter_rel_type
-						.as_ref()
-						.is_none_or(|rel_type| rel_type.relation_type_equal(pdu))
-			},
+			filter_rel_type.as_ref(),
+			filter_event_type.as_ref(),
 		)
 		.await;
 

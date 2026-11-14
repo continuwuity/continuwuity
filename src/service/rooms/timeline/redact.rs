@@ -1,8 +1,12 @@
 use conduwuit::config::experiments::ToggledExperiment;
-use conduwuit_core::{Err, Result, err, matrix::event::Event, utils, warn};
-use ruma::{EventId, events::room::encrypted::Relation, signatures::content_hash};
+use conduwuit_core::{
+	Err, Result, err,
+	matrix::event::{Event, relation},
+	utils::{self},
+};
+use ruma::{EventId, events::relation::RelationType, signatures::content_hash};
 
-use super::{ExtractBody, ExtractRelatesTo};
+use super::ExtractBody;
 use crate::rooms::short::ShortRoomId;
 
 impl super::Service {
@@ -34,11 +38,7 @@ impl super::Service {
 			)));
 		}
 
-		let thread_root = match pdu.get_content::<ExtractRelatesTo>() {
-			| Ok(ExtractRelatesTo { relates_to: Relation::Thread(thread) }) =>
-				Some(thread.event_id),
-			| _ => None,
-		};
+		let relation = relation(&pdu);
 
 		if let Ok(content) = pdu.get_content::<ExtractBody>() {
 			if let Some(body) = content.body {
@@ -70,19 +70,23 @@ impl super::Service {
 			err!(Database(error!(%event_id, ?e, "Failed to convert PDU to canonical JSON")))
 		})?;
 
+		if let Some(relation) = &relation {
+			self.services
+				.pdu_metadata
+				.deindex_relation(relation, &pdu_id)
+				.await;
+		}
+
 		self.replace_pdu(&pdu_id, &obj).await?;
 
-		// So the thread's root doesn't keep the original content in its
-		// `latest_event` aggregation
-		if let Some(thread_root) = thread_root {
+		// So the thread isn't listed once its last event is redacted
+		if let Some(relation) = relation
+			&& relation.rel_type == RelationType::Thread
+		{
 			self.services
 				.threads
-				.remove_from_thread(&thread_root, &pdu)
-				.await
-				.inspect_err(|e| {
-					warn!("Failed to remove redacted event from thread {thread_root}: {e:?}");
-				})
-				.ok();
+				.remove_if_empty(&relation.event_id, shortroomid)
+				.await;
 		}
 
 		Ok(())

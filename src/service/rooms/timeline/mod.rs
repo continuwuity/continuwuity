@@ -21,8 +21,7 @@ use conduwuit_core::{
 };
 use futures::{Future, Stream, TryStreamExt, pin_mut};
 use ruma::{
-	CanonicalJsonObject, EventId, MilliSecondsSinceUnixEpoch, OwnedEventId, OwnedRoomId, RoomId,
-	api::Direction, events::room::encrypted::Relation,
+	CanonicalJsonObject, EventId, MilliSecondsSinceUnixEpoch, OwnedRoomId, RoomId, api::Direction,
 };
 use serde::Deserialize;
 use serde_json::value::RawValue as RawJsonValue;
@@ -40,23 +39,6 @@ use crate::{
 	Dep, account_data, admin, appservice, config, globals, pusher, rooms, sending, server_keys,
 	sync, users,
 };
-
-// Update Relationships
-#[derive(Deserialize)]
-struct ExtractRelatesTo {
-	#[serde(rename = "m.relates_to")]
-	relates_to: Relation,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-struct ExtractEventId {
-	event_id: OwnedEventId,
-}
-#[derive(Clone, Debug, Deserialize)]
-struct ExtractRelatesToEventId {
-	#[serde(rename = "m.relates_to")]
-	relates_to: ExtractEventId,
-}
 
 #[derive(Deserialize)]
 struct ExtractBody {

@@ -3,19 +3,37 @@ mod data;
 use std::{collections::HashSet, sync::Arc};
 
 use conduwuit::{
-	Result,
-	matrix::{PduCount, PduEvent},
+	Event, Result,
+	matrix::{
+		PduCount, PduEvent, PduId, RawPduId,
+		event::{Relation, relation},
+	},
 	result::LogErr,
 	utils::{IterStream, ReadyExt, stream::WidebandExt},
 };
-use futures::{Stream, StreamExt, future::try_join};
-use ruma::{EventId, RoomId, UserId, api::Direction};
+use futures::{Stream, StreamExt, future::join};
+use ruma::{
+	EventId, RoomId, UserId,
+	api::Direction,
+	events::{TimelineEventType, relation::RelationType},
+};
 
 use self::data::Data;
 use crate::{
 	Dep,
 	rooms::{self, short::ShortRoomId, timeline::PdusIterItem},
 };
+
+/// The short room ID and count of the pdu at `pdu_id`, if it's in the timeline
+fn pdu_position(pdu_id: RawPduId) -> Option<(ShortRoomId, u64)> {
+	let PduId { shortroomid, shorteventid } = pdu_id.into();
+
+	match shorteventid {
+		| PduCount::Normal(count) => Some((shortroomid, count)),
+		// TODO: Relations with backfilled pdus
+		| PduCount::Backfilled(_) => None,
+	}
+}
 
 pub struct Service {
 	services: Services,
@@ -26,6 +44,7 @@ struct Services {
 	short: Dep<rooms::short::Service>,
 	timeline: Dep<rooms::timeline::Service>,
 	state_accessor: Dep<rooms::state_accessor::Service>,
+	threads: Dep<rooms::threads::Service>,
 }
 
 impl crate::Service for Service {
@@ -36,6 +55,7 @@ impl crate::Service for Service {
 				timeline: args.depend::<rooms::timeline::Service>("rooms::timeline"),
 				state_accessor: args
 					.depend::<rooms::state_accessor::Service>("rooms::state_accessor"),
+				threads: args.depend::<rooms::threads::Service>("rooms::threads"),
 			},
 			db: Data::new(&args),
 		}))
@@ -45,92 +65,183 @@ impl crate::Service for Service {
 }
 
 impl Service {
-	#[tracing::instrument(skip(self, from, to), level = "debug")]
-	pub fn add_relation(&self, from: PduCount, to: PduCount) {
-		match (from, to) {
-			| (PduCount::Normal(f), PduCount::Normal(t)) => self.db.add_relation(f, t),
-			| _ => {
-				// TODO: Relations with backfilled pdus
-			},
+	/// Indexes `relation`, of the pdu at `pdu_id`, returning whether it could
+	/// be indexed
+	pub async fn index_relation(&self, relation: &Relation, pdu_id: &RawPduId) -> bool {
+		let Some((from, to)) = self.edge(pdu_id, &relation.event_id).await else {
+			return false;
+		};
+
+		self.db.add_relation(from, to, &relation.rel_type);
+		true
+	}
+
+	pub async fn deindex_relation(&self, relation: &Relation, pdu_id: &RawPduId) {
+		if let Some((from, to)) = self.edge(pdu_id, &relation.event_id).await {
+			self.db.remove_relation(from, to);
 		}
 	}
 
-	#[allow(clippy::too_many_arguments)]
-	pub async fn get_relations<'a, F>(
+	async fn edge(&self, pdu_id: &RawPduId, target: &EventId) -> Option<(u64, u64)> {
+		let (room_id, from) = pdu_position(*pdu_id)?;
+		let (target_room_id, to) = self.timeline_position(target).await?;
+
+		(room_id == target_room_id).then_some((from, to))
+	}
+
+	async fn timeline_position(&self, event_id: &EventId) -> Option<(ShortRoomId, u64)> {
+		pdu_position(self.services.timeline.get_pdu_id(event_id).await.ok()?)
+	}
+
+	fn relations(
+		&self,
+		room_id: ShortRoomId,
+		target: u64,
+		from: PduCount,
+		dir: Direction,
+	) -> impl Stream<Item = (u64, RelationType)> + Send + '_ {
+		self.db.relations(target, from, dir).wide_filter_map(
+			move |(count, rel_type)| async move {
+				let rel_type = match rel_type {
+					| Some(rel_type) => rel_type,
+					| None => self.legacy_rel_type(room_id, target, count).await?,
+				};
+
+				Some((count, rel_type))
+			},
+		)
+	}
+
+	fn relation_counts<'a>(
 		&'a self,
-		user_id: &'a UserId,
-		room_id: &'a RoomId,
-		target: &'a EventId,
+		room_id: ShortRoomId,
+		target: u64,
+		from: PduCount,
+		dir: Direction,
+		rel_type: Option<&'a RelationType>,
+	) -> impl Stream<Item = u64> + Send + 'a {
+		self.relations(room_id, target, from, dir)
+			.ready_filter_map(move |(count, indexed)| {
+				rel_type
+					.is_none_or(|rel_type| indexed == *rel_type)
+					.then_some(count)
+			})
+	}
+
+	/// The type of a relation indexed before types were stored, if its pdu is
+	/// still a relation of `target`. Older versions also indexed replies,
+	/// relations to events in other rooms, and never removed redacted ones.
+	async fn legacy_rel_type(
+		&self,
+		room_id: ShortRoomId,
+		target: u64,
+		count: u64,
+	) -> Option<RelationType> {
+		let (_, pdu) = self.db.get_relation_pdu(room_id, count).await?;
+		let relation = relation(&pdu)?;
+		let position = self.timeline_position(&relation.event_id).await?;
+
+		(position == (room_id, target)).then_some(relation.rel_type)
+	}
+
+	pub async fn has_relations(&self, target_id: &RawPduId, rel_type: &RelationType) -> bool {
+		let Some((room_id, target)) = pdu_position(*target_id) else {
+			return false;
+		};
+
+		let relations = self.relation_counts(
+			room_id,
+			target,
+			PduCount::max(),
+			Direction::Backward,
+			Some(rel_type),
+		);
+
+		std::pin::pin!(relations).next().await.is_some()
+	}
+
+	#[allow(clippy::too_many_arguments)]
+	pub async fn get_relations(
+		&self,
+		user_id: &UserId,
+		room_id: &RoomId,
+		target: &EventId,
 		from: PduCount,
 		limit: usize,
 		max_depth: u8,
 		dir: Direction,
-		matches: F,
-	) -> Vec<PdusIterItem>
-	where
-		F: Fn(&PduEvent) -> bool + Send + Sync,
-	{
+		rel_type: Option<&RelationType>,
+		event_type: Option<&TimelineEventType>,
+	) -> Vec<PdusIterItem> {
 		let Some((room_id, target)) = self.relation_target(room_id, target).await else {
 			return Vec::new();
 		};
 
+		let event_type_matches =
+			&|pdu: &PduEvent| event_type.is_none_or(|event_type| event_type == pdu.kind());
+
 		// Direct relations are already in order
 		if max_depth == 0 {
-			let counts = self.db.relation_counts(target, from, dir);
+			let counts = self.relation_counts(room_id, target, from, dir, rel_type);
 			return self
-				.load_relations(user_id, room_id, counts, limit, &matches)
+				.load_relations(user_id, room_id, counts, limit, event_type_matches)
 				.await;
 		}
 
-		let scan_from = match dir {
-			| Direction::Forward => PduCount::min(),
-			| Direction::Backward => from,
-		};
-
-		// An event can relate to two others in the tree, like a thread reply
-		// that also replies to another reply in the thread, so it's only kept
-		// and looked through the first time it's found
-		let mut seen = HashSet::new();
-		let mut counts = Vec::new();
-		let mut level: Vec<_> = self
-			.db
-			.relation_counts(target, scan_from, dir)
-			.collect()
-			.await;
-		seen.extend(level.iter().copied());
-		for _ in 0..max_depth {
+		let mut seen = HashSet::from([target]);
+		let mut relations = Vec::new();
+		let mut level = vec![target];
+		for _ in 0..=max_depth {
 			if level.is_empty() {
 				break;
 			}
 
-			let next: Vec<Vec<_>> = level
+			let found: Vec<Vec<_>> = level
 				.iter()
 				.copied()
 				.stream()
 				.wide_then(|target| {
-					self.db
-						.relation_counts(target, scan_from, dir)
-						.collect::<Vec<_>>()
+					self.relation_counts(
+						room_id,
+						target,
+						PduCount::min(),
+						Direction::Forward,
+						rel_type,
+					)
+					.collect::<Vec<_>>()
 				})
 				.collect()
 				.await;
 
-			counts.append(&mut level);
-			level = next
+			level = found
 				.into_iter()
 				.flatten()
 				.filter(|&count| seen.insert(count))
-				.collect();
-		}
-		counts.append(&mut level);
+				.stream()
+				.wide_filter_map(|count| async move {
+					if event_type.is_none() {
+						return Some(count);
+					}
 
-		counts.retain(|&count| PduCount::Normal(count).is_after(from, dir));
-		counts.sort_unstable_by(|a, b| match dir {
+					self.db
+						.get_relation_pdu(room_id, count)
+						.await
+						.filter(|(_, pdu)| event_type_matches(pdu))
+						.map(|(count, _)| count)
+				})
+				.collect()
+				.await;
+			relations.extend_from_slice(&level);
+		}
+
+		relations.retain(|&count| PduCount::Normal(count).is_after(from, dir));
+		relations.sort_unstable_by(|a, b| match dir {
 			| Direction::Forward => a.cmp(b),
 			| Direction::Backward => b.cmp(a),
 		});
 
-		self.load_relations(user_id, room_id, counts.into_iter().stream(), limit, &matches)
+		let relations = relations.into_iter().stream();
+		self.load_relations(user_id, room_id, relations, limit, event_type_matches)
 			.await
 	}
 
@@ -156,20 +267,19 @@ impl Service {
 			.await
 	}
 
-	/// The short room ID and count of `target`
+	/// The short room ID and count of `target`, if it's in the timeline of
+	/// `room_id`
 	async fn relation_target(
 		&self,
 		room_id: &RoomId,
 		target: &EventId,
 	) -> Option<(ShortRoomId, u64)> {
-		let room_id = self.services.short.get_shortroomid(room_id);
-		let target = self.services.timeline.get_pdu_count(target);
+		let (room_id, target) =
+			join(self.services.short.get_shortroomid(room_id), self.timeline_position(target))
+				.await;
+		let (room_id, (target_room_id, target)) = (room_id.ok()?, target?);
 
-		match try_join(room_id, target).await {
-			| Ok((room_id, PduCount::Normal(target))) => Some((room_id, target)),
-			// TODO: Support backfilled relations
-			| _ => None,
-		}
+		(room_id == target_room_id).then_some((room_id, target))
 	}
 
 	async fn finish_relation(

@@ -386,8 +386,8 @@ pub(super) static MAPS: &[Descriptor] = &[
 	},
 	Descriptor {
 		name: "tofrom_relation",
-		key_size_hint: Some(8),
-		val_size_hint: Some(8),
+		key_size_hint: Some(16),
+		val_size_hint: Some(12),
 		..descriptor::RANDOM_SMALL
 	},
 	Descriptor {

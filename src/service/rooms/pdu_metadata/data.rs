@@ -3,15 +3,11 @@ use std::{mem::size_of, sync::Arc};
 use conduwuit::{
 	arrayvec::ArrayVec,
 	matrix::{PduCount, PduEvent},
-	utils::{
-		ReadyExt,
-		stream::{TryIgnore, WidebandExt},
-		u64_from_u8,
-	},
+	utils::{ReadyExt, str_from_bytes, stream::TryIgnore, u64_from_u8},
 };
 use database::Map;
 use futures::{Stream, StreamExt};
-use ruma::{EventId, RoomId, api::Direction};
+use ruma::{EventId, RoomId, api::Direction, events::relation::RelationType};
 
 use crate::{
 	Dep,
@@ -21,6 +17,8 @@ use crate::{
 		timeline::{PduId, RawPduId},
 	},
 };
+
+const RELATION_KEY_SIZE: usize = size_of::<u64>() * 2;
 
 pub(super) struct Data {
 	tofrom_relation: Arc<Map>,
@@ -48,49 +46,48 @@ impl Data {
 		}
 	}
 
-	pub(super) fn add_relation(&self, from: u64, to: u64) {
-		const BUFSIZE: usize = size_of::<u64>() * 2;
-
+	pub(super) fn add_relation(&self, from: u64, to: u64, rel_type: &RelationType) {
 		let key: &[u64] = &[to, from];
-		self.tofrom_relation.aput_raw::<BUFSIZE, _, _>(key, []);
+		self.tofrom_relation
+			.aput_raw::<RELATION_KEY_SIZE, _, _>(key, rel_type.as_str());
 	}
 
-	pub(super) fn get_relations(
-		&self,
-		shortroomid: ShortRoomId,
-		target: u64,
-		from: PduCount,
-		dir: Direction,
-	) -> impl Stream<Item = (u64, PduEvent)> + Send + '_ {
-		self.relation_counts(target, from, dir)
-			.wide_filter_map(move |count| self.get_relation_pdu(shortroomid, count))
+	pub(super) fn remove_relation(&self, from: u64, to: u64) {
+		let key: &[u64] = &[to, from];
+		self.tofrom_relation.adel::<RELATION_KEY_SIZE, _>(key);
 	}
 
-	/// The counts of the direct relations of `target`, in the order of `dir`,
-	/// starting after `from`.
-	pub(super) fn relation_counts(
+	/// The counts and types of the direct relations of `target`, in the order
+	/// of `dir`, starting after `from`. The type is `None` for relations
+	/// indexed before types were stored.
+	pub(super) fn relations(
 		&self,
 		target: u64,
 		from: PduCount,
 		dir: Direction,
-	) -> impl Stream<Item = u64> + Send + '_ {
+	) -> impl Stream<Item = (u64, Option<RelationType>)> + Send + '_ {
 		let start_count = match from {
 			| PduCount::Normal(count) => count,
 			| PduCount::Backfilled(_) => 0,
 		};
-		let mut start = ArrayVec::<u8, 16>::new();
+		let mut start = ArrayVec::<u8, RELATION_KEY_SIZE>::new();
 		start.extend(target.to_be_bytes());
 		start.extend(start_count.to_be_bytes());
 		let start = start.as_slice();
 		match dir {
-			| Direction::Forward => self.tofrom_relation.raw_keys_from(start).boxed(),
-			| Direction::Backward => self.tofrom_relation.rev_raw_keys_from(start).boxed(),
+			| Direction::Forward => self.tofrom_relation.raw_stream_from(start).boxed(),
+			| Direction::Backward => self.tofrom_relation.rev_raw_stream_from(start).boxed(),
 		}
 		.ignore_err()
-		.ready_take_while(move |key| key.starts_with(&target.to_be_bytes()))
-		.map(|to_from| u64_from_u8(&to_from[8..16]))
+		.ready_take_while(move |(key, _)| key.starts_with(&target.to_be_bytes()))
+		.map(|(to_from, value)| {
+			let rel_type = str_from_bytes(value)
+				.ok()
+				.filter(|rel_type| !rel_type.is_empty());
+			(u64_from_u8(&to_from[8..16]), rel_type.map(Into::into))
+		})
 		// The scan includes `from` itself, which should be skipped
-		.ready_filter(move |&count| PduCount::Normal(count).is_after(from, dir))
+		.ready_filter(move |&(count, _)| PduCount::Normal(count).is_after(from, dir))
 	}
 
 	pub(super) async fn get_relation_pdu(

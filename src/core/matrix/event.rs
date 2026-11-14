@@ -19,7 +19,7 @@ use serde_json::{Value as JsonValue, value::RawValue as RawJsonValue};
 pub use self::{
 	filter::Matches,
 	id::*,
-	relation::{RelationTypeEqual, relation_type},
+	relation::{Relation, relation},
 	type_ext::TypeExt,
 };
 use super::{pdu::Pdu, state_key::StateKey};

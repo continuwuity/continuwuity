@@ -1,15 +1,23 @@
 use conduwuit::{
 	Event, PduEvent, Result, err,
-	matrix::{PduCount, event::relation_type},
-	utils::ReadyExt,
+	matrix::{PduCount, event::relation},
+	utils::{IterStream, ReadyExt, stream::WidebandExt},
 };
+use futures::StreamExt;
 use ruma::{
-	UserId,
+	UInt, UserId,
 	api::Direction,
-	events::relation::{
-		BundledMessageLikeRelations, BundledReference, ReferenceChunk, RelationType,
+	events::{
+		AnySyncTimelineEvent,
+		relation::{
+			BundledMessageLikeRelations, BundledReference, BundledThread, ReferenceChunk,
+			RelationType,
+		},
 	},
+	serde::Raw,
 };
+
+use crate::rooms::short::ShortRoomId;
 
 impl super::Service {
 	/// Gets bundled aggregations for an event according to the Matrix
@@ -17,6 +25,8 @@ impl super::Service {
 	/// - m.replace relations are bundled to include the most recent replacement
 	///   event.
 	/// - m.reference relations are bundled to include a chunk of event IDs.
+	/// - m.thread relations are bundled to include their count, the latest one,
+	///   and whether the user has participated.
 	#[tracing::instrument(skip(self), level = "debug")]
 	pub async fn get_bundled_aggregations(
 		&self,
@@ -35,22 +45,53 @@ impl super::Service {
 			return Ok(None);
 		};
 
+		let relations: Vec<_> = self
+			.relations(room_id, target, PduCount::max(), Direction::Backward)
+			.ready_filter(|(_, rel_type)| {
+				matches!(
+					rel_type,
+					RelationType::Replacement | RelationType::Reference | RelationType::Thread
+				)
+			})
+			.collect()
+			.await;
+
+		// Events that are themselves relations can't be thread roots
+		let can_be_root = relation(pdu).is_none();
+		let thread_replies: Vec<_> = relations
+			.iter()
+			.filter(|(_, rel_type)| can_be_root && *rel_type == RelationType::Thread)
+			.map(|&(count, _)| count)
+			.collect();
+
 		let mut replace_events = Vec::new();
 		let mut reference_events = Vec::new();
-		self.db
-			.get_relations(room_id, target, PduCount::max(), Direction::Backward)
-			.ready_for_each(|(_, relation)| match relation_type(&relation) {
-				| Some(RelationType::Replacement) => replace_events.push(relation),
-				| Some(RelationType::Reference) => reference_events.push(relation),
+		relations
+			.into_iter()
+			.filter(|(_, rel_type)| *rel_type != RelationType::Thread)
+			.stream()
+			.wide_filter_map(|(count, rel_type)| async move {
+				let (_, pdu) = self.db.get_relation_pdu(room_id, count).await?;
+				Some((rel_type, pdu))
+			})
+			.ready_for_each(|(rel_type, relation)| match rel_type {
+				| RelationType::Replacement => replace_events.push(relation),
+				| RelationType::Reference => reference_events.push(relation),
 				| _ => {},
 			})
 			.await;
 
-		if replace_events.is_empty() && reference_events.is_empty() {
+		if replace_events.is_empty() && reference_events.is_empty() && thread_replies.is_empty() {
 			return Ok(None);
 		}
 
 		let mut bundled = BundledMessageLikeRelations::<Box<serde_json::value::RawValue>>::new();
+
+		// Handle m.thread relations - count them and include the latest one
+		bundled.thread = self
+			.bundled_thread(user_id, pdu, room_id, &thread_replies)
+			.await
+			.map(Box::new);
 
 		// Handle m.replace relations - find the most recent valid one (lazy
 		// load original event)
@@ -80,6 +121,39 @@ impl super::Service {
 		// TODO: Handle other relation types (m.annotation, etc.) when specified
 
 		Ok(Some(bundled))
+	}
+
+	/// The aggregation of the thread of `root`, with the newest first in
+	/// `replies`, if it has any that can be loaded
+	async fn bundled_thread(
+		&self,
+		user_id: &UserId,
+		root: &PduEvent,
+		room_id: ShortRoomId,
+		replies: &[u64],
+	) -> Option<BundledThread> {
+		let mut latest = None;
+		for &count in replies {
+			if let Some((_, pdu)) = self.db.get_relation_pdu(room_id, count).await {
+				latest = Some(pdu);
+				break;
+			}
+		}
+
+		let latest = self.with_unsigned(user_id, latest?).await;
+		let count = replies.len().try_into().unwrap_or(UInt::MAX);
+		let participated = root.sender() == user_id
+			|| self
+				.services
+				.threads
+				.is_participant(root.event_id(), user_id)
+				.await;
+
+		let latest = latest
+			.into_format::<Raw<AnySyncTimelineEvent>>()
+			.cast_unchecked();
+
+		Some(BundledThread::new(latest, count, participated))
 	}
 
 	/// Serialize a replacement event to the bundled format
@@ -144,6 +218,10 @@ impl super::Service {
 		user_id: &UserId,
 		pdu: &mut PduEvent,
 	) -> Result<()> {
+		// Older versions stored thread aggregations in `unsigned`, which are
+		// replaced by those computed here
+		Self::remove_stored_aggregations(pdu)?;
+
 		if pdu.is_redacted() {
 			return Ok(());
 		}
@@ -156,6 +234,29 @@ impl super::Service {
 
 			Self::add_bundled_aggregations_to_unsigned(pdu, aggregations_json)?;
 		}
+
+		Ok(())
+	}
+
+	/// Removes the aggregations older versions stored in a PDU's unsigned field
+	fn remove_stored_aggregations(pdu: &mut PduEvent) -> Result<()> {
+		use serde_json::{
+			Map, Value as JsonValue,
+			value::{RawValue as RawJsonValue, to_raw_value},
+		};
+
+		let Some(unsigned) = pdu.unsigned.as_deref().map(RawJsonValue::get) else {
+			return Ok(());
+		};
+
+		if !unsigned.contains("m.relations") {
+			return Ok(());
+		}
+
+		let mut unsigned: Map<String, JsonValue> = serde_json::from_str(unsigned)
+			.map_err(|e| err!(Database("Invalid unsigned in pdu event: {e}")))?;
+		unsigned.remove("m.relations");
+		pdu.unsigned = Some(to_raw_value(&unsigned)?);
 
 		Ok(())
 	}
@@ -219,7 +320,7 @@ impl super::Service {
 	/// Check if an event is itself a replacement
 	#[inline]
 	fn is_replacement_event(event: &PduEvent) -> bool {
-		relation_type(event) == Some(RelationType::Replacement)
+		relation(event).is_some_and(|relation| relation.rel_type == RelationType::Replacement)
 	}
 
 	/// Check if event has m.new_content or is encrypted (where m.new_content

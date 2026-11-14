@@ -9,6 +9,7 @@ use std::{
 
 use conduwuit::{
 	Err, Error, Event, Pdu, PduCount, Result, debug, debug_info, debug_warn, err, error, info,
+	matrix::{PduEvent, RawPduId, event::relation},
 	result::NotFound,
 	trace,
 	utils::{
@@ -37,7 +38,7 @@ use serde_json::{Value, value::to_raw_value};
 
 use crate::{
 	Services, media, rooms,
-	rooms::{short::ShortStateHash, timeline::RawPduId},
+	rooms::short::{ShortRoomId, ShortStateHash},
 };
 
 type MigrationFn =
@@ -206,6 +207,57 @@ migration!(stringify!($name) => $name)
 					.server
 					.runtime()
 					.spawn(populate_roomts_pduid(services.db.clone(), until));
+
+				Ok(())
+			})
+		}),
+		// This is backwards compatible because old versions ignore the values
+		// of `tofrom_relation`, and relations they index are stored with empty
+		// values, which mean the rel type is unknown.
+		//
+		// Like `unembed_unsigned_info`, this can take a long time on large
+		// databases, so it runs in the background.
+		Migration("index_relation_types", |services| {
+			Box::pin(async {
+				if services.db["global"]
+					.get(b"index_relation_types")
+					.await
+					.is_not_found()
+				{
+					let db = services.db.clone();
+					let state = services.rooms.state.clone();
+					let timeline = services.rooms.timeline.clone();
+					let pdu_metadata = services.rooms.pdu_metadata.clone();
+
+					services.server.runtime().spawn(async move {
+						index_relation_types(&db, state, timeline, pdu_metadata).await;
+					});
+				}
+
+				Ok(())
+			})
+		}),
+
+		// Thread aggregations are now built when events are served, so the ones
+		// older versions stored in pdus' `unsigned` are purged. This is
+		// backwards compatible, as older versions rewrite them on thread
+		// activity.
+		Migration("purge_stored_aggregations", |services| {
+			Box::pin(async {
+				if services.db["global"]
+					.get(b"purge_stored_aggregations")
+					.await
+					.is_not_found()
+				{
+					let db = services.db.clone();
+					let metadata = services.rooms.metadata.clone();
+					let timeline = services.rooms.timeline.clone();
+
+					services.server.runtime().spawn(async move {
+						purge_stored_aggregations(metadata, timeline).await;
+						db["global"].insert(b"purge_stored_aggregations", []);
+					});
+				}
 
 				Ok(())
 			})
@@ -985,6 +1037,160 @@ async fn unembed_unsigned_info(
 	}
 
 	info!(elapsed=?start.elapsed(), total_migrated_pdus=total_migrated, "Finished migration.");
+}
+
+async fn purge_stored_aggregations(
+	metadata: Arc<rooms::metadata::Service>,
+	timeline: Arc<rooms::timeline::Service>,
+) {
+	type Map = BTreeMap<String, Box<serde_json::value::RawValue>>;
+	info!(
+		"Starting background migration to purge stored thread aggregations. This may take a long time."
+	);
+
+	let start = Instant::now();
+	let mut total_purged = 0_usize;
+	let mut all_rooms = metadata.iter_ids();
+	while let Some(room_id) = all_rooms.next().await {
+		let mut pdus = std::pin::pin!(timeline.all_pdus(&room_id));
+		let mut purged = 0_usize;
+		while let Some((_, pdu)) = pdus.next().await {
+			let Some(mut unsigned) = pdu
+				.unsigned()
+				.and_then(|u| from_raw_json_value::<Map, Error>(u).ok())
+				.filter(|unsigned| unsigned.contains_key("m.relations"))
+			else {
+				continue;
+			};
+
+			unsigned.remove("m.relations");
+
+			let mut pdu = pdu.clone();
+			pdu.unsigned = Some(to_raw_value(&unsigned).expect("unsigned must be valid JSON"));
+			let Ok(pdu_id) = timeline.get_pdu_id(pdu.event_id()).await else {
+				continue;
+			};
+			timeline
+				.replace_pdu(&pdu_id, &to_canonical_object(pdu).expect("PDU must be valid JSON"))
+				.await
+				.expect("must be able to replace PDU after purging stored aggregations");
+			purged = purged.saturating_add(1);
+		}
+		total_purged = total_purged.saturating_add(purged);
+		debug!(elapsed=?start.elapsed(), "Purged {purged} stored aggregations in {room_id}");
+	}
+
+	info!(elapsed=?start.elapsed(), total_purged, "Finished purging stored aggregations.");
+}
+
+async fn index_relation_types(
+	db: &Database,
+	state: Arc<rooms::state::Service>,
+	timeline: Arc<rooms::timeline::Service>,
+	pdu_metadata: Arc<rooms::pdu_metadata::Service>,
+) {
+	const RELATES_TO: &[u8] = b"m.relates_to";
+	const PROGRESS: &[u8] = b"index_relation_types_last_room";
+
+	info!("Starting background migration to index relation types. This may take a long time.");
+
+	let pduid_pdu = db["pduid_pdu"].clone();
+	let tofrom_relation = db["tofrom_relation"].clone();
+	let global = db["global"].clone();
+	let start = Instant::now();
+
+	let last_room: Option<OwnedRoomId> = global.get(PROGRESS).await.deserialized().ok();
+	if let Some(last_room) = &last_room {
+		info!(%last_room, "Resuming from the last room indexed");
+	}
+
+	let rooms: Vec<(OwnedRoomId, ShortRoomId)> =
+		match db["roomid_shortroomid"].stream().try_collect().await {
+			| Ok(rooms) => rooms,
+			| Err(e) => {
+				error!("Failed to list rooms while indexing relation types: {e}");
+				return;
+			},
+		};
+
+	let mut total_indexed = 0_usize;
+	for (room_id, shortroomid) in rooms {
+		if last_room
+			.as_ref()
+			.is_some_and(|last_room| room_id <= *last_room)
+		{
+			continue;
+		}
+
+		let prefix = shortroomid.to_be_bytes();
+		let mut candidates = Vec::new();
+		{
+			let mut pdus = std::pin::pin!(pduid_pdu.raw_stream_prefix(&prefix));
+			while let Some(result) = pdus.next().await {
+				let (pdu_id, pdu) = match result {
+					| Ok(pdu) => pdu,
+					| Err(e) => {
+						error!(
+							"Failed to read PDUs of {room_id} while indexing relation types: {e}"
+						);
+						return;
+					},
+				};
+
+				let has_relation = pdu
+					.windows(RELATES_TO.len())
+					.any(|window| window == RELATES_TO)
+					&& serde_json::from_slice::<PduEvent>(pdu)
+						.is_ok_and(|pdu| relation(&pdu).is_some());
+				if has_relation {
+					candidates.push(RawPduId::from(pdu_id));
+				}
+			}
+		}
+
+		let mut indexed = 0_usize;
+		for pdu_id in candidates {
+			// The pdu is read again, as one could have been redacted since it
+			// was scanned. Redactions hold the room's state lock, so holding it
+			// keeps one from happening until the pdu is reindexed.
+			let state_lock = state.mutex.lock(&*room_id).await;
+			if let Some(relation) = timeline
+				.get_pdu_from_id(&pdu_id)
+				.await
+				.ok()
+				.and_then(|pdu| relation(&pdu))
+			{
+				if pdu_metadata.index_relation(&relation, &pdu_id).await {
+					indexed = indexed.saturating_add(1);
+				}
+			}
+			drop(state_lock);
+		}
+
+		global.insert(PROGRESS, room_id.as_bytes());
+		total_indexed = total_indexed.saturating_add(indexed);
+		debug!(elapsed=?start.elapsed(), "Indexed {indexed} relations in {room_id}");
+	}
+
+	// Rows are only ever written with their rel type now, so empty ones are
+	// all from older versions
+	let mut removed = 0_usize;
+	let mut relations = std::pin::pin!(tofrom_relation.raw_stream().ignore_err());
+	while let Some((key, value)) = relations.next().await {
+		if value.is_empty() {
+			tofrom_relation.remove(key);
+			removed = removed.saturating_add(1);
+		}
+	}
+
+	global.insert(b"index_relation_types", []);
+	global.remove(PROGRESS);
+	info!(
+		elapsed=?start.elapsed(),
+		total_indexed_relations=total_indexed,
+		removed_relations=removed,
+		"Finished indexing relation types."
+	);
 }
 
 async fn drop_server_signingkeys(services: &Services) -> Result<()> {

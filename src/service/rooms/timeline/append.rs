@@ -7,7 +7,7 @@ use std::{
 use conduwuit::{
 	Result, debug, debug_warn,
 	matrix::{Event, PduEvent},
-	pdu::{Count, ShortRoomId},
+	pdu::ShortRoomId,
 	utils::{
 		IterStream, TryFutureExtExt,
 		mutex_map::Guard,
@@ -17,7 +17,10 @@ use conduwuit::{
 };
 use conduwuit_core::{
 	error,
-	matrix::pdu::{PduCount, PduId, RawPduId, sticky},
+	matrix::{
+		event::relation,
+		pdu::{PduCount, PduId, RawPduId, sticky},
+	},
 	result::LogErr,
 	utils::{self, stream::TryIgnore},
 };
@@ -28,8 +31,8 @@ use ruma::{
 	events::{
 		AnySyncTimelineEvent, GlobalAccountDataEventType, TimelineEventType,
 		push_rules::PushRulesEvent,
+		relation::RelationType,
 		room::{
-			encrypted::Relation,
 			member::{MembershipState, RoomMemberEventContent},
 			redaction::RoomRedactionEventContent,
 		},
@@ -39,7 +42,7 @@ use ruma::{
 	serde::Raw,
 };
 
-use super::{ExtractBody, ExtractRelatesTo, ExtractRelatesToEventId, RoomMutexGuard};
+use super::{ExtractBody, RoomMutexGuard};
 use crate::{
 	appservice::RegistrationInfo,
 	rooms::state_compressor::{CompressedState, HashSetCompressStateEvent},
@@ -369,7 +372,7 @@ impl super::Service {
 						);
 					})
 					.ok(),
-				self.aggregate_relations(pdu, count2),
+				self.aggregate_relations(pdu, &pdu_id),
 			);
 		}
 
@@ -657,49 +660,35 @@ impl super::Service {
 	}
 
 	/// Adds relation data to the incoming event and events it relates to.
-	async fn aggregate_relations(&self, pdu: &PduEvent, count2: Count) {
+	async fn aggregate_relations(&self, pdu: &PduEvent, pdu_id: &RawPduId) {
 		// CONCERN: If we receive events with a relation out-of-order, we never
-		// write their relation / thread. We need some kind of way to trigger
-		// when we receive this event, and potentially a way to rebuild the
-		// table entirely.
+		// write their relation / thread. The `index_relation_types` migration
+		// indexed the ones received before it ran, but we need some kind of way
+		// to trigger when we receive the event related to.
 
-		if let Ok(content) = pdu.get_content::<ExtractRelatesToEventId>() {
-			if let Ok(related_pducount) = self.get_pdu_count(&content.relates_to.event_id).await {
-				self.services
-					.pdu_metadata
-					.add_relation(count2, related_pducount);
-			}
-		}
+		let Some(relation) = relation(pdu) else {
+			return;
+		};
 
-		if let Ok(content) = pdu.get_content::<ExtractRelatesTo>() {
-			match content.relates_to {
-				| Relation::Reply(in_reply_to) => {
-					// We need to do it again here, because replies don't have
-					// event_id as a top level field
-					if let Ok(related_pducount) =
-						self.get_pdu_count(&in_reply_to.in_reply_to.event_id).await
-					{
-						self.services
-							.pdu_metadata
-							.add_relation(count2, related_pducount);
-					}
-				},
-				| Relation::Thread(thread) => {
-					self.services
-						.threads
-						.add_to_thread(&thread.event_id, pdu)
-						.await
-						.inspect_err(|e| {
-							warn!(
-								"Failed to add incoming event {} to thread {}: {e:?}",
-								pdu.event_id(),
-								thread.event_id
-							);
-						})
-						.ok();
-				},
-				| _ => {}, // TODO: Aggregate other types
-			}
+		self.services
+			.pdu_metadata
+			.index_relation(&relation, pdu_id)
+			.await;
+
+		// Other relations are aggregated when events are served
+		if relation.rel_type == RelationType::Thread {
+			self.services
+				.threads
+				.add_to_thread(&relation.event_id, pdu)
+				.await
+				.inspect_err(|e| {
+					warn!(
+						"Failed to add incoming event {} to thread {}: {e:?}",
+						pdu.event_id(),
+						relation.event_id
+					);
+				})
+				.ok();
 		}
 	}
 
