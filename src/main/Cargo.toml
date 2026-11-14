@@ -123,6 +123,7 @@ media_thumbnail = [
     "conduwuit-service/media_thumbnail",
 ]
 otlp_telemetry = [
+    "conduwuit-core/otlp_telemetry",
     "dep:tracing-opentelemetry",
     "dep:opentelemetry-otlp",
 ]

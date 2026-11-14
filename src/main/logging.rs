@@ -9,14 +9,7 @@ use conduwuit_core::{
 };
 #[cfg(feature = "otlp_telemetry")]
 use opentelemetry::trace::TracerProvider;
-use tracing::Event;
-use tracing_subscriber::{
-	EnvFilter, Layer, Registry,
-	fmt::{self, FmtContext, FormatEvent, FormatFields, format::Writer},
-	layer::SubscriberExt,
-	registry::LookupSpan,
-	reload,
-};
+use tracing_subscriber::{EnvFilter, Layer, Registry, fmt, layer::SubscriberExt, reload};
 
 #[cfg(feature = "perf_measurements")]
 pub(crate) type TracingFlameGuard =
@@ -39,10 +32,7 @@ pub(crate) fn init(
 
 	let console_layer = fmt::Layer::new()
 		.with_span_events(console_span_events)
-		.event_format(TraceIdFormat {
-			inner: ConsoleFormat::new(config),
-			enabled: config.allow_otlp,
-		})
+		.event_format(ConsoleFormat::new(config))
 		.fmt_fields(ConsoleFormat::new(config))
 		.with_writer(ConsoleWriter::new(config));
 
@@ -174,42 +164,6 @@ pub(crate) fn init(
 	}
 
 	Ok(ret)
-}
-
-/// Prefixes console log lines with the trace ID of the current span.
-struct TraceIdFormat<F> {
-	inner: F,
-	#[cfg_attr(not(feature = "otlp_telemetry"), allow(dead_code))]
-	enabled: bool,
-}
-
-impl<S, N, F> FormatEvent<S, N> for TraceIdFormat<F>
-where
-	S: tracing::Subscriber + for<'a> LookupSpan<'a>,
-	N: for<'a> FormatFields<'a> + 'static,
-	F: FormatEvent<S, N>,
-{
-	fn format_event(
-		&self,
-		ctx: &FmtContext<'_, S, N>,
-		mut writer: Writer<'_>,
-		event: &Event<'_>,
-	) -> std::fmt::Result {
-		#[cfg(feature = "otlp_telemetry")]
-		if self.enabled {
-			use opentelemetry::trace::TraceContextExt;
-			use tracing_opentelemetry::OpenTelemetrySpanExt;
-
-			let context = tracing::Span::current().context();
-			let span = context.span();
-			let span_context = span.span_context();
-			if span_context.is_valid() {
-				write!(writer, "trace_id={} ", span_context.trace_id())?;
-			}
-		}
-
-		self.inner.format_event(ctx, writer, event)
-	}
 }
 
 #[cfg(all(target_family = "unix", feature = "journald"))]

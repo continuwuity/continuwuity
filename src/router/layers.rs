@@ -236,10 +236,15 @@ fn catch_panic(
 }
 
 fn tracing_span<T>(request: &http::Request<T>) -> tracing::Span {
-	let path = request
+	let matched_path = request
 		.extensions()
 		.get::<MatchedPath>()
-		.map_or_else(|| request_path_str(request), MatchedPath::as_str);
+		.map(MatchedPath::as_str);
+	let path = matched_path.unwrap_or_else(|| request_path_str(request));
+	let name = match matched_path {
+		| Some(matched_path) => format!("{} {matched_path}", request.method()),
+		| None => request.method().to_string(),
+	};
 
 	tracing::span! {
 		parent: None,
@@ -248,7 +253,7 @@ fn tracing_span<T>(request: &http::Request<T>) -> tracing::Span {
 		ip=tracing::field::Empty,
 		method = %request.method(),
 		%path,
-		otel.name = %format_args!("{} {path}", request.method()),
+		otel.name = %name,
 		otel.kind = "server",
 		http.response.status_code = tracing::field::Empty,
 		otel.status_code = tracing::field::Empty,

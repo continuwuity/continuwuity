@@ -45,6 +45,9 @@ jemalloc_stats = [
     "tikv-jemalloc-ctl?/stats",
     "tikv-jemallocator?/stats",
 ]
+otlp_telemetry = [
+    "dep:tracing-opentelemetry",
+]
 perf_measurements = []
 release_max_log_level = [
     "tracing/max_level_trace",
@@ -106,6 +109,8 @@ tokio.workspace = true
 tokio-metrics.workspace = true
 toml.workspace = true
 tracing-core.workspace = true
+tracing-opentelemetry.optional = true
+tracing-opentelemetry.workspace = true
 tracing-subscriber.workspace = true
 tracing.workspace = true
 url.workspace = true
