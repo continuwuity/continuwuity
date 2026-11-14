@@ -50,7 +50,7 @@ use service::{
 	transactions::{FederationTxnState, TransactionError, TxnKey, WrappedTransactionResponse},
 };
 use tokio::sync::watch::{Receiver, Sender};
-use tracing::instrument;
+use tracing::{Instrument, instrument};
 
 use crate::Ruma;
 
@@ -99,10 +99,10 @@ pub(crate) async fn send_transaction_message_route(
 		},
 		| FederationTxnState::Started { receiver, sender } => {
 			// We're the first, spawn the processing task
-			services
-				.server
-				.runtime()
-				.spawn(process_inbound_transaction(services, body, txn_key, sender));
+			services.server.runtime().spawn(
+				process_inbound_transaction(services, body, txn_key, sender)
+					.instrument(tracing::Span::current()),
+			);
 			// and wait for it
 			wait_for_result(receiver).await
 		},
