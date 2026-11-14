@@ -237,7 +237,6 @@ migration!(stringify!($name) => $name)
 				Ok(())
 			})
 		}),
-
 		// Thread aggregations are now built when events are served, so the ones
 		// older versions stored in pdus' `unsigned` are purged. This is
 		// backwards compatible, as older versions rewrite them on thread
@@ -1056,7 +1055,8 @@ async fn purge_stored_aggregations(
 	}
 
 	info!(
-		"Starting background migration to purge stored thread aggregations. This may take a long time."
+		"Starting background migration to purge stored thread aggregations. This may take a \
+		 long time."
 	);
 
 	let start = Instant::now();
