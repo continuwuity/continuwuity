@@ -16,7 +16,7 @@ use crate::test_utils::test_services;
 
 #[tokio::test]
 async fn recursive_relations_find_nested_annotation_through_filter() {
-	let (services, _path, _database) = test_services().await;
+	let (services, path, _database) = test_services().await;
 	let alice = UserId::parse("@alice:test.example").unwrap();
 
 	let bootstrap = services
@@ -168,4 +168,7 @@ async fn recursive_relations_find_nested_annotation_through_filter() {
 		!recursive.iter().any(|(_, pdu)| pdu.event_id() == reply_id),
 		"the m.thread reply must be excluded by the m.annotation filter"
 	);
+
+	drop(services);
+	std::fs::remove_dir_all(path).unwrap();
 }
