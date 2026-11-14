@@ -233,7 +233,9 @@ impl super::Service {
 			return Ok(());
 		}
 
-		let bundled_aggregations = self.get_bundled_aggregations(user_id, pdu).await?;
+		// Boxed to keep this future small for callers like search
+		// (clippy::large_futures).
+		let bundled_aggregations = Box::pin(self.get_bundled_aggregations(user_id, pdu)).await?;
 
 		if let Some(aggregations) = bundled_aggregations {
 			let aggregations_json = serde_json::to_value(aggregations)
