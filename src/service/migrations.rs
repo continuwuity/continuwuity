@@ -251,10 +251,11 @@ migration!(stringify!($name) => $name)
 				{
 					let db = services.db.clone();
 					let metadata = services.rooms.metadata.clone();
+					let state = services.rooms.state.clone();
 					let timeline = services.rooms.timeline.clone();
 
 					services.server.runtime().spawn(async move {
-						purge_stored_aggregations(metadata, timeline).await;
+						purge_stored_aggregations(metadata, state, timeline).await;
 						db["global"].insert(b"purge_stored_aggregations", []);
 					});
 				}
@@ -1041,9 +1042,19 @@ async fn unembed_unsigned_info(
 
 async fn purge_stored_aggregations(
 	metadata: Arc<rooms::metadata::Service>,
+	state: Arc<rooms::state::Service>,
 	timeline: Arc<rooms::timeline::Service>,
 ) {
 	type Map = BTreeMap<String, Box<serde_json::value::RawValue>>;
+
+	fn purged_unsigned(pdu: &PduEvent) -> Option<Map> {
+		let mut unsigned = pdu
+			.unsigned()
+			.and_then(|u| from_raw_json_value::<Map, Error>(u).ok())?;
+
+		unsigned.remove("m.relations").map(|_| unsigned)
+	}
+
 	info!(
 		"Starting background migration to purge stored thread aggregations. This may take a long time."
 	);
@@ -1052,29 +1063,54 @@ async fn purge_stored_aggregations(
 	let mut total_purged = 0_usize;
 	let mut all_rooms = metadata.iter_ids();
 	while let Some(room_id) = all_rooms.next().await {
-		let mut pdus = std::pin::pin!(timeline.all_pdus(&room_id));
+		let mut candidates = Vec::new();
+		{
+			let mut pdus = std::pin::pin!(timeline.all_pdus(&room_id));
+			while let Some((_, pdu)) = pdus.next().await {
+				if purged_unsigned(&pdu).is_some() {
+					if let Ok(pdu_id) = timeline.get_pdu_id(pdu.event_id()).await {
+						candidates.push(pdu_id);
+					}
+				}
+			}
+		}
+
 		let mut purged = 0_usize;
-		while let Some((_, pdu)) = pdus.next().await {
-			let Some(mut unsigned) = pdu
-				.unsigned()
-				.and_then(|u| from_raw_json_value::<Map, Error>(u).ok())
-				.filter(|unsigned| unsigned.contains_key("m.relations"))
-			else {
+		for pdu_id in candidates {
+			// The pdu is read again, as one could have been redacted since it
+			// was scanned. Redactions hold the room's state lock, so holding it
+			// keeps a redacted pdu from being overwritten with its old content.
+			let state_lock = state.mutex.lock(&*room_id).await;
+			let Ok(mut pdu) = timeline.get_pdu_from_id(&pdu_id).await else {
+				continue;
+			};
+			let Some(unsigned) = purged_unsigned(&pdu) else {
 				continue;
 			};
 
-			unsigned.remove("m.relations");
-
-			let mut pdu = pdu.clone();
-			pdu.unsigned = Some(to_raw_value(&unsigned).expect("unsigned must be valid JSON"));
-			let Ok(pdu_id) = timeline.get_pdu_id(pdu.event_id()).await else {
-				continue;
+			let result = match to_raw_value(&unsigned) {
+				| Ok(unsigned) => {
+					pdu.unsigned = Some(unsigned);
+					match to_canonical_object(&pdu) {
+						| Ok(pdu_json) => timeline
+							.replace_pdu(&pdu_id, &pdu_json)
+							.await
+							.map_err(|e| e.to_string()),
+						| Err(e) => Err(e.to_string()),
+					}
+				},
+				| Err(e) => Err(e.to_string()),
 			};
-			timeline
-				.replace_pdu(&pdu_id, &to_canonical_object(pdu).expect("PDU must be valid JSON"))
-				.await
-				.expect("must be able to replace PDU after purging stored aggregations");
-			purged = purged.saturating_add(1);
+			drop(state_lock);
+
+			match result {
+				| Ok(()) => purged = purged.saturating_add(1),
+				| Err(e) => warn!(
+					%room_id,
+					event_id = %pdu.event_id(),
+					"Failed to purge stored aggregations: {e}"
+				),
+			}
 		}
 		total_purged = total_purged.saturating_add(purged);
 		debug!(elapsed=?start.elapsed(), "Purged {purged} stored aggregations in {room_id}");
