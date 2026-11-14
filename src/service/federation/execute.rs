@@ -114,7 +114,14 @@ impl super::Service {
 	#[tracing::instrument(
 		name = "fed",
 		level = "info",
-		skip(self, client, request, authentication)
+		skip(self, client, request, authentication),
+		fields(
+			otel.name = %span_name::<T, PathBuilderInput>(),
+			otel.kind = "client",
+			http.response.status_code = tracing::field::Empty,
+			otel.status_code = tracing::field::Empty,
+			error = tracing::field::Empty,
+		)
 	)]
 	pub async fn execute_on<'i, T, PathBuilderInput>(
 		&self,
@@ -127,6 +134,8 @@ impl super::Service {
 		T: OutgoingRequest<PathBuilder: PathBuilder<Input<'i> = PathBuilderInput>> + Send,
 		PathBuilderInput: FederationPathBuilderInput,
 	{
+		let span = tracing::Span::current();
+
 		if !self.services.server.config.allow_federation {
 			return Err!(Config("allow_federation", "Federation is disabled."));
 		}
@@ -168,7 +177,12 @@ impl super::Service {
 		self.validate_url(request.url())?;
 		self.services.server.check_running()?;
 
-		self.perform::<T>(dest, &actual, request, client).await
+		self.perform::<T>(dest, &actual, request, client)
+			.await
+			.inspect_err(|error| {
+				span.record("otel.status_code", "error");
+				span.record("error", tracing::field::display(error));
+			})
 	}
 
 	/// Actually sends the federation request, handling the response before
@@ -215,9 +229,12 @@ impl super::Service {
 			.federation_outgoing_request_duration
 			.record(elapsed.as_secs_f64(), &[KeyValue::new("outcome", outcome)]);
 		match response {
-			| Ok(response) =>
+			| Ok(response) => {
+				tracing::Span::current()
+					.record("http.response.status_code", response.status().as_u16());
 				self.handle_response::<T>(dest, actual, &method, &url, response)
-					.await,
+					.await
+			},
 			| Err(error) => {
 				// This awful wrapping hack is required because `reqwest::Error`
 				// does not implement `Clone`, but we need to convert it
@@ -467,6 +484,18 @@ fn enforce_content_type(response: &Response, expected: &str) -> Result<()> {
 /// `FederationPathBuilderInput`.
 pub trait FederationPathBuilderInput {
 	fn create() -> Self;
+}
+
+/// Names a federation request span after the endpoint, e.g. `PUT
+/// /_matrix/federation/v1/send/{txnId}`.
+fn span_name<'i, T, PathBuilderInput>() -> String
+where
+	T: OutgoingRequest<PathBuilder: PathBuilder<Input<'i> = PathBuilderInput>>,
+	PathBuilderInput: FederationPathBuilderInput,
+{
+	T::PATH_BUILDER
+		.select_path(PathBuilderInput::create())
+		.map_or_else(|_| "fed".to_owned(), |path| format!("{} {path}", T::METHOD))
 }
 
 impl FederationPathBuilderInput for () {
