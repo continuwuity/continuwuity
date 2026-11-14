@@ -102,3 +102,5 @@ User and media file counts are estimates taken from RocksDB (`rocksdb.estimate-n
 ## Grafana dashboard
 
 Import [grafana-dashboard.json](/guides/grafana-dashboard.json) under **Dashboards → New → Import**, or provision it from a file.
+
+The collapsed **Traces** row needs a Tempo-compatible data source receiving traces from `allow_otlp`. Select it in the **Traces data source** variable.

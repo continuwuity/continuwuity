@@ -1409,12 +1409,76 @@
       "type": "timeseries"
     },
     {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Seconds spent handling each route per second, excluding sync long-polling.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "lineWidth": 1,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            }
+          },
+          "min": 0,
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 40
+      },
+      "id": 55,
+      "options": {
+        "legend": {
+          "calcs": [
+            "mean",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "topk(10, sum by (http_request_method, http_route) (rate(http_server_request_duration_seconds_sum{${instance_label}=~\"$instance\", http_route!~\".*/sync\"}[$__rate_interval])))",
+          "legendFormat": "{{http_request_method}} {{http_route}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Time spent by route",
+      "type": "timeseries"
+    },
+    {
       "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 40
+        "y": 50
       },
       "id": 70,
       "title": "Incoming federation",
@@ -1485,7 +1549,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 41
+        "y": 51
       },
       "id": 16,
       "options": {
@@ -1582,7 +1646,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 41
+        "y": 51
       },
       "id": 17,
       "options": {
@@ -1701,7 +1765,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 41
+        "y": 51
       },
       "id": 18,
       "options": {
@@ -1798,7 +1862,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 49
+        "y": 59
       },
       "id": 19,
       "options": {
@@ -1895,7 +1959,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 49
+        "y": 59
       },
       "id": 20,
       "options": {
@@ -2013,7 +2077,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 49
+        "y": 59
       },
       "id": 21,
       "options": {
@@ -2130,7 +2194,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 57
+        "y": 67
       },
       "id": 22,
       "options": {
@@ -2231,7 +2295,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 57
+        "y": 67
       },
       "id": 23,
       "options": {
@@ -2328,7 +2392,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 57
+        "y": 67
       },
       "id": 24,
       "options": {
@@ -2366,7 +2430,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 65
+        "y": 75
       },
       "id": 71,
       "title": "Outgoing federation",
@@ -2437,7 +2501,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 66
+        "y": 76
       },
       "id": 26,
       "options": {
@@ -2535,7 +2599,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 66
+        "y": 76
       },
       "id": 27,
       "options": {
@@ -2652,7 +2716,7 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 74
+        "y": 84
       },
       "id": 28,
       "options": {
@@ -2749,7 +2813,7 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 74
+        "y": 84
       },
       "id": 29,
       "options": {
@@ -2846,7 +2910,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 81
+        "y": 91
       },
       "id": 64,
       "options": {
@@ -2943,7 +3007,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 81
+        "y": 91
       },
       "id": 30,
       "options": {
@@ -3040,7 +3104,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 89
+        "y": 99
       },
       "id": 31,
       "options": {
@@ -3137,7 +3201,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 89
+        "y": 99
       },
       "id": 33,
       "options": {
@@ -3235,7 +3299,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 97
+        "y": 107
       },
       "id": 32,
       "options": {
@@ -3311,7 +3375,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 97
+        "y": 107
       },
       "id": 67,
       "options": {
@@ -3385,7 +3449,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 105
+        "y": 115
       },
       "id": 72,
       "title": "Users & media",
@@ -3457,7 +3521,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 106
+        "y": 116
       },
       "id": 35,
       "options": {
@@ -3554,7 +3618,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 106
+        "y": 116
       },
       "id": 36,
       "options": {
@@ -3652,7 +3716,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 106
+        "y": 116
       },
       "id": 39,
       "options": {
@@ -3750,7 +3814,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 114
+        "y": 124
       },
       "id": 37,
       "options": {
@@ -3856,7 +3920,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 114
+        "y": 124
       },
       "id": 65,
       "options": {
@@ -4015,7 +4079,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 114
+        "y": 124
       },
       "id": 38,
       "options": {
@@ -4053,7 +4117,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 122
+        "y": 132
       },
       "id": 73,
       "title": "Database & caches",
@@ -4125,7 +4189,7 @@
         "h": 8,
         "w": 6,
         "x": 0,
-        "y": 123
+        "y": 133
       },
       "id": 41,
       "options": {
@@ -4222,7 +4286,7 @@
         "h": 8,
         "w": 6,
         "x": 6,
-        "y": 123
+        "y": 133
       },
       "id": 42,
       "options": {
@@ -4321,7 +4385,7 @@
         "h": 8,
         "w": 6,
         "x": 12,
-        "y": 123
+        "y": 133
       },
       "id": 43,
       "options": {
@@ -4418,7 +4482,7 @@
         "h": 8,
         "w": 6,
         "x": 18,
-        "y": 123
+        "y": 133
       },
       "id": 44,
       "options": {
@@ -4456,7 +4520,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 131
+        "y": 141
       },
       "id": 74,
       "title": "Process",
@@ -4528,7 +4592,7 @@
         "h": 8,
         "w": 6,
         "x": 0,
-        "y": 132
+        "y": 142
       },
       "id": 46,
       "options": {
@@ -4625,7 +4689,7 @@
         "h": 8,
         "w": 6,
         "x": 6,
-        "y": 132
+        "y": 142
       },
       "id": 47,
       "options": {
@@ -4733,7 +4797,7 @@
         "h": 8,
         "w": 6,
         "x": 12,
-        "y": 132
+        "y": 142
       },
       "id": 48,
       "options": {
@@ -4831,7 +4895,7 @@
         "h": 8,
         "w": 6,
         "x": 18,
-        "y": 132
+        "y": 142
       },
       "id": 49,
       "options": {
@@ -4869,7 +4933,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 140
+        "y": 150
       },
       "id": 75,
       "title": "Tokio runtime",
@@ -4941,7 +5005,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 141
+        "y": 151
       },
       "id": 51,
       "options": {
@@ -5038,7 +5102,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 141
+        "y": 151
       },
       "id": 52,
       "options": {
@@ -5145,7 +5209,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 141
+        "y": 151
       },
       "id": 53,
       "options": {
@@ -5176,6 +5240,92 @@
       ],
       "title": "Worker parks",
       "type": "timeseries"
+    },
+    {
+      "collapsed": true,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 159
+      },
+      "id": 56,
+      "panels": [
+        {
+          "datasource": {
+            "type": "tempo",
+            "uid": "${traces}"
+          },
+          "description": "Requests slower than 2 seconds, excluding sync.",
+          "fieldConfig": {
+            "defaults": {},
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 10,
+            "w": 12,
+            "x": 0,
+            "y": 160
+          },
+          "id": 57,
+          "options": {
+            "showHeader": true
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "tempo",
+                "uid": "${traces}"
+              },
+              "limit": 20,
+              "query": "{kind = server && duration > 2s && name !~ \".*/sync\"}",
+              "queryType": "traceql",
+              "refId": "A",
+              "tableType": "traces"
+            }
+          ],
+          "title": "Slow requests",
+          "type": "table"
+        },
+        {
+          "datasource": {
+            "type": "tempo",
+            "uid": "${traces}"
+          },
+          "description": "Outgoing federation requests that failed.",
+          "fieldConfig": {
+            "defaults": {},
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 10,
+            "w": 12,
+            "x": 12,
+            "y": 160
+          },
+          "id": 58,
+          "options": {
+            "showHeader": true
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "tempo",
+                "uid": "${traces}"
+              },
+              "limit": 20,
+              "query": "{kind = client && status = error}",
+              "queryType": "traceql",
+              "refId": "A",
+              "tableType": "traces"
+            }
+          ],
+          "title": "Failed outgoing requests",
+          "type": "table"
+        }
+      ],
+      "title": "Traces",
+      "type": "row"
     }
   ],
   "preload": false,
@@ -5261,6 +5411,17 @@
         "skipUrlSync": false,
         "type": "custom",
         "valuesFormat": "csv"
+      },
+      {
+        "current": {},
+        "hide": 0,
+        "label": "Traces data source",
+        "name": "traces",
+        "options": [],
+        "query": "tempo",
+        "refresh": 1,
+        "regex": "",
+        "type": "datasource"
       }
     ]
   },
