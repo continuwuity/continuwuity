@@ -1,5 +1,8 @@
 mod bundled_aggregations;
 mod data;
+#[cfg(test)]
+mod tests;
+
 use std::{collections::HashSet, sync::Arc};
 
 use conduwuit::{
