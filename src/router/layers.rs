@@ -19,7 +19,7 @@ use tower_http::{
 	sensitive_headers::SetSensitiveHeadersLayer,
 	set_header::SetResponseHeaderLayer,
 	timeout::{RequestBodyTimeoutLayer, ResponseBodyTimeoutLayer, TimeoutLayer},
-	trace::{DefaultOnFailure, DefaultOnRequest, DefaultOnResponse, TraceLayer},
+	trace::{DefaultOnFailure, DefaultOnRequest, DefaultOnResponse, OnResponse, TraceLayer},
 };
 
 use crate::{request, router};
@@ -63,7 +63,7 @@ pub(crate) fn build(services: &Arc<Services>) -> Result<(Router, Guard)> {
 				.make_span_with(tracing_span::<_>)
 				.on_failure(DefaultOnFailure::new().level(tracing::Level::ERROR))
 				.on_request(DefaultOnRequest::new().level(tracing::Level::TRACE))
-				.on_response(DefaultOnResponse::new().level(tracing::Level::DEBUG)),
+				.on_response(record_response),
 		)
 		.layer(axum::middleware::from_fn_with_state(Arc::clone(services), request_ip))
 		.layer(axum::middleware::from_fn_with_state(Arc::clone(services), request::handle))
@@ -248,7 +248,23 @@ fn tracing_span<T>(request: &http::Request<T>) -> tracing::Span {
 		ip=tracing::field::Empty,
 		method = %request.method(),
 		%path,
+		otel.name = %format_args!("{} {path}", request.method()),
+		otel.kind = "server",
+		http.response.status_code = tracing::field::Empty,
+		otel.status_code = tracing::field::Empty,
 	}
+}
+
+fn record_response<B>(response: &http::Response<B>, latency: Duration, span: &tracing::Span) {
+	let status = response.status();
+	span.record("http.response.status_code", status.as_u16());
+	if status.is_server_error() {
+		span.record("otel.status_code", "error");
+	}
+
+	DefaultOnResponse::new()
+		.level(tracing::Level::DEBUG)
+		.on_response(response, latency, span);
 }
 
 /// Annotates the tracing span with the client IP
