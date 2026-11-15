@@ -1,12 +1,12 @@
 mod dns_resolver;
 
-use std::{sync::Arc, time::Duration};
+use std::{net::IpAddr, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use conduwuit::{
 	Config, Result, Server, debug, err, info, trace, utils::response::LimitReadExt, warn,
 };
-pub(crate) use dns_resolver::DnsResolver;
+pub(crate) use dns_resolver::{AddressFilter, DnsResolver};
 use either::Either;
 use hickory_resolver::{
 	TokioResolver,
@@ -18,6 +18,7 @@ use ipaddress::IPAddress;
 use reqwest::{dns::Resolve, redirect};
 use resolvematrix::server::{MatrixResolver, MatrixResolverBuilder};
 use serde::Deserialize;
+use url::{Host, Url};
 
 use crate::service;
 
@@ -43,7 +44,7 @@ pub struct Service {
 	pub pusher: reqwest::Client,
 	pub webpush: reqwest::Client,
 
-	pub cidr_range_denylist: Vec<IPAddress>,
+	pub cidr_range_denylist: Arc<[IPAddress]>,
 }
 
 #[async_trait]
@@ -54,10 +55,26 @@ impl crate::Service for Service {
 		// Regular DNS resolver
 		let tokio_dns_resolver = get_dns_resolver(args.server)?;
 
+		let cidr_range_denylist: Arc<[_]> = Arc::from(
+			config
+				.ip_range_denylist
+				.iter()
+				.map(IPAddress::parse)
+				.inspect(|cidr| trace!("Denied CIDR range: {cidr:?}"))
+				.collect::<Result<Vec<_>, String>>()
+				.map_err(|e| err!(Config("ip_range_denylist", e)))?,
+		);
+
 		// More different DNS resolver that also implements
 		// reqwest::dns::Resolve (which is required for reqwest to use it).
 		// Don't ask me, I just work here. - @silversys
 		let reqwest_dns_resolver = Arc::new(DnsResolver::new(tokio_dns_resolver.clone()));
+
+		let filtered_dns_resolver =
+			Arc::new(DnsResolver::filtered(tokio_dns_resolver.clone(), AddressFilter {
+				denylist: cidr_range_denylist.clone(),
+				exempt_hosts: config.proxy.hosts(),
+			}));
 
 		// Regular HTTP client that does regular HTTP requests with regular DNS
 		// resolution, but with timeouts for /.well-known/matrix/* files
@@ -104,18 +121,18 @@ impl crate::Service for Service {
 
 			dns_resolver: tokio_dns_resolver,
 
-			url_preview: base(config, reqwest_dns_resolver.clone())
+			url_preview: base(config, filtered_dns_resolver.clone())
 				.and_then(|builder| {
 					builder_interface(builder, url_preview_bind_iface.as_deref())
 				})?
 				.local_address(url_preview_bind_addr)
 				.timeout(Duration::from_secs(config.url_preview_timeout))
-				.redirect(redirect::Policy::limited(3))
+				.redirect(guarded_redirects(cidr_range_denylist.clone(), 3))
 				.user_agent(url_preview_user_agent.replace("<version>", conduwuit::version_ua()))
 				.build()?,
 
-			external_resource: base(config, reqwest_dns_resolver.clone())?
-				.redirect(redirect::Policy::limited(3))
+			external_resource: base(config, filtered_dns_resolver.clone())?
+				.redirect(guarded_redirects(cidr_range_denylist.clone(), 3))
 				.build()?,
 
 			federation: base(config, matrix_dns_resolver.clone())?
@@ -153,7 +170,7 @@ impl crate::Service for Service {
 				.redirect(redirect::Policy::limited(2))
 				.build()?,
 
-			appservice: base(config, reqwest_dns_resolver.clone())?
+			appservice: base(config, reqwest_dns_resolver)?
 				.connect_timeout(Duration::from_secs(5))
 				.read_timeout(Duration::from_secs(config.appservice_timeout))
 				.timeout(Duration::from_secs(config.appservice_timeout))
@@ -162,17 +179,17 @@ impl crate::Service for Service {
 				.redirect(redirect::Policy::limited(2))
 				.build()?,
 
-			pusher: base(config, reqwest_dns_resolver.clone())?
+			pusher: base(config, filtered_dns_resolver.clone())?
 				.connect_timeout(Duration::from_secs(config.pusher_conn_timeout))
 				.timeout(Duration::from_secs(config.pusher_timeout))
 				.pool_max_idle_per_host(1)
 				.pool_idle_timeout(Duration::from_secs(config.pusher_idle_timeout))
-				.redirect(redirect::Policy::limited(2))
+				.redirect(guarded_redirects(cidr_range_denylist.clone(), 2))
 				.build()?,
 
 			// MSC4174 recommends against following redirects, since the
 			// destination is only checked before the request is sent.
-			webpush: base(config, reqwest_dns_resolver)?
+			webpush: base(config, filtered_dns_resolver)?
 				.connect_timeout(Duration::from_secs(config.pusher_conn_timeout))
 				.timeout(Duration::from_secs(config.pusher_timeout))
 				.pool_max_idle_per_host(1)
@@ -180,13 +197,7 @@ impl crate::Service for Service {
 				.redirect(redirect::Policy::none())
 				.build()?,
 
-			cidr_range_denylist: config
-				.ip_range_denylist
-				.iter()
-				.map(IPAddress::parse)
-				.inspect(|cidr| trace!("Denied CIDR range: {cidr:?}"))
-				.collect::<Result<_, String>>()
-				.map_err(|e| err!(Config("ip_range_denylist", e)))?,
+			cidr_range_denylist,
 		}))
 	}
 
@@ -201,11 +212,11 @@ impl crate::Service for Service {
 impl Service {
 	#[inline]
 	#[must_use]
-	pub fn valid_cidr_range(&self, ip: &IPAddress) -> bool {
-		self.cidr_range_denylist
-			.iter()
-			.all(|cidr| !cidr.includes(ip))
-	}
+	pub fn ip_allowed(&self, ip: IpAddr) -> bool { !ip_denied(&self.cidr_range_denylist, ip) }
+
+	#[inline]
+	#[must_use]
+	pub fn url_allowed(&self, url: &Url) -> bool { !url_denied(&self.cidr_range_denylist, url) }
 
 	#[tracing::instrument(skip_all)]
 	pub async fn recaptcha_verify(&self, secret: &str, response: &str) -> bool {
@@ -243,6 +254,31 @@ impl Service {
 			},
 		}
 	}
+}
+
+fn ip_denied(denylist: &[IPAddress], ip: IpAddr) -> bool {
+	IPAddress::parse(ip.to_canonical().to_string())
+		.map_or(true, |ip| denylist.iter().any(|cidr| cidr.includes(&ip)))
+}
+
+fn url_denied(denylist: &[IPAddress], url: &Url) -> bool {
+	match url.host() {
+		| Some(Host::Ipv4(ip)) => ip_denied(denylist, ip.into()),
+		| Some(Host::Ipv6(ip)) => ip_denied(denylist, ip.into()),
+		| _ => false,
+	}
+}
+
+fn guarded_redirects(denylist: Arc<[IPAddress]>, max: usize) -> redirect::Policy {
+	redirect::Policy::custom(move |attempt| {
+		if url_denied(&denylist, attempt.url()) {
+			attempt.error("redirect to a denied address")
+		} else if attempt.previous().len() > max {
+			attempt.error("too many redirects")
+		} else {
+			attempt.follow()
+		}
+	})
 }
 
 pub(crate) fn base(
@@ -416,4 +452,34 @@ fn get_dns_resolver(server: &Arc<Server>) -> Result<Arc<TokioResolver>> {
 	let resolver = Arc::new(builder.build().expect("failed to build resolver :("));
 
 	Ok(resolver)
+}
+
+#[cfg(test)]
+mod tests {
+	use std::net::IpAddr;
+
+	use ipaddress::IPAddress;
+	use url::Url;
+
+	use super::{ip_denied, url_denied};
+
+	fn denylist() -> Vec<IPAddress> {
+		["127.0.0.0/8", "10.0.0.0/8", "::1/128", "fc00::/7"]
+			.into_iter()
+			.map(|cidr| IPAddress::parse(cidr).unwrap())
+			.collect()
+	}
+
+	#[test]
+	fn ipv4_mapped_ipv6() {
+		let ip: IpAddr = "::ffff:10.0.0.5".parse().unwrap();
+		assert!(ip_denied(&denylist(), ip));
+	}
+
+	#[test]
+	fn ipv6_url_literal() {
+		let list = denylist();
+		assert!(url_denied(&list, &Url::parse("http://[::1]:8008/").unwrap()));
+		assert!(url_denied(&list, &Url::parse("http://[fd00::1]/").unwrap()));
+	}
 }

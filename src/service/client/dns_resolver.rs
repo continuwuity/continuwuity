@@ -4,6 +4,7 @@ use std::{
 };
 
 use hickory_resolver::{Resolver, net::runtime::TokioRuntimeProvider};
+use ipaddress::IPAddress;
 use reqwest::dns::{Addrs, Resolving};
 
 /// A simple struct to implement reqwest::dns::Resolve, as that is what's
@@ -12,12 +13,47 @@ use reqwest::dns::{Addrs, Resolving};
 /// because it's pub(crate) instead of pub:
 pub struct DnsResolver {
 	resolver: Arc<TokioResolver>,
+	filter: Option<Arc<AddressFilter>>,
+}
+
+pub(crate) struct AddressFilter {
+	pub(crate) denylist: Arc<[IPAddress]>,
+	pub(crate) exempt_hosts: Vec<String>,
 }
 
 type TokioResolver = Resolver<TokioRuntimeProvider>;
 
 impl DnsResolver {
-	pub(crate) fn new(resolver: Arc<TokioResolver>) -> Self { Self { resolver } }
+	pub(crate) fn new(resolver: Arc<TokioResolver>) -> Self { Self { resolver, filter: None } }
+
+	pub(crate) fn filtered(resolver: Arc<TokioResolver>, filter: AddressFilter) -> Self {
+		Self { resolver, filter: Some(Arc::new(filter)) }
+	}
+
+	async fn lookup(
+		resolver: Arc<TokioResolver>,
+		filter: Option<Arc<AddressFilter>>,
+		name: &str,
+	) -> Result<Addrs, Box<dyn std::error::Error + Send + Sync>> {
+		let lookup = resolver.lookup_ip(name).await?;
+		let mut addrs: Vec<IpAddr> = lookup.iter().collect();
+
+		let normalised = name.trim_end_matches('.');
+		if let Some(filter) = filter.filter(|filter| {
+			!filter
+				.exempt_hosts
+				.iter()
+				.any(|host| host.trim_end_matches('.').eq_ignore_ascii_case(normalised))
+		}) {
+			addrs.retain(|&ip| !super::ip_denied(&filter.denylist, ip));
+
+			if addrs.is_empty() {
+				return Err(format!("{name} only resolves to denied addresses").into());
+			}
+		}
+
+		Ok(Box::new(SocketAddrs { iter: addrs.into_iter() }))
+	}
 }
 
 struct SocketAddrs {
@@ -35,13 +71,8 @@ impl Iterator for SocketAddrs {
 impl reqwest::dns::Resolve for DnsResolver {
 	fn resolve(&self, name: reqwest::dns::Name) -> Resolving {
 		let resolver = self.resolver.clone();
-		Box::pin(async move {
-			let lookup = resolver.lookup_ip(name.as_str()).await?;
-			let addrs: Addrs = Box::new(SocketAddrs {
-				iter: lookup.iter().collect::<Vec<_>>().into_iter(),
-			});
-			Ok(addrs)
-		})
+		let filter = self.filter.clone();
+		Box::pin(async move { Self::lookup(resolver, filter, name.as_str()).await })
 	}
 }
 
@@ -50,12 +81,7 @@ impl reqwest::dns::Resolve for DnsResolver {
 impl openidconnect::reqwest::dns::Resolve for DnsResolver {
 	fn resolve(&self, name: openidconnect::reqwest::dns::Name) -> Resolving {
 		let resolver = self.resolver.clone();
-		Box::pin(async move {
-			let lookup = resolver.lookup_ip(name.as_str()).await?;
-			let addrs: Addrs = Box::new(SocketAddrs {
-				iter: lookup.iter().collect::<Vec<_>>().into_iter(),
-			});
-			Ok(addrs)
-		})
+		let filter = self.filter.clone();
+		Box::pin(async move { Self::lookup(resolver, filter, name.as_str()).await })
 	}
 }

@@ -59,6 +59,20 @@ impl ProxyConfig {
 			| Self::ByDomain(proxies) => proxies.iter().find_map(|proxy| proxy.for_url(url)),
 		}
 	}
+
+	#[must_use]
+	pub fn hosts(&self) -> Vec<String> {
+		let urls: Vec<&Url> = match self {
+			| Self::None => Vec::new(),
+			| Self::Global { url } => vec![url],
+			| Self::ByDomain(proxies) => proxies.iter().map(|proxy| &proxy.url).collect(),
+		};
+
+		urls.into_iter()
+			.filter_map(Url::host_str)
+			.map(str::to_owned)
+			.collect()
+	}
 }
 
 #[derive(Clone, Debug, Deserialize)]

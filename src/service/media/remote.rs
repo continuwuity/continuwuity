@@ -17,6 +17,7 @@ use ruma::{
 		path_builder::PathBuilder,
 	},
 };
+use url::Url;
 
 use super::{Dim, FileMeta};
 use crate::{federation::FederationPathBuilderInput, media::mxc::Mxc};
@@ -176,11 +177,17 @@ impl super::Service {
 	}
 
 	async fn location_request(&self, location: &str) -> Result<FileMeta> {
+		let url = Url::parse(location)
+			.map_err(|e| err!(BadServerResponse("Invalid media location: {e}")))?;
+		if !self.services.client.url_allowed(&url) {
+			return Err!(BadServerResponse("Not allowed to send requests to this IP"));
+		}
+
 		let response = self
 			.services
 			.client
 			.external_resource
-			.get(location)
+			.get(url)
 			.send()
 			.await?;
 

@@ -1,6 +1,6 @@
 mod webpush;
 
-use std::{fmt::Debug, mem, net::IpAddr, sync::Arc};
+use std::{fmt::Debug, mem, sync::Arc};
 
 use assign::assign;
 use bytes::BytesMut;
@@ -12,7 +12,6 @@ use conduwuit_core::{
 };
 use conduwuit_database::{Deserialized, Ignore, Interfix, Json, Map};
 use futures::{Stream, StreamExt};
-use ipaddress::IPAddress;
 use ruma::{
 	DeviceId, OwnedDeviceId, RoomId, UInt, UserId,
 	api::{
@@ -263,12 +262,11 @@ impl Service {
 		let resolves_remotely =
 			matches!(self.proxy_scheme(&parsed), Some("http" | "https" | "socks4a" | "socks5h"));
 
+		let client = &self.services.client;
 		let forbidden = match parsed.host() {
-			| Some(Host::Ipv4(ip)) => !self.allowed_ip(ip.into()),
-			| Some(Host::Ipv6(ip)) => !self.allowed_ip(ip.into()),
-			| Some(Host::Domain(host)) if !resolves_remotely => self
-				.services
-				.client
+			| Some(Host::Ipv4(ip)) => !client.ip_allowed(ip.into()),
+			| Some(Host::Ipv6(ip)) => !client.ip_allowed(ip.into()),
+			| Some(Host::Domain(host)) if !resolves_remotely => client
 				.dns_resolver
 				.lookup_ip(host)
 				.await
@@ -279,7 +277,7 @@ impl Service {
 					))))
 				})?
 				.iter()
-				.any(|ip| !self.allowed_ip(ip)),
+				.any(|ip| !client.ip_allowed(ip)),
 			| _ => false,
 		};
 		if forbidden {
@@ -298,11 +296,6 @@ impl Service {
 			.proxy
 			.url_for(url)
 			.map(url::Url::scheme)
-	}
-
-	fn allowed_ip(&self, ip: IpAddr) -> bool {
-		IPAddress::parse(ip.to_string())
-			.is_ok_and(|ip| self.services.client.valid_cidr_range(&ip))
 	}
 
 	#[tracing::instrument(skip(self, dest, request))]
@@ -352,44 +345,23 @@ impl Service {
 		})
 	}
 
-	/// Executes a request, checking the destination address on the way out and
-	/// on the way in. The status is returned as-is; callers decide which codes
-	/// are failures.
+	/// Executes a request. The status is returned as-is; callers decide which
+	/// codes are failures.
 	async fn execute_pusher_request(
 		&self,
 		client: &reqwest::Client,
 		request: reqwest::Request,
 	) -> Result<http::Response<Vec<u8>>> {
-		if let Some(url_host) = request.url().host_str() {
-			trace!("Checking request URL for IP");
-			if let Ok(ip) = IPAddress::parse(url_host) {
-				if !self.services.client.valid_cidr_range(&ip) {
-					return Err!(BadServerResponse(warn!(
-						%url_host,
-						"Not allowed to send requests to this IP"
-					)));
-				}
-			}
-		}
-
 		let dest = request.url().clone();
-		let proxied = self.proxy_scheme(&dest).is_some();
+		if !self.services.client.url_allowed(&dest) {
+			return Err!(BadServerResponse(
+				warn!(%dest, "Not allowed to send requests to this IP")
+			));
+		}
 
 		let mut response = client.execute(request).await.map_err(|e| {
 			err!(BadServerResponse(warn!(%dest, "Could not send request to pusher: {e}")))
 		})?;
-
-		if !proxied {
-			trace!("Checking response destination's IP");
-			if let Some(remote_addr) = response.remote_addr() {
-				if !self.allowed_ip(remote_addr.ip()) {
-					return Err!(BadServerResponse(warn!(
-						%dest,
-						"Pusher host resolved to a forbidden address after validation"
-					)));
-				}
-			}
-		}
 
 		let mut result = http::Response::new(Vec::new());
 		*result.status_mut() = response.status();

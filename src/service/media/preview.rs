@@ -10,7 +10,6 @@ use std::time::SystemTime;
 #[cfg(feature = "url_preview")]
 use conduwuit::info;
 use conduwuit::{Err, Result, debug, err, utils::response::LimitReadExt};
-use ipaddress::IPAddress;
 use mime::Mime;
 use ruma::OwnedMxcUri;
 use serde::{Serialize, Serializer};
@@ -440,13 +439,11 @@ impl Service {
 	fn check_url_ip(&self, url: &str) -> Result<()> {
 		let parsed = Url::parse(url)
 			.map_err(|e| err!(Request(InvalidParam("Requested URL is not valid: {e}"))))?;
-		let Some(host) = parsed.host_str() else {
+		if parsed.host_str().is_none() {
 			return Err!(Request(InvalidParam("Requested URL does not have a host")));
-		};
-		if let Ok(ip) = IPAddress::parse(host) {
-			if !self.services.client.valid_cidr_range(&ip) {
-				return Err!(Request(Forbidden("Requesting from this address is forbidden")));
-			}
+		}
+		if !self.services.client.url_allowed(&parsed) {
+			return Err!(Request(Forbidden("Requesting from this address is forbidden")));
 		}
 		Ok(())
 	}
@@ -455,10 +452,8 @@ impl Service {
 		if let Some(remote_addr) = response.remote_addr() {
 			debug!(url = %response.url(), "URL preview response remote address: {:?}", remote_addr);
 
-			if let Ok(ip) = IPAddress::parse(remote_addr.ip().to_string()) {
-				if !self.services.client.valid_cidr_range(&ip) {
-					return Err!(Request(Forbidden("Requesting from this address is forbidden")));
-				}
+			if !self.services.client.ip_allowed(remote_addr.ip()) {
+				return Err!(Request(Forbidden("Requesting from this address is forbidden")));
 			}
 		}
 		Ok(())

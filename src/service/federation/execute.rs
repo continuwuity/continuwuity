@@ -10,7 +10,6 @@ use conduwuit::{
 	trace, utils::response::LimitReadExt,
 };
 use http::header::HOST;
-use ipaddress::IPAddress;
 use reqwest::{Client, Method, Request, Response, Url};
 use resolvematrix::resolution::Resolution;
 use ruma::{
@@ -281,13 +280,8 @@ impl super::Service {
 	}
 
 	fn validate_url(&self, url: &Url) -> Result<()> {
-		if let Some(url_host) = url.host_str() {
-			if let Ok(ip) = IPAddress::parse(url_host) {
-				trace!("Checking request URL IP {ip:?}");
-				if !self.services.client.valid_cidr_range(&ip) {
-					return Err!(BadServerResponse("Not allowed to send requests to this IP"));
-				}
-			}
+		if !self.services.client.url_allowed(url) {
+			return Err!(BadServerResponse("Not allowed to send requests to this IP"));
 		}
 
 		Ok(())
