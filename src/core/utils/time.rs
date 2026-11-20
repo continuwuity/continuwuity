@@ -57,19 +57,22 @@ pub fn parse_duration(duration: &str) -> Result<Duration> {
 
 #[must_use]
 pub fn rfc2822_from_seconds(epoch: i64) -> String {
-	use chrono::{DateTime, Utc};
-
-	DateTime::<Utc>::from_timestamp(epoch, 0)
+	use jiff::{Timestamp, fmt::rfc2822::DateTimePrinter};
+	DateTimePrinter::new()
+		.timestamp_to_string(&Timestamp::from_second(epoch).unwrap_or_default())
 		.unwrap_or_default()
-		.to_rfc2822()
 }
 
 #[must_use]
 pub fn format(ts: SystemTime, str: &str) -> String {
-	use chrono::{DateTime, Utc};
-
-	let dt: DateTime<Utc> = ts.into();
-	dt.format(str).to_string()
+	use jiff::{Timestamp, fmt::strtime};
+	let micros_since_unix = ts
+		.duration_since(SystemTime::UNIX_EPOCH)
+		.unwrap_or_default()
+		.as_micros();
+	let ts = Timestamp::from_microsecond(micros_since_unix.try_into().unwrap_or_default())
+		.unwrap_or_default();
+	strtime::format(str, ts).unwrap_or_default()
 }
 
 #[must_use]
