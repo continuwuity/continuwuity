@@ -115,8 +115,7 @@ impl Service {
 		let pdu_ids: Vec<_> = self.search_pdu_ids(query).await?.collect().await;
 
 		let filter = &query.criteria.filter;
-		let count = pdu_ids.len();
-		let pdus = pdu_ids
+		let visible_pdus: Vec<_> = pdu_ids
 			.into_iter()
 			.stream()
 			.wide_filter_map(move |result_pdu_id: RawPduId| async move {
@@ -131,12 +130,19 @@ impl Service {
 			.wide_filter_map(move |pdu| async move {
 				self.services
 					.state_accessor
-					.user_can_see_event(query.user_id?, pdu.room_id().unwrap(), pdu.event_id())
+					.user_can_see_event(query.user_id?, &pdu.room_id_or_hash(), pdu.event_id())
 					.await
 					.then_some(pdu)
 			})
+			.collect()
+			.await;
+
+		let count = visible_pdus.len();
+		let pdus = visible_pdus
+			.into_iter()
 			.skip(query.skip)
 			.take(query.limit)
+			.stream()
 			.wide_filter_map(async move |mut pdu| {
 				let ctx = self
 					.services
