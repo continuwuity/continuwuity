@@ -73,7 +73,7 @@ pub(super) async fn worker(service: &Service) -> Result {
 		// All of these are cancellation-safe
 		select! {
 			Some(delay_id) = next_due => {
-				if let Some((time, delay_id)) = service.send_if_due(delay_id).await {
+				if let Some(time) = service.send_if_due(&delay_id).await {
 					queue.queue.push((Reverse(time), delay_id));
 				}
 			},

@@ -51,7 +51,7 @@ const FINALIZED_RETENTION: Duration = Duration::from_hours(7 * 24);
 struct Data {
 	delayid_scheduleddelayedevent: Arc<Map>,
 	delayid_finalizeddelayedevent: Arc<Map>,
-	userid_delayid: Arc<Map>,
+	useriddelayid: Arc<Map>,
 }
 
 struct Services {
@@ -84,7 +84,7 @@ impl crate::Service for Service {
 			db: Data {
 				delayid_scheduleddelayedevent: args.db["delayid_scheduleddelayedevent"].clone(),
 				delayid_finalizeddelayedevent: args.db["delayid_finalizeddelayedevent"].clone(),
-				userid_delayid: args.db["userid_delayid"].clone(),
+				useriddelayid: args.db["useriddelayid"].clone(),
 			},
 			services: Services {
 				config: args.depend::<config::Service>("config"),
@@ -185,6 +185,8 @@ impl FinalizedDelayedEvent {
 }
 
 impl Service {
+	/// Returns the maximum delay users may request, or `None` if delayed events
+	/// are disabled.
 	#[must_use]
 	pub fn max_delay(&self) -> Option<Duration> {
 		let config = &self.services.config;
@@ -192,6 +194,8 @@ impl Service {
 			.then(|| Duration::from_millis(config.delayed_events_max_delay_ms))
 	}
 
+	/// Stores a new delayed event and queues it for sending, returning its
+	/// delay ID. Retries with the same transaction ID return the same delay ID.
 	pub async fn schedule(
 		&self,
 		user_id: &UserId,
@@ -232,7 +236,7 @@ impl Service {
 			.delayid_scheduleddelayedevent
 			.raw_put(&delay_id, Json(&event));
 		self.db
-			.userid_delayid
+			.useriddelayid
 			.put_raw((user_id, delay_id.as_str()), []);
 		self.services.transactions.add_client_txnid(
 			user_id,
@@ -248,6 +252,9 @@ impl Service {
 		Ok(delay_id)
 	}
 
+	/// Returns `M_LIMIT_EXCEEDED` if the user already has the maximum number of
+	/// delayed events scheduled, with `Retry-After` set to when the next one is
+	/// due.
 	async fn check_scheduled_limit(&self, user_id: &UserId) -> Result {
 		let max_scheduled = usize::try_from(self.services.config.delayed_events_max_scheduled)
 			.unwrap_or(usize::MAX);
@@ -273,8 +280,11 @@ impl Service {
 			.unwrap_or_default();
 		let retry_after = Duration::from_secs(
 			retry_after
-				.as_secs()
-				.saturating_add(u64::from(retry_after.subsec_nanos() > 0)),
+				.as_millis()
+				// MSC4140 requires rounding up to the nearest second.
+				.div_ceil(1000)
+				.try_into()
+				.unwrap_or(u64::MAX),
 		);
 
 		let mut data = LimitExceededErrorData::new();
@@ -287,6 +297,9 @@ impl Service {
 		))
 	}
 
+	/// Restarts, sends or cancels one of the user's delayed events. Repeating
+	/// an action on an event that was already finalized the same way succeeds,
+	/// and conflicting actions return 409.
 	pub async fn update(&self, user_id: &UserId, delay_id: &str, action: UpdateAction) -> Result {
 		let _lock = self.event_locks.lock(delay_id).await;
 
@@ -343,6 +356,8 @@ impl Service {
 		}
 	}
 
+	/// Returns one of the user's delayed events, whether scheduled or
+	/// finalized.
 	pub async fn get(&self, user_id: &UserId, delay_id: &str) -> Result<DelayedEvent> {
 		if let Some(event) = self.get_scheduled(delay_id).await
 			&& event.user_id == user_id
@@ -362,29 +377,31 @@ impl Service {
 	/// Removes a user's scheduled delayed events without keeping them for
 	/// lookup, for account deactivation.
 	pub async fn remove_all_for_user(&self, user_id: &UserId) {
-		let delay_ids: Vec<String> = self.user_delay_ids(user_id).collect().await;
-
-		for delay_id in delay_ids {
-			let _lock = self.event_locks.lock(delay_id.as_str()).await;
-			self.db
-				.delayid_scheduleddelayedevent
-				.remove(delay_id.as_str());
-			self.db.userid_delayid.del((user_id, delay_id.as_str()));
-		}
+		self.user_delay_ids(user_id)
+			.for_each(async |delay_id| {
+				let _lock = self.event_locks.lock(delay_id.as_str()).await;
+				self.db
+					.delayid_scheduleddelayedevent
+					.remove(delay_id.as_str());
+				self.db.useriddelayid.del((user_id, delay_id.as_str()));
+			})
+			.await;
 	}
 
 	/// Sends the delayed event if it is due, otherwise returns its send time.
-	async fn send_if_due(&self, delay_id: String) -> Option<(SystemTime, String)> {
-		let _lock = self.event_locks.lock(delay_id.as_str()).await;
+	/// Called by the worker, which records any error on the finalized event as
+	/// there is no client to return it to.
+	async fn send_if_due(&self, delay_id: &str) -> Option<SystemTime> {
+		let _lock = self.event_locks.lock(delay_id).await;
 
-		let event = self.get_scheduled(&delay_id).await?;
+		let event = self.get_scheduled(delay_id).await?;
 
 		let send_time = event.send_time();
 		if send_time > SystemTime::now() {
-			return Some((send_time, delay_id));
+			return Some(send_time);
 		}
 
-		let outcome = match self.send(&delay_id, &event).await {
+		let outcome = match self.send(delay_id, &event).await {
 			| Ok(event_id) => DelayedEventOutcome::Sent(DelayedEventSent::new(event_id)),
 			| Err(error) => {
 				debug_warn!(%delay_id, %error, "Failed to send delayed event");
@@ -392,11 +409,13 @@ impl Service {
 				DelayedEventOutcome::Error(DelayedEventError::new(error))
 			},
 		};
-		self.finalize(&delay_id, event, outcome);
+		self.finalize(delay_id, event, outcome);
 
 		None
 	}
 
+	/// Sends the delayed event into its room with the same checks as a normal
+	/// send, using the room state at the time of sending.
 	async fn send(&self, delay_id: &str, event: &ScheduledDelayedEvent) -> Result<OwnedEventId> {
 		let content = event.content.clone().into_json();
 
@@ -425,13 +444,15 @@ impl Service {
 			.await
 	}
 
+	/// Moves a scheduled delayed event to the finalized events, where it can
+	/// still be looked up until it is pruned.
 	fn finalize(
 		&self,
 		delay_id: &str,
 		event: ScheduledDelayedEvent,
 		outcome: DelayedEventOutcome,
 	) {
-		self.db.userid_delayid.del((&event.user_id, delay_id));
+		self.db.useriddelayid.del((&event.user_id, delay_id));
 		self.db.delayid_scheduleddelayedevent.remove(delay_id);
 		self.db.delayid_finalizeddelayedevent.raw_put(
 			delay_id,
@@ -445,6 +466,8 @@ impl Service {
 		);
 	}
 
+	/// Removes finalized delayed events older than [`FINALIZED_RETENTION`].
+	/// Called periodically by the worker.
 	async fn prune_finalized(&self) {
 		let Some(cutoff) = SystemTime::now()
 			.checked_sub(FINALIZED_RETENTION)
@@ -453,22 +476,15 @@ impl Service {
 			return;
 		};
 
-		let expired: Vec<String> = self
-			.db
+		self.db
 			.delayid_finalizeddelayedevent
 			.stream::<'_, &str, FinalizedDelayedEvent>()
 			.ignore_err()
-			.ready_filter_map(|(delay_id, event)| {
-				(event.finalized.finalized_ts < cutoff).then(|| delay_id.to_owned())
+			.ready_filter(|(_, event)| event.finalized.finalized_ts < cutoff)
+			.ready_for_each(|(delay_id, _)| {
+				self.db.delayid_finalizeddelayedevent.remove(delay_id);
 			})
-			.collect()
 			.await;
-
-		for delay_id in expired {
-			self.db
-				.delayid_finalizeddelayedevent
-				.remove(delay_id.as_str());
-		}
 	}
 
 	async fn get_scheduled(&self, delay_id: &str) -> Option<ScheduledDelayedEvent> {
@@ -499,12 +515,13 @@ impl Service {
 			.ok()
 	}
 
+	/// Streams the delay IDs of the user's scheduled delayed events.
 	fn user_delay_ids<'a>(
 		&'a self,
 		user_id: &'a UserId,
 	) -> impl futures::Stream<Item = String> + Send + 'a {
 		self.db
-			.userid_delayid
+			.useriddelayid
 			.keys_prefix(&(user_id, Interfix))
 			.ignore_err()
 			.map(|(_, delay_id): (Ignore, &str)| delay_id.to_owned())
