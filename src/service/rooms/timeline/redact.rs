@@ -2,7 +2,7 @@ use conduwuit::config::experiments::ToggledExperiment;
 use conduwuit_core::{
 	Err, Result, err,
 	matrix::event::{Event, relation},
-	utils::{self},
+	utils,
 };
 use ruma::{EventId, events::relation::RelationType, signatures::content_hash};
 
