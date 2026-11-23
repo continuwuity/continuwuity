@@ -1,7 +1,7 @@
 use std::{
 	cmp::Reverse,
 	collections::BinaryHeap,
-	sync::atomic::Ordering,
+	sync::{Arc, atomic::Ordering},
 	time::{Duration, SystemTime},
 };
 
@@ -33,7 +33,7 @@ impl SubmissionQueue {
 	}
 }
 
-pub(super) async fn worker(service: &Service) -> Result {
+pub(super) async fn worker(service: &Arc<Service>) -> Result {
 	let mut queue = service
 		.submission_queue
 		.try_lock()
@@ -73,9 +73,14 @@ pub(super) async fn worker(service: &Service) -> Result {
 		// All of these are cancellation-safe
 		select! {
 			Some(delay_id) = next_due => {
-				if let Some(time) = service.send_if_due(&delay_id).await {
-					queue.queue.push((Reverse(time), delay_id));
-				}
+				// Sent in the background so one slow room doesn't hold up the others.
+				// Events that were restarted come back through the receiver.
+				let task_service = service.clone();
+				service.services.server.runtime().spawn(async move {
+					if let Some(time) = task_service.send_if_due(&delay_id).await {
+						task_service.submission_queue_sender.send((time, delay_id)).ok();
+					}
+				});
 			},
 			Ok((time, delay_id)) = receiver.recv_async() => {
 				queue.queue.push((Reverse(time), delay_id));

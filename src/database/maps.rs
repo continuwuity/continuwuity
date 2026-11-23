@@ -555,4 +555,8 @@ pub(super) static MAPS: &[Descriptor] = &[
 		name: "useriddelayid",
 		..descriptor::RANDOM_SMALL
 	},
+	Descriptor {
+		name: "useridfinalizedtsdelayid",
+		..descriptor::RANDOM_SMALL
+	},
 ];

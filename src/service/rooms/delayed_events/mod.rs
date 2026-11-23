@@ -12,7 +12,7 @@ use std::{
 
 use async_trait::async_trait;
 use conduwuit::{
-	Err, Error, Result, debug_warn, err, error,
+	Err, Error, Result, Server, debug_warn, err, error,
 	matrix::pdu::{PartialPdu, sticky},
 	utils::{
 		self, MutexMap,
@@ -41,24 +41,28 @@ use serde::{Deserialize, Serialize};
 use submission_queue::SubmissionQueue;
 use tokio::sync::Mutex;
 
-use crate::{Dep, config, rooms, transactions};
+use crate::{Dep, config, rooms, transactions, users};
 
 const DELAY_ID_LENGTH: usize = 32;
 
-/// The retention period for finalized delayed events recommended by MSC4140.
+/// The retention limits for finalized delayed events recommended by MSC4140.
 const FINALIZED_RETENTION: Duration = Duration::from_hours(7 * 24);
+const MAX_FINALIZED_PER_USER: usize = 1000;
 
 struct Data {
 	delayid_scheduleddelayedevent: Arc<Map>,
 	delayid_finalizeddelayedevent: Arc<Map>,
 	useriddelayid: Arc<Map>,
+	useridfinalizedtsdelayid: Arc<Map>,
 }
 
 struct Services {
+	server: Arc<Server>,
 	config: Dep<config::Service>,
 	state: Dep<rooms::state::Service>,
 	timeline: Dep<rooms::timeline::Service>,
 	transactions: Dep<transactions::Service>,
+	users: Dep<users::Service>,
 }
 
 pub struct Service {
@@ -85,12 +89,15 @@ impl crate::Service for Service {
 				delayid_scheduleddelayedevent: args.db["delayid_scheduleddelayedevent"].clone(),
 				delayid_finalizeddelayedevent: args.db["delayid_finalizeddelayedevent"].clone(),
 				useriddelayid: args.db["useriddelayid"].clone(),
+				useridfinalizedtsdelayid: args.db["useridfinalizedtsdelayid"].clone(),
 			},
 			services: Services {
+				server: args.server.clone(),
 				config: args.depend::<config::Service>("config"),
 				state: args.depend::<rooms::state::Service>("rooms::state"),
 				timeline: args.depend::<rooms::timeline::Service>("rooms::timeline"),
 				transactions: args.depend::<transactions::Service>("transactions"),
+				users: args.depend::<users::Service>("users"),
 			},
 			event_locks: MutexMap::new(),
 			transaction_locks: MutexMap::new(),
@@ -325,7 +332,8 @@ impl Service {
 						delay_id,
 						event,
 						DelayedEventOutcome::Sent(DelayedEventSent::new(event_id)),
-					);
+					)
+					.await;
 					Ok(())
 				},
 				| UpdateAction::Cancel => {
@@ -333,7 +341,8 @@ impl Service {
 						delay_id,
 						event,
 						DelayedEventOutcome::Cancelled(DelayedEventCancelled::new()),
-					);
+					)
+					.await;
 					Ok(())
 				},
 				| _ => Err!(Request(InvalidParam("Unknown delayed event action."))),
@@ -409,7 +418,7 @@ impl Service {
 				DelayedEventOutcome::Error(DelayedEventError::new(error))
 			},
 		};
-		self.finalize(delay_id, event, outcome);
+		self.finalize(delay_id, event, outcome).await;
 
 		None
 	}
@@ -417,6 +426,12 @@ impl Service {
 	/// Sends the delayed event into its room with the same checks as a normal
 	/// send, using the room state at the time of sending.
 	async fn send(&self, delay_id: &str, event: &ScheduledDelayedEvent) -> Result<OwnedEventId> {
+		if self.services.users.is_suspended(&event.user_id).await? {
+			return Err!(Request(UserSuspended(
+				"You cannot perform this action while suspended."
+			)));
+		}
+
 		let content = event.content.clone().into_json();
 
 		let redacts = (event.event_type == TimelineEventType::RoomRedaction)
@@ -446,24 +461,58 @@ impl Service {
 
 	/// Moves a scheduled delayed event to the finalized events, where it can
 	/// still be looked up until it is pruned.
-	fn finalize(
+	async fn finalize(
 		&self,
 		delay_id: &str,
 		event: ScheduledDelayedEvent,
 		outcome: DelayedEventOutcome,
 	) {
-		self.db.useriddelayid.del((&event.user_id, delay_id));
+		let user_id = event.user_id.clone();
+		let finalized_ts = MilliSecondsSinceUnixEpoch::now();
+
+		self.db.useriddelayid.del((&user_id, delay_id));
 		self.db.delayid_scheduleddelayedevent.remove(delay_id);
+		self.db
+			.useridfinalizedtsdelayid
+			.put_raw((&user_id, u64::from(finalized_ts.get()), delay_id), []);
 		self.db.delayid_finalizeddelayedevent.raw_put(
 			delay_id,
 			Json(FinalizedDelayedEvent {
 				event,
-				finalized: FinalizedDelayedEventData::new(
-					outcome,
-					MilliSecondsSinceUnixEpoch::now(),
-				),
+				finalized: FinalizedDelayedEventData::new(outcome, finalized_ts),
 			}),
 		);
+
+		self.limit_finalized(&user_id).await;
+	}
+
+	/// Removes the user's oldest finalized delayed events beyond
+	/// [`MAX_FINALIZED_PER_USER`].
+	async fn limit_finalized(&self, user_id: &UserId) {
+		let prefix = (user_id, Interfix);
+		let count = self
+			.db
+			.useridfinalizedtsdelayid
+			.keys_prefix_raw(&prefix)
+			.count()
+			.await;
+
+		self.db
+			.useridfinalizedtsdelayid
+			.keys_prefix(&prefix)
+			.ignore_err()
+			.take(count.saturating_sub(MAX_FINALIZED_PER_USER))
+			.ready_for_each(|(_, finalized_ts, delay_id): (Ignore, u64, &str)| {
+				self.remove_finalized(user_id, finalized_ts, delay_id);
+			})
+			.await;
+	}
+
+	fn remove_finalized(&self, user_id: &UserId, finalized_ts: u64, delay_id: &str) {
+		self.db
+			.useridfinalizedtsdelayid
+			.del((user_id, finalized_ts, delay_id));
+		self.db.delayid_finalizeddelayedevent.remove(delay_id);
 	}
 
 	/// Removes finalized delayed events older than [`FINALIZED_RETENTION`].
@@ -481,8 +530,9 @@ impl Service {
 			.stream::<'_, &str, FinalizedDelayedEvent>()
 			.ignore_err()
 			.ready_filter(|(_, event)| event.finalized.finalized_ts < cutoff)
-			.ready_for_each(|(delay_id, _)| {
-				self.db.delayid_finalizeddelayedevent.remove(delay_id);
+			.ready_for_each(|(delay_id, event)| {
+				let finalized_ts = u64::from(event.finalized.finalized_ts.get());
+				self.remove_finalized(&event.event.user_id, finalized_ts, delay_id);
 			})
 			.await;
 	}

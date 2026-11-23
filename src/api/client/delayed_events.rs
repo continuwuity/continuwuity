@@ -2,14 +2,20 @@ use axum::extract::State;
 use conduwuit::{Err, Result};
 use ruma::{
 	api::client::delayed_events::{
-		get_delayed_event, schedule_delayed_event, update_delayed_event,
+		get_delayed_event, schedule_delayed_event,
+		update_delayed_event::{self, UpdateAction},
 	},
 	events::TimelineEventType,
+	signatures::MAX_PDU_BYTES,
 };
 use serde_json::{Map as JsonMap, Value as JsonValue};
 use service::rooms::delayed_events::NewDelayedEvent;
 
 use crate::{Ruma, client_ip::ClientIp};
+
+/// The largest content we accept for a delayed event, leaving 4 KiB of the PDU
+/// size limit for the rest of the event (IDs, hashes, signatures, etc).
+const MAX_CONTENT_BYTES: usize = MAX_PDU_BYTES - 4096;
 
 /// # `PUT /_matrix/client/v3/rooms/{roomId}/delayed_event/{eventType}/{txnId}`
 ///
@@ -48,6 +54,13 @@ pub(crate) async fn schedule_delayed_event_route(
 
 	if serde_json::from_str::<JsonMap<String, JsonValue>>(body.content.json().get()).is_err() {
 		return Err!(Request(BadJson("The event content must be a JSON object.")));
+	}
+
+	// The full PDU is size checked again when it is sent.
+	if body.content.json().get().len() > MAX_CONTENT_BYTES {
+		return Err!(Request(TooLarge(
+			"The event content exceeds the maximum of {MAX_CONTENT_BYTES} bytes."
+		)));
 	}
 
 	// Auth is checked again when the event is sent
@@ -97,6 +110,11 @@ pub(crate) async fn update_delayed_event_route(
 ) -> Result<update_delayed_event::v1::Response> {
 	let sender_user = body.identity.expect_sender_user()?;
 	let update_delayed_event::v1::Request { delay_id, action, .. } = body.body;
+
+	// Cancelling is still allowed, since it only stops activity.
+	if action != UpdateAction::Cancel && services.users.is_suspended(sender_user).await? {
+		return Err!(Request(UserSuspended("You cannot perform this action while suspended.")));
+	}
 
 	services
 		.rooms
