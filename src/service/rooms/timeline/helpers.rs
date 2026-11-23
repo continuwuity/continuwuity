@@ -2,13 +2,13 @@
 
 pub(crate) use conduwuit::{
 	Err, Event, Result, err,
-	matrix::pdu::{PartialPdu, UnsignedContext, sticky},
+	matrix::pdu::{PartialPdu, UnsignedContext},
 	trace,
 };
 use ruma::{
-	MilliSecondsSinceUnixEpoch, OwnedEventId, RoomId, UserId,
+	OwnedEventId, RoomId, UserId,
 	events::{
-		AnyStateEventContent, AnyTimelineEvent, StateEventType,
+		AnyStateEventContent, AnyTimelineEvent, MessageLikeEventType, StateEventType,
 		room::{
 			canonical_alias::RoomCanonicalAliasEventContent,
 			history_visibility::{HistoryVisibility, RoomHistoryVisibilityEventContent},
@@ -16,7 +16,6 @@ use ruma::{
 			member::RoomMemberEventContent,
 			server_acl::RoomServerAclEventContent,
 		},
-		sticky::StickyDurationMs,
 	},
 	serde::Raw,
 };
@@ -24,42 +23,43 @@ use ruma::{
 use crate::rooms::state::RoomMutexGuard;
 
 impl super::Service {
-	#[allow(clippy::too_many_arguments)]
-	pub async fn send_state_event_for_key(
+	/// Checks that a local user may send an event, then sends it.
+	pub async fn send_timeline_event(
 		&self,
+		mut partial_pdu: PartialPdu,
 		sender: &UserId,
 		room_id: &RoomId,
 		state_lock: &RoomMutexGuard,
-		event_type: &StateEventType,
-		content: &Raw<AnyStateEventContent>,
-		state_key: &str,
-		sticky_duration_ms: Option<StickyDurationMs>,
-		timestamp: Option<MilliSecondsSinceUnixEpoch>,
 	) -> Result<OwnedEventId> {
-		let content: Raw<AnyStateEventContent> = content.clone();
-		self.assert_allowed_to_send_state_event(room_id, event_type, state_key, &content)
-			.await?;
-
-		let content = serde_json::from_str(content.json().get())
-			.map_err(|e| err!(Request(BadJson("Invalid JSON body: {e}"))))?;
-
-		let event_id = self
-			.build_and_append_pdu(
-				PartialPdu {
-					event_type: event_type.to_string().into(),
-					content,
-					sticky: sticky_duration_ms.map(sticky::object),
-					state_key: Some(state_key.into()),
-					timestamp,
-					..Default::default()
-				},
-				sender,
-				Some(room_id),
-				state_lock,
+		if let Some(state_key) = &partial_pdu.state_key {
+			let content = Raw::<AnyStateEventContent>::from_json(partial_pdu.content);
+			self.assert_allowed_to_send_state_event(
+				room_id,
+				&partial_pdu.event_type.to_string().into(),
+				state_key,
+				&content,
 			)
 			.await?;
+			partial_pdu.content = content.into_json();
+		} else {
+			self.assert_allowed_to_send_message_event(
+				&partial_pdu.event_type.to_string().into(),
+			)?;
+		}
 
-		Ok(event_id)
+		self.build_and_append_pdu(partial_pdu, sender, Some(room_id), state_lock)
+			.await
+	}
+
+	fn assert_allowed_to_send_message_event(&self, event_type: &MessageLikeEventType) -> Result {
+		// Forbid m.room.encrypted if encryption is disabled
+		if *event_type == MessageLikeEventType::RoomEncrypted
+			&& !self.services.config.allow_encryption
+		{
+			return Err!(Request(Forbidden("Encryption has been disabled")));
+		}
+
+		Ok(())
 	}
 
 	async fn assert_allowed_to_send_state_event(

@@ -466,6 +466,12 @@ impl super::Service {
 		// Mark user as deactivated
 		self.db.userid_deactivated.insert(user_id, "");
 
+		// Delayed events must not be sent after deactivation
+		self.services
+			.delayed_events
+			.remove_all_for_user(user_id)
+			.await;
+
 		// TODO: Unhook 3PID
 		Ok(())
 	}

@@ -53,5 +53,9 @@ pub fn unstable_features(experiments: &Experiments) -> BTreeMap<String, bool> {
 		// Sticky events (https://github.com/matrix-org/matrix-spec-proposals/pull/4354)
 		// Proposal merged, expected for spec v1.20/v2.0
 		("org.matrix.msc4354".to_owned(), true),
+		// Delayed events (https://github.com/matrix-org/matrix-spec-proposals/pull/4140)
+		// Proposal merged, expected for spec v1.20/v2.0
+		("org.matrix.msc4140".to_owned(), true),
+		("org.matrix.msc4140.stable".to_owned(), true),
 	])
 }

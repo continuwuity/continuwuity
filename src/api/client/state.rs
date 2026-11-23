@@ -1,7 +1,13 @@
 #[cfg(test)]
 mod tests;
 use axum::extract::State;
-use conduwuit::{Err, Result, err, matrix::Event};
+use conduwuit::{
+	Err, Result, err,
+	matrix::{
+		Event,
+		pdu::{PartialPdu, sticky},
+	},
+};
 use futures::{FutureExt, TryStreamExt};
 use ruma::{
 	RoomId,
@@ -42,19 +48,22 @@ pub(crate) async fn send_state_event_for_key_route(
 	let event_id = services
 		.rooms
 		.timeline
-		.send_state_event_for_key(
+		.send_timeline_event(
+			PartialPdu {
+				event_type: body.event_type.to_string().into(),
+				content: body.body.body.clone().into_json(),
+				state_key: Some(body.state_key.as_str().into()),
+				sticky: body.sticky_duration_ms.map(sticky::object),
+				timestamp: if body.identity.is_appservice() {
+					body.timestamp
+				} else {
+					None
+				},
+				..Default::default()
+			},
 			sender_user,
 			&body.room_id,
 			&state_lock,
-			&body.event_type,
-			&body.body.body,
-			&body.state_key,
-			body.sticky_duration_ms,
-			if body.identity.is_appservice() {
-				body.timestamp
-			} else {
-				None
-			},
 		)
 		.boxed()
 		.await?;

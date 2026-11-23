@@ -57,6 +57,7 @@ struct Services {
 	alias: Dep<alias::Service>,
 	appservice: Dep<appservice::Service>,
 	config: Dep<config::Service>,
+	delayed_events: Dep<rooms::delayed_events::Service>,
 	firstrun: Dep<firstrun::Service>,
 	globals: Dep<globals::Service>,
 	membership: Dep<membership::Service>,
@@ -110,6 +111,8 @@ impl crate::Service for Service {
 				alias: args.depend::<alias::Service>("rooms::alias"),
 				appservice: args.depend::<appservice::Service>("appservice"),
 				config: args.depend::<config::Service>("config"),
+				delayed_events: args
+					.depend::<rooms::delayed_events::Service>("rooms::delayed_events"),
 				firstrun: args.depend::<firstrun::Service>("firstrun"),
 				globals: args.depend::<globals::Service>("globals"),
 				membership: args.depend::<membership::Service>("rooms::membership"),

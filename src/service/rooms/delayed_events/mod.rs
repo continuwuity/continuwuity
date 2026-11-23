@@ -1,0 +1,517 @@
+mod submission_queue;
+
+use std::{
+	collections::BTreeMap,
+	fmt::Write,
+	sync::{
+		Arc,
+		atomic::{AtomicUsize, Ordering},
+	},
+	time::{Duration, SystemTime},
+};
+
+use async_trait::async_trait;
+use conduwuit::{
+	Err, Error, Result, debug_warn, err, error,
+	matrix::pdu::{PartialPdu, sticky},
+	utils::{
+		self, MutexMap,
+		stream::{ReadyExt, TryIgnore},
+	},
+};
+use database::{Deserialized, Ignore, Interfix, Json, Map};
+use futures::StreamExt;
+use http::StatusCode;
+use loole::Sender;
+use ruma::{
+	DeviceId, MilliSecondsSinceUnixEpoch, OwnedEventId, OwnedRoomId, OwnedTransactionId,
+	OwnedUserId, TransactionId, UserId,
+	api::{
+		client::delayed_events::{
+			DelayedEvent, DelayedEventCancelled, DelayedEventError, DelayedEventOutcome,
+			DelayedEventSent, FinalizedDelayedEvent as FinalizedDelayedEventData,
+			update_delayed_event::UpdateAction,
+		},
+		error::{ErrorKind, LimitExceededErrorData, RetryAfter, StandardErrorBody},
+	},
+	events::{AnyTimelineEventContent, TimelineEventType, sticky::StickyDurationMs},
+	serde::Raw,
+};
+use serde::{Deserialize, Serialize};
+use submission_queue::SubmissionQueue;
+use tokio::sync::Mutex;
+
+use crate::{Dep, config, rooms, transactions};
+
+const DELAY_ID_LENGTH: usize = 32;
+
+/// The retention period for finalized delayed events recommended by MSC4140.
+const FINALIZED_RETENTION: Duration = Duration::from_hours(7 * 24);
+
+struct Data {
+	delayid_scheduleddelayedevent: Arc<Map>,
+	delayid_finalizeddelayedevent: Arc<Map>,
+	userid_delayid: Arc<Map>,
+}
+
+struct Services {
+	config: Dep<config::Service>,
+	state: Dep<rooms::state::Service>,
+	timeline: Dep<rooms::timeline::Service>,
+	transactions: Dep<transactions::Service>,
+}
+
+pub struct Service {
+	db: Data,
+	services: Services,
+
+	/// Ensures each delayed event is only finalized once.
+	event_locks: MutexMap<String, ()>,
+	transaction_locks: MutexMap<OwnedUserId, ()>,
+	submission_queue: Mutex<SubmissionQueue>,
+	submission_queue_sender: Sender<(SystemTime, String)>,
+	interrupt: Sender<()>,
+	mem_usage: AtomicUsize,
+}
+
+#[async_trait]
+impl crate::Service for Service {
+	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
+		let (sender, receiver) = loole::unbounded();
+		let (interrupt_sender, interrupt_receiver) = loole::bounded(1);
+
+		Ok(Arc::new(Self {
+			db: Data {
+				delayid_scheduleddelayedevent: args.db["delayid_scheduleddelayedevent"].clone(),
+				delayid_finalizeddelayedevent: args.db["delayid_finalizeddelayedevent"].clone(),
+				userid_delayid: args.db["userid_delayid"].clone(),
+			},
+			services: Services {
+				config: args.depend::<config::Service>("config"),
+				state: args.depend::<rooms::state::Service>("rooms::state"),
+				timeline: args.depend::<rooms::timeline::Service>("rooms::timeline"),
+				transactions: args.depend::<transactions::Service>("transactions"),
+			},
+			event_locks: MutexMap::new(),
+			transaction_locks: MutexMap::new(),
+			submission_queue: Mutex::new(SubmissionQueue::new(receiver, interrupt_receiver)),
+			submission_queue_sender: sender,
+			interrupt: interrupt_sender,
+			mem_usage: AtomicUsize::new(0),
+		}))
+	}
+
+	async fn worker(self: Arc<Self>) -> Result { submission_queue::worker(&self).await }
+
+	fn interrupt(&self) { self.interrupt.try_send(()).ok(); }
+
+	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
+
+	async fn memory_usage(&self, out: &mut (dyn Write + Send)) -> Result {
+		let mem_usage = self.mem_usage.load(Ordering::Relaxed);
+		writeln!(out, "submission_queue: {mem_usage} bytes")?;
+
+		Ok(())
+	}
+}
+
+pub struct NewDelayedEvent {
+	pub room_id: OwnedRoomId,
+	pub event_type: TimelineEventType,
+	pub state_key: Option<String>,
+	pub content: Raw<AnyTimelineEventContent>,
+	pub delay: Duration,
+	pub timestamp: Option<MilliSecondsSinceUnixEpoch>,
+	pub sticky_duration_ms: Option<StickyDurationMs>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct ScheduledDelayedEvent {
+	user_id: OwnedUserId,
+	room_id: OwnedRoomId,
+	event_type: TimelineEventType,
+	state_key: Option<String>,
+	content: Raw<AnyTimelineEventContent>,
+	delay: Duration,
+	delayed_since: SystemTime,
+	timestamp: Option<MilliSecondsSinceUnixEpoch>,
+	sticky_duration_ms: Option<StickyDurationMs>,
+}
+
+impl ScheduledDelayedEvent {
+	fn send_time(&self) -> SystemTime {
+		self.delayed_since
+			.checked_add(self.delay)
+			.unwrap_or(self.delayed_since)
+	}
+
+	fn into_delayed_event(self, delay_id: String) -> DelayedEvent {
+		DelayedEvent::new(
+			delay_id,
+			self.room_id,
+			self.event_type,
+			self.state_key,
+			self.content,
+			self.delay,
+			MilliSecondsSinceUnixEpoch::from_system_time(self.delayed_since)
+				.unwrap_or_else(MilliSecondsSinceUnixEpoch::now),
+		)
+	}
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct FinalizedDelayedEvent {
+	event: ScheduledDelayedEvent,
+	finalized: FinalizedDelayedEventData,
+}
+
+impl FinalizedDelayedEvent {
+	fn into_delayed_event(self, delay_id: String) -> DelayedEvent {
+		let mut event = self.event.into_delayed_event(delay_id);
+		event.finalized = Some(self.finalized);
+		event
+	}
+
+	fn satisfies(&self, action: &UpdateAction) -> bool {
+		matches!(
+			(action, &self.finalized.outcome),
+			(UpdateAction::Send, DelayedEventOutcome::Sent(_))
+				| (
+					UpdateAction::Cancel,
+					DelayedEventOutcome::Cancelled(_) | DelayedEventOutcome::Error(_)
+				)
+		)
+	}
+}
+
+impl Service {
+	#[must_use]
+	pub fn max_delay(&self) -> Option<Duration> {
+		let config = &self.services.config;
+		(config.delayed_events_max_delay_ms > 0 && config.delayed_events_max_scheduled > 0)
+			.then(|| Duration::from_millis(config.delayed_events_max_delay_ms))
+	}
+
+	pub async fn schedule(
+		&self,
+		user_id: &UserId,
+		device_id: Option<&DeviceId>,
+		txn_id: &TransactionId,
+		event: NewDelayedEvent,
+	) -> Result<String> {
+		let txn_id: OwnedTransactionId = format!("delayed_event/{txn_id}").into();
+		let _lock = self.transaction_locks.lock(user_id).await;
+
+		if let Ok(response) = self
+			.services
+			.transactions
+			.get_client_txn(user_id, device_id, &txn_id)
+			.await
+		{
+			return utils::string_from_bytes(&response)
+				.map_err(|e| err!(Database("Invalid delay ID in transaction data: {e}")));
+		}
+
+		self.check_scheduled_limit(user_id).await?;
+
+		let delay_id = utils::random_string(DELAY_ID_LENGTH);
+		let event = ScheduledDelayedEvent {
+			user_id: user_id.to_owned(),
+			room_id: event.room_id,
+			event_type: event.event_type,
+			state_key: event.state_key,
+			content: event.content,
+			delay: event.delay,
+			delayed_since: SystemTime::now(),
+			timestamp: event.timestamp,
+			sticky_duration_ms: event.sticky_duration_ms,
+		};
+		let send_time = event.send_time();
+
+		self.db
+			.delayid_scheduleddelayedevent
+			.raw_put(&delay_id, Json(&event));
+		self.db
+			.userid_delayid
+			.put_raw((user_id, delay_id.as_str()), []);
+		self.services.transactions.add_client_txnid(
+			user_id,
+			device_id,
+			&txn_id,
+			delay_id.as_bytes(),
+		);
+
+		self.submission_queue_sender
+			.send((send_time, delay_id.clone()))
+			.map_err(|_| err!("The delayed events worker is not running"))?;
+
+		Ok(delay_id)
+	}
+
+	async fn check_scheduled_limit(&self, user_id: &UserId) -> Result {
+		let max_scheduled = usize::try_from(self.services.config.delayed_events_max_scheduled)
+			.unwrap_or(usize::MAX);
+
+		let send_times: Vec<SystemTime> = self
+			.user_delay_ids(user_id)
+			.filter_map(async |delay_id| {
+				self.get_scheduled(&delay_id)
+					.await
+					.map(|event| event.send_time())
+			})
+			.collect()
+			.await;
+
+		if send_times.len() < max_scheduled {
+			return Ok(());
+		}
+
+		let retry_after = send_times
+			.iter()
+			.min()
+			.and_then(|time| time.duration_since(SystemTime::now()).ok())
+			.unwrap_or_default();
+		let retry_after = Duration::from_secs(
+			retry_after
+				.as_secs()
+				.saturating_add(u64::from(retry_after.subsec_nanos() > 0)),
+		);
+
+		let mut data = LimitExceededErrorData::new();
+		data.retry_after = Some(RetryAfter::Delay(retry_after));
+
+		Err(Error::Request(
+			ErrorKind::LimitExceeded(data),
+			"The maximum number of delayed events has been reached.".into(),
+			StatusCode::TOO_MANY_REQUESTS,
+		))
+	}
+
+	pub async fn update(&self, user_id: &UserId, delay_id: &str, action: UpdateAction) -> Result {
+		let _lock = self.event_locks.lock(delay_id).await;
+
+		if let Some(mut event) = self.get_scheduled(delay_id).await {
+			if event.user_id != user_id {
+				return Err!(Request(NotFound("No delayed event with this ID was found.")));
+			}
+
+			return match action {
+				| UpdateAction::Restart => {
+					// The worker requeues it when the old send time is reached.
+					event.delayed_since = SystemTime::now();
+					self.db
+						.delayid_scheduleddelayedevent
+						.raw_put(delay_id, Json(&event));
+					Ok(())
+				},
+				| UpdateAction::Send => {
+					// On error, the event stays scheduled, as recommended by
+					// MSC4140.
+					let event_id = self.send(delay_id, &event).await?;
+					self.finalize(
+						delay_id,
+						event,
+						DelayedEventOutcome::Sent(DelayedEventSent::new(event_id)),
+					);
+					Ok(())
+				},
+				| UpdateAction::Cancel => {
+					self.finalize(
+						delay_id,
+						event,
+						DelayedEventOutcome::Cancelled(DelayedEventCancelled::new()),
+					);
+					Ok(())
+				},
+				| _ => Err!(Request(InvalidParam("Unknown delayed event action."))),
+			};
+		}
+
+		match self.get_finalized(delay_id).await {
+			| Some(finalized) if finalized.event.user_id == user_id =>
+				if finalized.satisfies(&action) {
+					Ok(())
+				} else {
+					Err(Error::Request(
+						ErrorKind::Unknown,
+						"The delayed event has already been finalized with a different outcome."
+							.into(),
+						StatusCode::CONFLICT,
+					))
+				},
+			| _ => Err!(Request(NotFound("No delayed event with this ID was found."))),
+		}
+	}
+
+	pub async fn get(&self, user_id: &UserId, delay_id: &str) -> Result<DelayedEvent> {
+		if let Some(event) = self.get_scheduled(delay_id).await
+			&& event.user_id == user_id
+		{
+			return Ok(event.into_delayed_event(delay_id.to_owned()));
+		}
+
+		if let Some(finalized) = self.get_finalized(delay_id).await
+			&& finalized.event.user_id == user_id
+		{
+			return Ok(finalized.into_delayed_event(delay_id.to_owned()));
+		}
+
+		Err!(Request(NotFound("No delayed event with this ID was found.")))
+	}
+
+	/// Removes a user's scheduled delayed events without keeping them for
+	/// lookup, for account deactivation.
+	pub async fn remove_all_for_user(&self, user_id: &UserId) {
+		let delay_ids: Vec<String> = self.user_delay_ids(user_id).collect().await;
+
+		for delay_id in delay_ids {
+			let _lock = self.event_locks.lock(delay_id.as_str()).await;
+			self.db
+				.delayid_scheduleddelayedevent
+				.remove(delay_id.as_str());
+			self.db.userid_delayid.del((user_id, delay_id.as_str()));
+		}
+	}
+
+	/// Sends the delayed event if it is due, otherwise returns its send time.
+	async fn send_if_due(&self, delay_id: String) -> Option<(SystemTime, String)> {
+		let _lock = self.event_locks.lock(delay_id.as_str()).await;
+
+		let event = self.get_scheduled(&delay_id).await?;
+
+		let send_time = event.send_time();
+		if send_time > SystemTime::now() {
+			return Some((send_time, delay_id));
+		}
+
+		let outcome = match self.send(&delay_id, &event).await {
+			| Ok(event_id) => DelayedEventOutcome::Sent(DelayedEventSent::new(event_id)),
+			| Err(error) => {
+				debug_warn!(%delay_id, %error, "Failed to send delayed event");
+				let error = StandardErrorBody::new(error.kind(), error.message());
+				DelayedEventOutcome::Error(DelayedEventError::new(error))
+			},
+		};
+		self.finalize(&delay_id, event, outcome);
+
+		None
+	}
+
+	async fn send(&self, delay_id: &str, event: &ScheduledDelayedEvent) -> Result<OwnedEventId> {
+		let content = event.content.clone().into_json();
+
+		let redacts = (event.event_type == TimelineEventType::RoomRedaction)
+			.then(|| serde_json::from_str::<MaybeRedaction>(content.get()).ok())
+			.flatten()
+			.and_then(|redaction| redaction.redacts);
+
+		let mut unsigned = BTreeMap::new();
+		unsigned.insert("delay_id".to_owned(), delay_id.into());
+
+		let partial_pdu = PartialPdu {
+			event_type: event.event_type.clone(),
+			content,
+			state_key: event.state_key.clone().map(Into::into),
+			timestamp: event.timestamp,
+			sticky: event.sticky_duration_ms.map(sticky::object),
+			unsigned: Some(unsigned),
+			redacts,
+		};
+
+		let state_lock = self.services.state.mutex.lock(&event.room_id).await;
+		self.services
+			.timeline
+			.send_timeline_event(partial_pdu, &event.user_id, &event.room_id, &state_lock)
+			.await
+	}
+
+	fn finalize(
+		&self,
+		delay_id: &str,
+		event: ScheduledDelayedEvent,
+		outcome: DelayedEventOutcome,
+	) {
+		self.db.userid_delayid.del((&event.user_id, delay_id));
+		self.db.delayid_scheduleddelayedevent.remove(delay_id);
+		self.db.delayid_finalizeddelayedevent.raw_put(
+			delay_id,
+			Json(FinalizedDelayedEvent {
+				event,
+				finalized: FinalizedDelayedEventData::new(
+					outcome,
+					MilliSecondsSinceUnixEpoch::now(),
+				),
+			}),
+		);
+	}
+
+	async fn prune_finalized(&self) {
+		let Some(cutoff) = SystemTime::now()
+			.checked_sub(FINALIZED_RETENTION)
+			.and_then(MilliSecondsSinceUnixEpoch::from_system_time)
+		else {
+			return;
+		};
+
+		let expired: Vec<String> = self
+			.db
+			.delayid_finalizeddelayedevent
+			.stream::<'_, &str, FinalizedDelayedEvent>()
+			.ignore_err()
+			.ready_filter_map(|(delay_id, event)| {
+				(event.finalized.finalized_ts < cutoff).then(|| delay_id.to_owned())
+			})
+			.collect()
+			.await;
+
+		for delay_id in expired {
+			self.db
+				.delayid_finalizeddelayedevent
+				.remove(delay_id.as_str());
+		}
+	}
+
+	async fn get_scheduled(&self, delay_id: &str) -> Option<ScheduledDelayedEvent> {
+		self.db
+			.delayid_scheduleddelayedevent
+			.get(delay_id)
+			.await
+			.deserialized()
+			.inspect_err(|e| {
+				if !e.is_not_found() {
+					error!(%delay_id, "Invalid scheduled delayed event in the database: {e}");
+				}
+			})
+			.ok()
+	}
+
+	async fn get_finalized(&self, delay_id: &str) -> Option<FinalizedDelayedEvent> {
+		self.db
+			.delayid_finalizeddelayedevent
+			.get(delay_id)
+			.await
+			.deserialized()
+			.inspect_err(|e| {
+				if !e.is_not_found() {
+					error!(%delay_id, "Invalid finalized delayed event in the database: {e}");
+				}
+			})
+			.ok()
+	}
+
+	fn user_delay_ids<'a>(
+		&'a self,
+		user_id: &'a UserId,
+	) -> impl futures::Stream<Item = String> + Send + 'a {
+		self.db
+			.userid_delayid
+			.keys_prefix(&(user_id, Interfix))
+			.ignore_err()
+			.map(|(_, delay_id): (Ignore, &str)| delay_id.to_owned())
+	}
+}
+
+#[derive(Deserialize)]
+struct MaybeRedaction {
+	redacts: Option<OwnedEventId>,
+}

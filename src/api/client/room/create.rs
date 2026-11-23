@@ -559,15 +559,16 @@ pub(crate) async fn create_room_route(
 		match services
 			.rooms
 			.timeline
-			.send_state_event_for_key(
+			.send_timeline_event(
+				PartialPdu {
+					event_type: event_type.to_string().into(),
+					content: content.into_json(),
+					state_key: Some(state_key.into()),
+					..Default::default()
+				},
 				sender_user,
 				&room_id,
 				&state_lock,
-				&event_type,
-				&content,
-				&state_key,
-				None,
-				None,
 			)
 			.boxed()
 			.await

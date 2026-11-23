@@ -1,16 +1,20 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+	collections::{BTreeMap, BTreeSet},
+	time::Duration,
+};
 
 use axum::extract::State;
 use conduwuit::{Result, Server, config::experiments::ToggledExperiment};
 use ruma::{
-	RoomVersionId,
+	RoomVersionId, UInt,
 	api::{
 		OAuthClientScope,
 		client::discovery::get_capabilities::{
 			self,
 			v3::{
-				AdminCapability, Capabilities, GetLoginTokenCapability, ProfileFieldsCapability,
-				RoomVersionStability, RoomVersionsCapability, ThirdPartyIdChangesCapability,
+				AdminCapability, Capabilities, DelayedEventsCapability, GetLoginTokenCapability,
+				ProfileFieldsCapability, RoomVersionStability, RoomVersionsCapability,
+				ThirdPartyIdChangesCapability,
 			},
 		},
 	},
@@ -63,6 +67,11 @@ pub(crate) async fn get_capabilities_route(
 	capabilities.profile_fields = Some(
 		assign!(ProfileFieldsCapability::new(true), { disallowed: Some(services.oidc.restricted_profile_fields()) }),
 	);
+
+	capabilities.delayed_events = Some(assign!(DelayedEventsCapability::new(), {
+		max_delay_ms: Some(Duration::from_millis(services.config.delayed_events_max_delay_ms)),
+		max_scheduled: Some(UInt::new_saturating(services.config.delayed_events_max_scheduled)),
+	}));
 
 	capabilities.set(
 		"org.matrix.msc4174.webpush",

@@ -920,6 +920,21 @@ pub struct Config {
 	#[serde(default)]
 	pub forget_forced_upon_leave: bool,
 
+	/// The maximum delay in milliseconds for delayed events (MSC4140). Setting
+	/// this or `delayed_events_max_scheduled` to 0 disables delayed events.
+	///
+	/// default: 604800000
+	#[serde(default = "default_delayed_events_max_delay_ms")]
+	pub delayed_events_max_delay_ms: u64,
+
+	/// The maximum number of delayed events each user can have scheduled at
+	/// once. Setting this or `delayed_events_max_delay_ms` to 0 disables
+	/// delayed events.
+	///
+	/// default: 100
+	#[serde(default = "default_delayed_events_max_scheduled")]
+	pub delayed_events_max_scheduled: u64,
+
 	/// Set this to true to require authentication when looking up user profiles
 	/// through this server.
 	///
@@ -3443,6 +3458,10 @@ fn default_profile_key_map() -> HashMap<String, String> {
 fn default_unauthenticated_request_ratelimit<K: Hash + Eq + Clone>() -> PerMinuteRatelimiter<K> {
 	PerMinuteRatelimiter::new(Quota::per_minute(30.try_into().unwrap()))
 }
+
+fn default_delayed_events_max_delay_ms() -> u64 { 7 * 24 * 60 * 60 * 1000 }
+
+fn default_delayed_events_max_scheduled() -> u64 { 100 }
 
 fn default_additional_scopes() -> Vec<Scope> { vec![Scope::new("profile".to_owned())] }
 
