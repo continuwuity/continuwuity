@@ -81,3 +81,13 @@ jobs:
           --expires 14 \
           --comment "${{ forgejo.sha }}" \
           --verbose
+
+      - name: Post comment to PR
+        if: github.ref != 'refs/heads/main' && forgejo.event.name == 'pull_request'
+        run: |
+          if curl -s ${{ forgejo.api_url }}/repos/${{ forgejo.repository }}/issues/${{ forgejo.event.number }}/comments | grep -qv 'PR-PREVIEW-MARKER'; then
+            echo -n 'Posting comment: '
+            curl -s -X POST ${{ forgejo.api_url }}/repos/${{ forgejo.repository }}/issues/${{ forgejo.event.number }}/comments \
+            -H 'Authorization: token ${{ forgejo.token }}' \
+            --json '{"body":"<!--PR-PREVIEW-MARKER-->Preview ready: https://preview.continuwuity.org/@${{ forgejo.event.number }}/"}'
+          fi
