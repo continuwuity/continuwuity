@@ -1,6 +1,8 @@
+import { normalizeImagePath } from '@rspress/core/runtime';
+
 <div align="center">
 
-<img src="/assets/logo.svg" width="150"/>
+<img src={normalizeImagePath("/assets/logo.svg")} width="150"/>
 
 # Continuwuity
 
