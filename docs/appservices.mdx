@@ -44,6 +44,31 @@ appservice can send requests to the homeserver. You don't need to restart
 Continuwuity, but if it doesn't work, restarting while the appservice is running
 could help.
 
+### Changing parts of the appservice configuration
+
+If you want to change an option in the yaml configuration without
+re-registering, you can send the `!admin appservices register` command again,
+making sure that the `id` is the same.
+
+For example, take this registration yaml:
+~~~txt
+!admin appservices register
+```
+id: meowlnir
+url: https://url-i-just-changed.com
+...other options below
+```
+~~~
+
+as long as the `id` field matches the appservice you want to edit, this new
+configuration will be applied immediately.
+
+Note: this *replaces* the prior configuration. You must send the complete
+configuration, changing the fields you want to change.
+
+You can see the current configuration using `!admin appservices
+show-appservice-config <id>`.
+
 ## Appservice-specific instructions
 
 ### Remove an appservice
