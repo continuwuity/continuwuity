@@ -20,10 +20,13 @@ use std::{
 
 use futures::{Future, FutureExt, Stream, StreamExt, TryFutureExt, TryStreamExt, future};
 use ruma::{
-	EventId, Int, MilliSecondsSinceUnixEpoch, OwnedEventId, OwnedUserId,
+	EventId, MilliSecondsSinceUnixEpoch, OwnedEventId, OwnedUserId,
 	events::{
 		StateEventType, TimelineEventType,
-		room::member::{MembershipState, RoomMemberEventContent},
+		room::{
+			member::{MembershipState, RoomMemberEventContent},
+			power_levels::UserPowerLevel,
+		},
 	},
 	int,
 	room_version_rules::{RoomIdFormatVersion, RoomVersionRules, StateResolutionVersion},
@@ -411,7 +414,7 @@ where
 		.inspect(|(event_id, pl)| {
 			debug!(
 				event_id = event_id.as_str(),
-				power_level = i64::from(*pl),
+				power_level = ?pl,
 				"found the power level of an event's sender",
 			);
 		})
@@ -439,27 +442,29 @@ where
 /// `key_fn` is used as to obtain the power level and age of an event for
 /// breaking ties (together with the event ID).
 #[tracing::instrument(level = "debug", skip_all)]
-pub async fn lexicographical_topological_sort<Id, F, Fut, Hasher, S>(
+pub async fn lexicographical_topological_sort<Id, P, F, Fut, Hasher, S>(
 	graph: &HashMap<Id, HashSet<Id, Hasher>, S>,
 	key_fn: &F,
 ) -> Result<Vec<Id>>
 where
 	F: Fn(Id) -> Fut + Sync,
-	Fut: Future<Output = Result<(Int, MilliSecondsSinceUnixEpoch)>> + Send,
+	Fut: Future<Output = Result<(P, MilliSecondsSinceUnixEpoch)>> + Send,
 	Id: Borrow<EventId> + Clone + Eq + Hash + Ord + Send + Sync,
+	P: Ord + Send,
 	Hasher: BuildHasher + Default + Clone + Send + Sync,
 	S: BuildHasher + Clone + Send + Sync,
 {
 	#[derive(PartialEq, Eq)]
-	struct TieBreaker<'a, Id> {
-		power_level: Int,
+	struct TieBreaker<'a, Id, P> {
+		power_level: P,
 		origin_server_ts: MilliSecondsSinceUnixEpoch,
 		event_id: &'a Id,
 	}
 
-	impl<Id> Ord for TieBreaker<'_, Id>
+	impl<Id, P> Ord for TieBreaker<'_, Id, P>
 	where
 		Id: Ord,
+		P: Ord,
 	{
 		fn cmp(&self, other: &Self) -> Ordering {
 			// NOTE: the power level comparison is "backwards" intentionally.
@@ -477,9 +482,10 @@ where
 		}
 	}
 
-	impl<Id> PartialOrd for TieBreaker<'_, Id>
+	impl<Id, P> PartialOrd for TieBreaker<'_, Id, P>
 	where
 		Id: Ord,
+		P: Ord,
 	{
 		fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
 	}
@@ -569,7 +575,7 @@ async fn get_power_level_for_sender<E, F, Fut>(
 	event_id: &EventId,
 	room_version: &RoomVersionRules,
 	fetch_event: &F,
-) -> serde_json::Result<Int>
+) -> serde_json::Result<UserPowerLevel>
 where
 	F: Fn(OwnedEventId) -> Fut + Sync,
 	Fut: Future<Output = Option<E>> + Send,
@@ -578,7 +584,7 @@ where
 	debug!("fetch event ({event_id}) senders power level");
 
 	let Some(event) = fetch_event(event_id.to_owned()).await else {
-		return Ok(int!(0));
+		return Ok(UserPowerLevel::Int(int!(0)));
 	};
 
 	let auth_events: Vec<E> = event
@@ -599,7 +605,7 @@ where
 			.authorization
 			.explicitly_privilege_room_creators
 	{
-		return Ok(Int::MAX);
+		return Ok(UserPowerLevel::Infinite);
 	}
 
 	let pl = auth_events
@@ -609,16 +615,17 @@ where
 	let content: PowerLevelsContentFields = match pl {
 		// With no m.room.power_levels in scope the create event's defaults
 		// apply, under which the room creator holds 100 and everyone else 0.
-		| None => return Ok(if sender_is_creator { int!(100) } else { int!(0) }),
+		| None =>
+			return Ok(UserPowerLevel::Int(if sender_is_creator { int!(100) } else { int!(0) })),
 		| Some(ev) => from_json_str(ev.content().get())?,
 	};
 
 	if let Some(&user_level) = content.get_user_power(event.sender()) {
 		debug!("found {} at power_level {user_level}", event.sender());
-		return Ok(user_level);
+		return Ok(UserPowerLevel::Int(user_level));
 	}
 
-	Ok(content.users_default)
+	Ok(UserPowerLevel::Int(content.users_default))
 }
 
 #[derive(Deserialize)]
@@ -1138,7 +1145,10 @@ mod tests {
 		MilliSecondsSinceUnixEpoch, OwnedEventId, RoomVersionId,
 		events::{
 			StateEventType, TimelineEventType,
-			room::join_rules::{JoinRule, RoomJoinRulesEventContent},
+			room::{
+				join_rules::{JoinRule, RoomJoinRulesEventContent},
+				power_levels::UserPowerLevel,
+			},
 		},
 		int,
 		room_version_rules::RoomVersionRules,
@@ -1470,7 +1480,11 @@ mod tests {
 				.await
 				.unwrap();
 
-		assert_eq!(power_level, int!(100), "the creator should sort with their default power");
+		assert_eq!(
+			power_level,
+			UserPowerLevel::Int(int!(100)),
+			"the creator should sort with their default power"
+		);
 	}
 
 	#[tokio::test]
@@ -1520,14 +1534,83 @@ mod tests {
 				.await
 				.unwrap();
 
-		assert_eq!(alice_power, int!(100), "the content creator should sort with creator power");
+		assert_eq!(
+			alice_power,
+			UserPowerLevel::Int(int!(100)),
+			"the content creator should sort with creator power"
+		);
 
 		let bob_power =
 			super::get_power_level_for_sender(&event_id("IMB"), &RoomVersionRules::V6, &fetcher)
 				.await
 				.unwrap();
 
-		assert_eq!(bob_power, int!(0), "the create event's sender is not the creator");
+		assert_eq!(
+			bob_power,
+			UserPowerLevel::Int(int!(0)),
+			"the create event's sender is not the creator"
+		);
+	}
+
+	#[tokio::test]
+	async fn v12_creator_outranks_max_int_power_level() {
+		use futures::future::ready;
+		use ruma::Int;
+
+		let mut events = INITIAL_EVENTS();
+		let max_pl = to_pdu_event(
+			"MAX_PL",
+			alice(),
+			TimelineEventType::RoomPowerLevels,
+			Some(""),
+			to_raw_json_value(&json!({
+				"users": {
+					bob(): Int::MAX,
+				},
+			}))
+			.unwrap(),
+			&["CREATE", "IMA"],
+			&["IMA"],
+		);
+		let mut bob_event = to_pdu_event(
+			"BOB_EV",
+			bob(),
+			TimelineEventType::RoomJoinRules,
+			Some(""),
+			to_raw_json_value(&json!({ "join_rule": "invite" })).unwrap(),
+			&["CREATE", "MAX_PL", "IMB"],
+			&["MAX_PL"],
+		);
+		bob_event.origin_server_ts = uint!(50);
+
+		let mut alice_event = to_pdu_event(
+			"ALICE_EV",
+			alice(),
+			TimelineEventType::RoomJoinRules,
+			Some(""),
+			to_raw_json_value(&json!({ "join_rule": "public" })).unwrap(),
+			&["CREATE", "MAX_PL", "IMA"],
+			&["MAX_PL"],
+		);
+		alice_event.origin_server_ts = uint!(100);
+
+		let conflicted = hashset![bob_event.event_id.clone(), alice_event.event_id.clone()];
+		let to_sort = vec![bob_event.event_id.clone(), alice_event.event_id.clone()];
+		for event in [max_pl, bob_event, alice_event] {
+			events.insert(event.event_id.clone(), event);
+		}
+		let fetcher = |id: OwnedEventId| ready(events.get(&id).cloned());
+
+		let sorted = super::reverse_topological_power_sort(
+			to_sort,
+			&conflicted,
+			&RoomVersionRules::V12,
+			&fetcher,
+		)
+		.await
+		.unwrap();
+
+		assert_eq!(sorted, vec![event_id("ALICE_EV"), event_id("BOB_EV")]);
 	}
 
 	async fn test_event_sort() {
