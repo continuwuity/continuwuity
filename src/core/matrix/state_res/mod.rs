@@ -966,11 +966,14 @@ where
 		}
 	}
 
+	// Reserve depth 0 for events with no mainline power-levels ancestor (spec
+	// position ∞) so they always sort strictly before the oldest mainline
+	// power-levels event (depth 1).
 	let mainline_map: HashMap<_, _> = mainline
 		.iter()
 		.rev()
 		.enumerate()
-		.map(|(idx, eid)| ((*eid).clone(), idx))
+		.map(|(idx, eid)| ((*eid).clone(), idx.saturating_add(1)))
 		.collect();
 
 	let order_map: HashMap<_, _> = to_sort
@@ -1384,6 +1387,47 @@ mod tests {
 			resolved.get(&StateEventType::RoomMember.with_state_key(bob().as_str())),
 			Some(&event_id("BOB_LEAVE")),
 		);
+	}
+
+	#[tokio::test]
+	async fn mainline_sort_orders_no_ancestor_before_oldest_power_level() {
+		let mut events = INITIAL_EVENTS();
+		let mut with_pl = to_pdu_event(
+			"WITH_PL",
+			alice(),
+			TimelineEventType::RoomTopic,
+			Some(""),
+			to_raw_json_value(&json!({ "topic": "with pl" })).unwrap(),
+			&["CREATE", "IPOWER", "IMA"],
+			&["IMA"],
+		);
+		with_pl.origin_server_ts = uint!(50);
+
+		let mut no_pl = to_pdu_event(
+			"NO_PL",
+			alice(),
+			TimelineEventType::RoomTopic,
+			Some(""),
+			to_raw_json_value(&json!({ "topic": "no pl" })).unwrap(),
+			&["CREATE", "IMA"],
+			&["IMA"],
+		);
+		no_pl.origin_server_ts = uint!(100);
+
+		let to_sort = [with_pl.event_id.clone(), no_pl.event_id.clone()];
+		for event in [with_pl, no_pl] {
+			events.insert(event.event_id.clone(), event);
+		}
+		let fetcher = |id: OwnedEventId| {
+			let events = &events;
+			async move { events.get(&id).cloned() }
+		};
+
+		let sorted = super::mainline_sort(&to_sort, Some(event_id("IPOWER")), &fetcher)
+			.await
+			.unwrap();
+
+		assert_eq!(sorted, vec![event_id("NO_PL"), event_id("WITH_PL")]);
 	}
 
 	/// Events at the start of a room have no `m.room.power_levels` in their
