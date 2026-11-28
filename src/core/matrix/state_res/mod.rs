@@ -747,18 +747,34 @@ where
 
 	trace!(set = ?auth_event_ids, "auth event IDs to fetch");
 
-	let auth_events: HashMap<OwnedEventId, E> = auth_event_ids
+	let rejected_check_ids: HashSet<OwnedEventId> = auth_event_ids
+		.iter()
+		.chain(unconflicted_state.values())
+		.cloned()
+		.chain(events_to_check.iter().map(|e| e.event_id().to_owned()))
+		.collect();
+
+	let auth_events_fut = auth_event_ids
 		.into_iter()
 		.stream()
 		.broad_filter_map(fetch_event)
 		.map(|auth_event| (auth_event.event_id().to_owned(), auth_event))
-		.collect()
-		.boxed()
-		.await;
+		.collect::<HashMap<OwnedEventId, E>>()
+		.boxed();
+
+	let rejected_events_fut = rejected_check_ids
+		.into_iter()
+		.stream()
+		.broad_filter_map(|id| async move { is_rejected(id.clone()).await.then_some(id) })
+		.collect::<HashSet<OwnedEventId>>()
+		.boxed();
+
+	let (auth_events, rejected_events) = future::join(auth_events_fut, rejected_events_fut).await;
 
 	trace!(map = ?auth_events.keys().collect::<Vec<_>>(), "fetched auth events");
 
 	let auth_events = &auth_events;
+	let rejected_events = &rejected_events;
 	// NOTE: in state resolution v2.1, auth checks should start with an empty
 	// state map. It is the caller's job to do this. Previously, this function
 	// would force an empty state map in this case, and this resulted in power
@@ -767,10 +783,6 @@ where
 	let mut resolved_state = unconflicted_state;
 	for event in events_to_check {
 		trace!(event_id = event.event_id().as_str(), "checking event");
-		if is_rejected(event.event_id().to_owned()).await {
-			debug!(event_id = event.event_id().as_str(), "skipping rejected event");
-			continue;
-		}
 
 		let state_key = event
 			.state_key()
@@ -802,7 +814,7 @@ where
 		}
 		for aid in event.auth_events() {
 			if let Some(ev) = auth_events.get(aid) {
-				if is_rejected(aid.to_owned()).await {
+				if rejected_events.contains(aid) {
 					continue;
 				}
 				trace!(event_id = aid.as_str(), "found auth event");
@@ -823,7 +835,7 @@ where
 			.stream()
 			.ready_filter_map(|key| Some((key, resolved_state.get(key)?)))
 			.filter_map(|(key, ev_id)| async move {
-				if is_rejected(ev_id.clone()).await {
+				if rejected_events.contains(ev_id) {
 					return None;
 				}
 				if let Some(event) = auth_events.get(ev_id) {
@@ -1209,7 +1221,7 @@ mod tests {
 	}
 
 	#[tokio::test]
-	async fn iterative_auth_check_skips_rejected_events() {
+	async fn iterative_auth_check_reauths_rejected_events() {
 		let mut events = INITIAL_EVENTS();
 		let initial_state = ["CREATE", "IPOWER", "IJR", "IMB"]
 			.into_iter()
@@ -1261,7 +1273,116 @@ mod tests {
 
 		assert_eq!(
 			resolved[&StateEventType::RoomMember.with_state_key(bob().as_str())],
-			event_id("LEAVE"),
+			event_id("REJOIN"),
+		);
+	}
+
+	#[tokio::test]
+	async fn iterative_auth_check_ignores_rejected_auth_events() {
+		let mut events = INITIAL_EVENTS();
+		let initial_state = ["CREATE", "IPOWER"]
+			.into_iter()
+			.map(|id| {
+				let event = &events[&event_id(id)];
+				(
+					event
+						.event_type()
+						.with_state_key(event.state_key().unwrap()),
+					event.event_id.clone(),
+				)
+			})
+			.collect();
+		// Bob tries to join relying on IJR in auth_events, which is not in
+		// initial_state and is marked rejected.
+		let join = to_pdu_event(
+			"BOB_JOIN",
+			bob(),
+			TimelineEventType::RoomMember,
+			Some(bob().as_str()),
+			member_content_join(),
+			&["CREATE", "IPOWER", "IJR"],
+			&["IJR"],
+		);
+		let ordered_events = [join.event_id.clone()];
+		events.insert(join.event_id.clone(), join);
+
+		let fetcher = |id: OwnedEventId| {
+			let events = &events;
+			async move { events.get(&id).cloned() }
+		};
+		let resolved = super::iterative_auth_check(
+			&RoomVersionRules::V6,
+			ordered_events.iter().map(AsRef::as_ref).stream(),
+			initial_state,
+			&fetcher,
+			&|id| async move { id == event_id("IJR") },
+		)
+		.await
+		.unwrap();
+
+		assert!(
+			!resolved.contains_key(&StateEventType::RoomMember.with_state_key(bob().as_str()))
+		);
+	}
+
+	#[tokio::test]
+	async fn iterative_auth_check_ignores_rejected_resolved_state() {
+		let mut events = INITIAL_EVENTS();
+		let ban_bob = to_pdu_event(
+			"BAN_BOB",
+			alice(),
+			TimelineEventType::RoomMember,
+			Some(bob().as_str()),
+			member_content_ban(),
+			&["CREATE", "IPOWER", "IMA", "IMB"],
+			&["IMB"],
+		);
+		let bob_leave = to_pdu_event(
+			"BOB_LEAVE",
+			bob(),
+			TimelineEventType::RoomMember,
+			Some(bob().as_str()),
+			to_raw_json_value(&json!({ "membership": "leave" })).unwrap(),
+			&["CREATE", "IPOWER", "IMB"],
+			&["IMB"],
+		);
+		let ordered_events = [bob_leave.event_id.clone()];
+		for event in [ban_bob, bob_leave] {
+			events.insert(event.event_id.clone(), event);
+		}
+		// initial_state has BAN_BOB for Bob's membership, but BAN_BOB is
+		// rejected, so Bob's auth check should fall back to IMB from
+		// BOB_LEAVE's auth_events and succeed.
+		let initial_state = ["CREATE", "IPOWER", "BAN_BOB"]
+			.into_iter()
+			.map(|id| {
+				let event = &events[&event_id(id)];
+				(
+					event
+						.event_type()
+						.with_state_key(event.state_key().unwrap()),
+					event.event_id.clone(),
+				)
+			})
+			.collect();
+
+		let fetcher = |id: OwnedEventId| {
+			let events = &events;
+			async move { events.get(&id).cloned() }
+		};
+		let resolved = super::iterative_auth_check(
+			&RoomVersionRules::V6,
+			ordered_events.iter().map(AsRef::as_ref).stream(),
+			initial_state,
+			&fetcher,
+			&|id| async move { id == event_id("BAN_BOB") },
+		)
+		.await
+		.unwrap();
+
+		assert_eq!(
+			resolved.get(&StateEventType::RoomMember.with_state_key(bob().as_str())),
+			Some(&event_id("BOB_LEAVE")),
 		);
 	}
 

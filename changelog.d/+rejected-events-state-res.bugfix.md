@@ -1,1 +1,1 @@
-Rejected events are no longer admitted into room state during state resolution, and are not used as auth events.
+Rejected events are no longer used as auth events during state resolution.
