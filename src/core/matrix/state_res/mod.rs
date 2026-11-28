@@ -75,18 +75,33 @@ type Result<T, E = Error> = crate::Result<T, E>;
 //#[tracing::instrument(level = "debug", skip(state_sets, auth_chain_sets,
 //#[tracing::instrument(level event_fetch))]
 #[allow(clippy::cognitive_complexity)]
-pub async fn resolve<'a, Pdu, Sets, SetIter, Hasher, Fetch, FetchFut, Exists, ExistsFut>(
+pub async fn resolve<
+	'a,
+	Pdu,
+	Sets,
+	SetIter,
+	Hasher,
+	Fetch,
+	FetchFut,
+	Exists,
+	ExistsFut,
+	Rejected,
+	RejectedFut,
+>(
 	room_version: &RoomVersionRules,
 	state_sets: Sets,
 	auth_chain_sets: &'a [HashSet<OwnedEventId, Hasher>],
 	event_fetch: &Fetch,
 	event_exists: &Exists,
+	is_rejected: &Rejected,
 ) -> Result<StateMap<OwnedEventId>>
 where
 	Fetch: Fn(OwnedEventId) -> FetchFut + Sync,
 	FetchFut: Future<Output = Option<Pdu>> + Send,
 	Exists: Fn(OwnedEventId) -> ExistsFut + Sync,
 	ExistsFut: Future<Output = bool> + Send,
+	Rejected: Fn(OwnedEventId) -> RejectedFut + Sync,
+	RejectedFut: Future<Output = bool> + Send,
 	Sets: IntoIterator<IntoIter = SetIter> + Send,
 	SetIter: Iterator<Item = &'a StateMap<OwnedEventId>> + Clone + Send,
 	Hasher: BuildHasher + Send + Sync,
@@ -174,6 +189,7 @@ where
 		sorted_control_levels.iter().stream().map(AsRef::as_ref),
 		initial_state,
 		&event_fetch,
+		is_rejected,
 	)
 	.await?;
 
@@ -214,6 +230,7 @@ where
 		sorted_left_events.iter().stream().map(AsRef::as_ref),
 		resolved_control, // The control events are added to the final resolved state
 		&event_fetch,
+		is_rejected,
 	)
 	.await?;
 
@@ -689,15 +706,18 @@ where
 /// the the `fetch_event` closure and verify each event using the
 /// `event_auth::auth_check` function.
 #[tracing::instrument(level = "trace", skip_all)]
-async fn iterative_auth_check<'a, E, F, Fut, S>(
+async fn iterative_auth_check<'a, E, F, Fut, R, RFut, S>(
 	room_version: &RoomVersionRules,
 	events_to_check: S,
 	unconflicted_state: StateMap<OwnedEventId>,
 	fetch_event: &F,
+	is_rejected: &R,
 ) -> Result<StateMap<OwnedEventId>>
 where
 	F: Fn(OwnedEventId) -> Fut + Sync,
 	Fut: Future<Output = Option<E>> + Send,
+	R: Fn(OwnedEventId) -> RFut + Sync,
+	RFut: Future<Output = bool> + Send,
 	S: Stream<Item = &'a EventId> + Send + 'a,
 	E: Event + Clone + Send + Sync,
 	for<'b> &'b E: Event + Send,
@@ -747,6 +767,11 @@ where
 	let mut resolved_state = unconflicted_state;
 	for event in events_to_check {
 		trace!(event_id = event.event_id().as_str(), "checking event");
+		if is_rejected(event.event_id().to_owned()).await {
+			debug!(event_id = event.event_id().as_str(), "skipping rejected event");
+			continue;
+		}
+
 		let state_key = event
 			.state_key()
 			.ok_or_else(|| Error::InvalidPdu("State event had no state key".to_owned()))?;
@@ -777,8 +802,9 @@ where
 		}
 		for aid in event.auth_events() {
 			if let Some(ev) = auth_events.get(aid) {
-				//TODO: synapse checks "rejected_reason" which is most likely
-				// related to soft-failing
+				if is_rejected(aid.to_owned()).await {
+					continue;
+				}
 				trace!(event_id = aid.as_str(), "found auth event");
 				auth_state.insert(
 					ev.event_type()
@@ -797,6 +823,9 @@ where
 			.stream()
 			.ready_filter_map(|key| Some((key, resolved_state.get(key)?)))
 			.filter_map(|(key, ev_id)| async move {
+				if is_rejected(ev_id.clone()).await {
+					return None;
+				}
 				if let Some(event) = auth_events.get(ev_id) {
 					Some((key, event.clone()))
 				} else {
@@ -804,7 +833,6 @@ where
 				}
 			})
 			.ready_for_each(|(key, event)| {
-				//TODO: synapse checks "rejected_reason" is None here
 				auth_state.insert(key.to_owned(), event);
 			})
 			.await;
@@ -1107,8 +1135,8 @@ mod tests {
 		StateMap, is_power_event,
 		test_utils::{
 			INITIAL_EVENTS, TestStore, alice, bob, charlie, do_check, ella, event_id,
-			member_content_ban, member_content_join, room_id, to_init_pdu_event, to_pdu_event,
-			zara,
+			member_content_ban, member_content_join, not_rejected, room_id, to_init_pdu_event,
+			to_pdu_event, zara,
 		},
 	};
 	use crate::{
@@ -1169,6 +1197,7 @@ mod tests {
 			ordered_events.iter().map(AsRef::as_ref).stream(),
 			initial_state,
 			&fetcher,
+			&not_rejected,
 		)
 		.await
 		.unwrap();
@@ -1176,6 +1205,63 @@ mod tests {
 		assert_eq!(
 			resolved[&StateEventType::RoomMember.with_state_key(bob().as_str())],
 			event_id("REJOIN"),
+		);
+	}
+
+	#[tokio::test]
+	async fn iterative_auth_check_skips_rejected_events() {
+		let mut events = INITIAL_EVENTS();
+		let initial_state = ["CREATE", "IPOWER", "IJR", "IMB"]
+			.into_iter()
+			.map(|id| {
+				let event = &events[&event_id(id)];
+				(
+					event
+						.event_type()
+						.with_state_key(event.state_key().unwrap()),
+					event.event_id.clone(),
+				)
+			})
+			.collect();
+		let leave = to_pdu_event(
+			"LEAVE",
+			bob(),
+			TimelineEventType::RoomMember,
+			Some(bob().as_str()),
+			to_raw_json_value(&json!({ "membership": "leave" })).unwrap(),
+			&["CREATE", "IPOWER", "IMB"],
+			&["IMB"],
+		);
+		let rejoin = to_pdu_event(
+			"REJOIN",
+			bob(),
+			TimelineEventType::RoomMember,
+			Some(bob().as_str()),
+			member_content_join(),
+			&["CREATE", "IPOWER", "IJR", "LEAVE"],
+			&["LEAVE"],
+		);
+		let ordered_events = [leave.event_id.clone(), rejoin.event_id.clone()];
+		for event in [leave, rejoin] {
+			events.insert(event.event_id.clone(), event);
+		}
+		let fetcher = |id: OwnedEventId| {
+			let events = &events;
+			async move { events.get(&id).cloned() }
+		};
+		let resolved = super::iterative_auth_check(
+			&RoomVersionRules::V6,
+			ordered_events.iter().map(AsRef::as_ref).stream(),
+			initial_state,
+			&fetcher,
+			&|id| async move { id == event_id("REJOIN") },
+		)
+		.await
+		.unwrap();
+
+		assert_eq!(
+			resolved[&StateEventType::RoomMember.with_state_key(bob().as_str())],
+			event_id("LEAVE"),
 		);
 	}
 
@@ -1315,6 +1401,7 @@ mod tests {
 			sorted_power_events.iter().map(AsRef::as_ref).stream(),
 			HashMap::new(), // unconflicted events
 			&fetcher,
+			&not_rejected,
 		)
 		.await
 		.expect("iterative auth check failed on resolved events");
@@ -1717,6 +1804,7 @@ mod tests {
 			&auth_chain,
 			&fetcher,
 			&exists,
+			&not_rejected,
 		)
 		.await
 		{
@@ -1835,6 +1923,7 @@ mod tests {
 			&auth_chain,
 			&fetcher,
 			&exists,
+			&not_rejected,
 		)
 		.await
 		{

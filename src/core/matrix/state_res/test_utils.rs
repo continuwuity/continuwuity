@@ -141,6 +141,7 @@ pub(crate) async fn do_check(
 				&auth_chain_sets,
 				&fetch,
 				&exists,
+				&not_rejected,
 			)
 			.await;
 
@@ -362,6 +363,8 @@ impl TestStore<Pdu> {
 		(state_at_bob, state_at_charlie, expected)
 	}
 }
+
+pub(crate) async fn not_rejected(_: OwnedEventId) -> bool { false }
 
 pub(crate) fn event_id(id: &str) -> OwnedEventId {
 	if id.contains('$') {
