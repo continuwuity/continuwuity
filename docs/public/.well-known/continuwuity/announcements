@@ -6,10 +6,10 @@
             "message": "Welcome to Continuwuity! Important announcements about the project will appear here."
         },
         {
-            "id": 21,
+            "id": 22,
             "mention_room": true,
-            "date": "2026-09-29",
-            "message": "[Continuwuity 26.9.1](https://forgejo.ellis.link/continuwuation/continuwuity/releases/tag/v26.9.1) has just been released - this update features a fix for a **critical** security issue, please read the release notes for more information."
+            "date": "2026-11-30",
+            "message": "[Continuwuity v26.11.0](https://forgejo.ellis.link/continuwuation/continuwuity/releases/tag/v26.11.0) is out, and it's massively jam-packed with so much goodness I don't know where to start. It's time to get upgrading! If you're not already convinced, here are a couple key highlights:\n\n* Appservices now receive typing indicators and read receipts. Suddenly bridges feel more alive.\n* Continuwuity can now **export metrics** via OTLP or Prometheus! There's even a Grafana dashboard included in the repo to save you the hassle of having to build you own. How thoughtful.\n* Continuwuity is more decentralised than ever, because it's now able to function as a **key notary server** for other Matrix servers. Add your friends as trusted servers!\n* **QR code login**! As client support grows, you will have the option of skipping the password and emoji verification dance when adding a new device.\n* Jump to timestamp, less retries on gone servers, no more unauthenticated media at all, better performance and so so much more.\n* Also, security fixes. That makes it pretty important you get this.\n\nGo [read the changelog](https://forgejo.ellis.link/continuwuation/continuwuity/releases/tag/v26.11.0) - and upgrade right now"
         }
     ]
 }
