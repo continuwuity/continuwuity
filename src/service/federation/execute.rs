@@ -18,7 +18,7 @@ use ruma::{
 		EndpointError, IncomingResponseExt, OutgoingRequest, OutgoingRequestExt,
 		SupportedVersions,
 		auth_scheme::{AuthScheme, NoAuthentication},
-		error::Error as RumaError,
+		error::{Error as RumaError, ErrorKind},
 		federation::authentication::{ServerSignatures, XMatrixSigningInput},
 		path_builder::PathBuilder,
 	},
@@ -351,10 +351,29 @@ async fn into_http_response(
 	debug!("Got {status:?} for {method} {url}");
 	if !status.is_success() {
 		let (parts, body) = http_response.into_parts();
-		return Err(Error::Federation(
-			dest.to_owned(),
-			RumaError::from_http_response(http::Response::from_parts(parts, body.as_ref())),
-		));
+		let parsed_err =
+			RumaError::from_http_response(http::Response::from_parts(parts, body.as_ref()));
+		// Refuse to serve any error codes that shouldn't appear over
+		// federation.
+		match parsed_err.error_kind().unwrap_or(&ErrorKind::Unknown) {
+			| ErrorKind::UnknownToken(_)
+			| ErrorKind::MissingToken
+			| ErrorKind::UnknownDevice
+			| ErrorKind::UnknownPos
+			| ErrorKind::UserSuspended
+			| ErrorKind::UserLocked
+			| ErrorKind::ResourceLimitExceeded(_)
+			| ErrorKind::UserLimitExceeded(_)
+			| ErrorKind::UserDeactivated => {
+				return Err!(Request(Unknown(warn!(
+					%dest,
+					?parsed_err,
+					"Remote server {dest} returned an unexpected error: {parsed_err}"
+				))));
+			},
+			| _ => {},
+		}
+		return Err(Error::Federation(dest.to_owned(), parsed_err));
 	}
 
 	Ok(http_response)
