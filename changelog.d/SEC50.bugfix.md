@@ -1,0 +1,1 @@
+SEC50 fix. See <https://forgejo.ellis.link/continuwuation/advisories> at a later date for more info. Contributed by @jade. 
