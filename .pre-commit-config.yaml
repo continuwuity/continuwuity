@@ -62,3 +62,11 @@ repos:
         types: [ rust ]
         stages:
           - pre-push
+
+  - repo: https://code.forgejo.org/forgejo/runner
+    rev: v13.2.1
+    hooks:
+      - id: forgejo-runner-validate
+        stages:
+          - pre-commit
+        files: ".forgejo/*"
