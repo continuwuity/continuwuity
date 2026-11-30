@@ -201,7 +201,8 @@ async fn create_invite(
 		.expect("must be able to create PDU object");
 	invite_state.push(RawStrippedState::Pdu(serde_json::value::to_raw_value(&signed_event)?));
 
-	// We always mark the room as invited, because we don't act on invites through /send
+	// We always mark the room as invited, because we don't act on invites
+	// through /send
 	services
 		.rooms
 		.state_cache
