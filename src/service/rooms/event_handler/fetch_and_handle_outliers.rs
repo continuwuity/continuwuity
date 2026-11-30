@@ -20,6 +20,7 @@ use ruma::{
 	CanonicalJsonObject, CanonicalJsonValue, EventId, MilliSecondsSinceUnixEpoch, OwnedEventId,
 	OwnedServerName, RoomId, ServerName, UInt,
 	api::federation::event::{get_event, get_missing_events},
+	events::room::power_levels::UserPowerLevel,
 	int,
 	room_version_rules::RoomVersionRules,
 };
@@ -100,7 +101,7 @@ pub async fn build_local_dag(
 		// order events correctly for processing, however ultimately that
 		// should be the sender's job.
 		let ts = id_origin_ts.get(&node_id).copied().unwrap_or_default();
-		Ok((int!(0), MilliSecondsSinceUnixEpoch(ts)))
+		Ok((UserPowerLevel::Int(int!(0)), MilliSecondsSinceUnixEpoch(ts)))
 	})
 	.await
 	.inspect(|sorted| {

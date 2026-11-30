@@ -13,6 +13,7 @@ use ruma::{
 		room::{
 			join_rules::{JoinRule, RoomJoinRulesEventContent},
 			member::{MembershipState, RoomMemberEventContent},
+			power_levels::UserPowerLevel,
 		},
 	},
 	int, room_id,
@@ -89,7 +90,7 @@ pub(crate) async fn do_check(
 	// Resolve the current state and add it to the state_at_event map then
 	// continue on in "time"
 	for node in super::lexicographical_topological_sort(&graph, &|_id| async {
-		Ok((int!(0), MilliSecondsSinceUnixEpoch(uint!(0))))
+		Ok((UserPowerLevel::Int(int!(0)), MilliSecondsSinceUnixEpoch(uint!(0))))
 	})
 	.await
 	.unwrap()

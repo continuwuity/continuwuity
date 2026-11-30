@@ -442,29 +442,27 @@ where
 /// `key_fn` is used as to obtain the power level and age of an event for
 /// breaking ties (together with the event ID).
 #[tracing::instrument(level = "debug", skip_all)]
-pub async fn lexicographical_topological_sort<Id, P, F, Fut, Hasher, S>(
+pub async fn lexicographical_topological_sort<Id, F, Fut, Hasher, S>(
 	graph: &HashMap<Id, HashSet<Id, Hasher>, S>,
 	key_fn: &F,
 ) -> Result<Vec<Id>>
 where
 	F: Fn(Id) -> Fut + Sync,
-	Fut: Future<Output = Result<(P, MilliSecondsSinceUnixEpoch)>> + Send,
+	Fut: Future<Output = Result<(UserPowerLevel, MilliSecondsSinceUnixEpoch)>> + Send,
 	Id: Borrow<EventId> + Clone + Eq + Hash + Ord + Send + Sync,
-	P: Ord + Send,
 	Hasher: BuildHasher + Default + Clone + Send + Sync,
 	S: BuildHasher + Clone + Send + Sync,
 {
 	#[derive(PartialEq, Eq)]
-	struct TieBreaker<'a, Id, P> {
-		power_level: P,
+	struct TieBreaker<'a, Id> {
+		power_level: UserPowerLevel,
 		origin_server_ts: MilliSecondsSinceUnixEpoch,
 		event_id: &'a Id,
 	}
 
-	impl<Id, P> Ord for TieBreaker<'_, Id, P>
+	impl<Id> Ord for TieBreaker<'_, Id>
 	where
 		Id: Ord,
-		P: Ord,
 	{
 		fn cmp(&self, other: &Self) -> Ordering {
 			// NOTE: the power level comparison is "backwards" intentionally.
@@ -482,10 +480,9 @@ where
 		}
 	}
 
-	impl<Id, P> PartialOrd for TieBreaker<'_, Id, P>
+	impl<Id> PartialOrd for TieBreaker<'_, Id>
 	where
 		Id: Ord,
-		P: Ord,
 	{
 		fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
 	}
@@ -2078,7 +2075,7 @@ mod tests {
 		};
 
 		let res = super::lexicographical_topological_sort(&graph, &|_id| async {
-			Ok((int!(0), MilliSecondsSinceUnixEpoch(uint!(0))))
+			Ok((UserPowerLevel::Int(int!(0)), MilliSecondsSinceUnixEpoch(uint!(0))))
 		})
 		.await
 		.unwrap();

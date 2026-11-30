@@ -16,6 +16,7 @@ use ruma::{
 		room::{
 			join_rules::{JoinRule, RoomJoinRulesEventContent},
 			member::{MembershipState, RoomMemberEventContent},
+			power_levels::UserPowerLevel,
 		},
 	},
 	int, room_id, uint, user_id,
@@ -46,7 +47,7 @@ fn lexico_topo_sort(c: &mut test::Bencher) {
 
 	c.iter(|| {
 		let _ = state_res::lexicographical_topological_sort(&graph, &|_| {
-			future::ok((int!(0), MilliSecondsSinceUnixEpoch(uint!(0))))
+			future::ok((UserPowerLevel::Int(int!(0)), MilliSecondsSinceUnixEpoch(uint!(0))))
 		});
 	});
 }
