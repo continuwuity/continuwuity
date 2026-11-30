@@ -357,7 +357,7 @@ version = "1.1.1"
 # Used for matrix spec type definitions and helpers
 [workspace.dependencies.ruma]
 git = "https://github.com/ruma/ruma.git"
-rev = "6a7c905090556524c34a13302d491398aca0790f"
+rev = "d6621e1355419c5ef9a7c260b28ae1c0e6722b86"
 features = [
     "appservice-api-c",
     "client-api",
