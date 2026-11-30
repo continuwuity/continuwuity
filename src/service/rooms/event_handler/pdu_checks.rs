@@ -249,7 +249,7 @@ impl super::Service {
 	///
 	/// Returns a boolean indicating whether the event is authorised, or an
 	/// error if the auth check fails.
-	pub(super) async fn current_state_check_6(
+	pub async fn current_state_check_6(
 		&self,
 		incoming_pdu: &PduEvent,
 		room_version_rules: &RoomVersionRules,

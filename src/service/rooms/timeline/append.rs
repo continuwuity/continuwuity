@@ -415,7 +415,9 @@ impl super::Service {
 		let mut notifies = Vec::with_capacity(push_targets.len().saturating_add(1));
 		let mut highlights = Vec::with_capacity(push_targets.len().saturating_add(1));
 
-		if *pdu.kind() == TimelineEventType::RoomMember {
+		if *pdu.kind() == TimelineEventType::RoomMember
+			&& !self.is_untrusted_remote_invite(pdu, room_id).await
+		{
 			if let Some(state_key) = pdu.state_key() {
 				match UserId::parse(state_key) {
 					| Ok(target_user_id) => {
@@ -701,6 +703,37 @@ impl super::Service {
 		}
 	}
 
+	/// Returns true if `pdu` is an invite for a local user from a remote
+	/// sender that was not accepted through the federation /invite endpoint,
+	/// and so has not passed the invite anti-spam checks.
+	async fn is_untrusted_remote_invite(&self, pdu: &PduEvent, room_id: &RoomId) -> bool {
+		if *pdu.kind() != TimelineEventType::RoomMember
+			|| self.services.globals.user_is_local(pdu.sender())
+			|| !pdu
+				.get_content::<RoomMemberEventContent>()
+				.is_ok_and(|c| c.membership == MembershipState::Invite)
+		{
+			return false;
+		}
+
+		let Some(target) = pdu.state_key().and_then(|sk| UserId::parse(sk).ok()) else {
+			return false;
+		};
+
+		if !self.services.globals.user_is_local(&target) {
+			return false;
+		}
+
+		// /invite records the sender when it accepts an invite.
+		self.services
+			.state_cache
+			.invite_sender(&target, room_id)
+			.await
+			.ok()
+			.as_deref()
+			!= Some(pdu.sender())
+	}
+
 	/// Determines if an appservice is interested in a particular event.
 	async fn is_appservice_interested(
 		&self,
@@ -717,7 +750,9 @@ impl super::Service {
 			return true;
 		}
 
-		let target = if *pdu.kind() == TimelineEventType::RoomMember {
+		let target = if *pdu.kind() == TimelineEventType::RoomMember
+			&& !self.is_untrusted_remote_invite(pdu, room_id).await
+		{
 			pdu.state_key().and_then(|sk| UserId::parse(sk).ok())
 		} else {
 			None
