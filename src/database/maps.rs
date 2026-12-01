@@ -400,6 +400,10 @@ pub(super) static MAPS: &[Descriptor] = &[
 		..descriptor::RANDOM
 	},
 	Descriptor {
+		name: "txn_jobid_job",
+		..descriptor::RANDOM
+	},
+	Descriptor {
 		name: "url_previews",
 		..descriptor::RANDOM
 	},
