@@ -1150,6 +1150,7 @@ dependencies = [
  "sha2 0.11.3",
  "termimad",
  "tokio",
+ "tokio-stream",
  "tracing",
  "url",
  "web-push-native",
