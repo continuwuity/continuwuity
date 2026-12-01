@@ -124,6 +124,9 @@ impl super::Service {
 					.unwrap_or_default()
 			),
 			otel.kind = "client",
+			http.request.method = %T::METHOD,
+			server.address = tracing::field::Empty,
+			url.full = tracing::field::Empty,
 			http.response.status_code = tracing::field::Empty,
 			otel.status_code = tracing::field::Empty,
 			error = tracing::field::Empty,
@@ -214,6 +217,12 @@ impl super::Service {
 	{
 		let url = request.url().clone();
 		let method = request.method().clone();
+
+		let span = tracing::Span::current();
+		span.record("url.full", url.as_str());
+		if let Some(host) = url.host_str() {
+			span.record("server.address", host);
+		}
 
 		debug_info!(
 			"Sending request: {} matrix-federation://{dest}{}",

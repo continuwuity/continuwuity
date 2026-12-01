@@ -240,7 +240,6 @@ fn tracing_span<T>(request: &http::Request<T>) -> tracing::Span {
 		.extensions()
 		.get::<MatchedPath>()
 		.map(MatchedPath::as_str);
-	let path = matched_path.unwrap_or_else(|| request_path_str(request));
 	let name = match matched_path {
 		| Some(matched_path) => format!("{} {matched_path}", request.method()),
 		| None => request.method().to_string(),
@@ -251,8 +250,9 @@ fn tracing_span<T>(request: &http::Request<T>) -> tracing::Span {
 		debug::INFO_SPAN_LEVEL,
 		"router",
 		ip=tracing::field::Empty,
-		method = %request.method(),
-		%path,
+		http.request.method = %request.method(),
+		http.route = matched_path,
+		url.path = request.uri().path(),
 		otel.name = %name,
 		otel.kind = "server",
 		http.response.status_code = tracing::field::Empty,
@@ -284,14 +284,6 @@ async fn request_ip(
 		span.record("ip", ip.0.to_string());
 	}
 	next.run(extract::Request::from_parts(parts, body)).await
-}
-
-fn request_path_str<T>(request: &http::Request<T>) -> &str {
-	request
-		.uri()
-		.path_and_query()
-		.expect("all requests have a path")
-		.as_str()
 }
 
 #[cfg(test)]
