@@ -269,6 +269,9 @@ features = [
 [workspace.dependencies.tokio-metrics]
 version = "0.5.2"
 
+[workspace.dependencies.tokio-stream]
+version = "0.1.19"
+
 [workspace.dependencies.wildmatch]
 version = "2.7.0"
 

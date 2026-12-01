@@ -122,6 +122,7 @@ sha2.workspace = true
 termimad.workspace = true
 termimad.optional = true
 tokio.workspace = true
+tokio-stream.workspace = true
 tracing.workspace = true
 url.workspace = true
 web-push-native.workspace = true
