@@ -146,6 +146,19 @@ pub struct Experiments {
 	/// default: false
 	#[serde(default)]
 	pub msc4560: SimpleExperiment,
+
+	/// MSC4563: `direct_message` push rule
+	///
+	/// Creates a new kind of push rule that creates a notification if a message
+	/// is received in a room that is in the user's direct message list. This
+	/// more accurately identifies direct messages, rather than relying on a "DM
+	/// room" only consisting of two members.
+	///
+	/// https://github.com/matrix-org/matrix-spec-proposals/pull/4563
+	///
+	/// default: false
+	#[serde(default)]
+	pub msc4563: SimpleExperiment,
 }
 
 /// Represents a "simple" experiment, which is either disabled or enabled.

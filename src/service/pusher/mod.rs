@@ -2,6 +2,7 @@ mod webpush;
 
 use std::{fmt::Debug, mem, net::IpAddr, sync::Arc};
 
+use assign::assign;
 use bytes::BytesMut;
 use conduwuit::{config::experiments::ToggledExperiment, utils::response::LimitReadExt};
 use conduwuit_core::{
@@ -23,7 +24,10 @@ use ruma::{
 			v1::{Device, Notification, NotificationCounts, NotificationPriority},
 		},
 	},
-	events::{AnySyncTimelineEvent, TimelineEventType, room::power_levels::RoomPowerLevels},
+	events::{
+		AnySyncTimelineEvent, GlobalAccountDataEvent, GlobalAccountDataEventType,
+		TimelineEventType, direct::DirectEventContent, room::power_levels::RoomPowerLevels,
+	},
 	push::{
 		Action, HighlightTweakValue, PushConditionPowerLevelsCtx, PushConditionRoomCtx,
 		PushFormat, Ruleset, Tweak,
@@ -36,7 +40,7 @@ use url::Host;
 
 pub use self::webpush::ActivationOutcome;
 use self::webpush::Vapid;
-use crate::{Dep, client, config, globals, rooms, sending, users};
+use crate::{Dep, account_data, client, config, globals, rooms, sending, users};
 
 const PUSH_GATEWAY_SCHEMES: &[&str] = &["http", "https"];
 const WEBPUSH_SCHEMES: &[&str] = &["https"];
@@ -57,6 +61,7 @@ pub struct Service {
 struct Services {
 	server: Arc<Server>,
 	globals: Dep<globals::Service>,
+	account_data: Dep<account_data::Service>,
 	config: Dep<config::Service>,
 	client: Dep<client::Service>,
 	state_accessor: Dep<rooms::state_accessor::Service>,
@@ -86,6 +91,7 @@ impl crate::Service for Service {
 			services: Services {
 				server: args.server.clone(),
 				globals: args.depend::<globals::Service>("globals"),
+				account_data: args.depend::<account_data::Service>("account_data"),
 				client: args.depend::<client::Service>("client"),
 				config: args.depend::<config::Service>("config"),
 				state_accessor: args
@@ -488,11 +494,34 @@ impl Service {
 			.await
 			.unwrap_or_else(|_| user.localpart().to_owned());
 
-		PushConditionRoomCtx::new(
-			room_id.to_owned(),
-			room_joined_count,
-			user.to_owned(),
-			user_display_name,
+		let is_direct = self.services.config.experiments.msc4563.is_enabled()
+			&& self
+				.services
+				.account_data
+				.get_global::<GlobalAccountDataEvent<DirectEventContent>>(
+					user,
+					GlobalAccountDataEventType::Direct,
+				)
+				.await
+				.ok()
+				.and_then(|direct| {
+					direct
+						.content
+						.values()
+						.flatten()
+						.any(|dm_room_id| dm_room_id == room_id)
+						.then_some(())
+				})
+				.is_some();
+
+		assign!(
+			PushConditionRoomCtx::new(
+				room_id.to_owned(),
+				room_joined_count,
+				user.to_owned(),
+				user_display_name,
+			),
+			{ is_direct }
 		)
 		.with_power_levels(power_levels)
 	}

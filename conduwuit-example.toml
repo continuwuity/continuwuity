@@ -2808,6 +2808,18 @@
 # env: CONTINUWUITY_EXPERIMENTS__MSC4560
 #msc4560 = false
 
+# MSC4563: `direct_message` push rule
+#
+# Creates a new kind of push rule that creates a notification if a message
+# is received in a room that is in the user's direct message list. This
+# more accurately identifies direct messages, rather than relying on a "DM
+# room" only consisting of two members.
+#
+# https://github.com/matrix-org/matrix-spec-proposals/pull/4563
+#
+# env: CONTINUWUITY_EXPERIMENTS__MSC4563
+#msc4563 = false
+
 #[global.experiments.msc2815]
 # MSC2815: Proposal to allow room moderators to view redacted event content
 #

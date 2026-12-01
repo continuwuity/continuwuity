@@ -398,6 +398,7 @@ features = [
     "unstable-msc4484",
     "unstable-msc4540",
     "unstable-msc4560",
+    "unstable-msc4563",
     "unstable-extensible-events",
 ]
 
