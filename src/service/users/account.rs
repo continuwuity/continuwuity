@@ -14,11 +14,13 @@ use database::{Deserialized, Json};
 use futures::{FutureExt, Stream, StreamExt};
 use lettre::Address;
 use ruma::{
-	MilliSecondsSinceUnixEpoch, OwnedDeviceId, OwnedUserId, UserId,
+	MilliSecondsSinceUnixEpoch, OwnedDeviceId, OwnedUserId, RoomId, UserId,
 	api::client::profile::PropagateTo,
 	events::{
-		GlobalAccountDataEventType, ignored_user_list::IgnoredUserListEvent,
-		invite_permission_config::InvitePermissionAction, push_rules::PushRulesEvent,
+		GlobalAccountDataEventType,
+		ignored_user_list::{IgnoredUserListEvent, IgnoredUserMode},
+		invite_permission_config::InvitePermissionAction,
+		push_rules::PushRulesEvent,
 		room::message::RoomMessageEventContent,
 	},
 	profile::ProfileFieldValue,
@@ -65,6 +67,7 @@ impl AccountStatus {
 impl super::Service {
 	/// Returns true/false based on whether the recipient/receiving user has
 	/// ignored the sender.
+	#[deprecated(note = "Use user_ignore_mode instead")]
 	pub async fn user_is_ignored(&self, sender_user: &UserId, recipient_user: &UserId) -> bool {
 		self.services
 			.account_data
@@ -79,6 +82,39 @@ impl super::Service {
 			})
 	}
 
+	/// Returns the recipient's ignore mode for the sender, if the sender is
+	/// ignored. `None` if the recipient is not ignored at all.
+	pub async fn user_ignore_mode(
+		&self,
+		sender_user: &UserId,
+		recipient_user: &UserId,
+		room_id: Option<&RoomId>,
+	) -> Option<IgnoredUserMode> {
+		self.services
+			.account_data
+			.get_global(recipient_user, GlobalAccountDataEventType::IgnoredUserList)
+			.await
+			.ok()
+			.and_then(|ignored: IgnoredUserListEvent| {
+				ignored
+					.content
+					.ignored_users
+					.get(sender_user)
+					.map(ToOwned::to_owned)
+			})
+			.map(|ignore_entry| {
+				if !self.services.config.experiments.msc4596.is_enabled() {
+					IgnoredUserMode::Hard
+				} else {
+					match room_id {
+						| Some(room_id) => ignore_entry.mode(room_id),
+						| None => &ignore_entry.mode,
+					}
+					.to_owned()
+				}
+			})
+	}
+
 	/// Returns the recipient's filter level for an invite from the sender.
 	///
 	/// If the sender is ignored by the recipient, `Ignore` is returned.
@@ -89,7 +125,11 @@ impl super::Service {
 		sender_user: &UserId,
 		recipient_user: &UserId,
 	) -> FilterLevel {
-		if self.user_is_ignored(sender_user, recipient_user).await {
+		if self
+			.user_ignore_mode(sender_user, recipient_user, None)
+			.await
+			.is_some()
+		{
 			FilterLevel::Ignore
 		} else {
 			let (stable, unstable) = tokio::join!(

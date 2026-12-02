@@ -53,8 +53,9 @@ pub(crate) async fn invite_user_route(
 			// silently drop invites to users the sender has ignored
 			if services
 				.users
-				.user_is_ignored(recipient_user, sender_user)
+				.user_ignore_mode(recipient_user, sender_user, None)
 				.await
+				.is_some()
 			{
 				return Ok(invite_user::v3::Response::new());
 			}

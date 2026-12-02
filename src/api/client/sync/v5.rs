@@ -42,6 +42,7 @@ use ruma::{
 		AnyStrippedStateEvent, AnySyncEphemeralRoomEvent, AnySyncStateEvent,
 		GlobalAccountDataEventType, StateEventType, TimelineEventType,
 		direct::DirectEvent,
+		ignored_user_list::IgnoredUserMode,
 		room::{
 			create::RoomCreateEventContent,
 			member::{MembershipState, RoomMemberEventContent},
@@ -902,8 +903,9 @@ where
 			.filter_map(|(read_user, _ts, v)| async move {
 				services
 					.users
-					.user_is_ignored(&read_user, sender_user)
+					.user_ignore_mode(&read_user, sender_user, Some(room_id))
 					.await
+					.is_none_or(|mode| matches!(mode, IgnoredUserMode::Soft))
 					.or_some(v)
 			})
 			.collect()
@@ -1173,8 +1175,9 @@ async fn collect_sticky_events(
 			}
 			if services
 				.users
-				.user_is_ignored(pdu.sender(), sender_user)
+				.user_ignore_mode(pdu.sender(), sender_user, pdu.room_id())
 				.await
+				.is_some_and(|mode| matches!(mode, IgnoredUserMode::Hard))
 			{
 				continue;
 			}

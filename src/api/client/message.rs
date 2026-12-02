@@ -34,6 +34,7 @@ use ruma::{
 	events::{
 		AnyStateEvent, StateEventType, SyncEphemeralRoomEvent,
 		TimelineEventType::{self, *},
+		ignored_user_list::IgnoredUserMode,
 		receipt::ReceiptEventContent,
 	},
 	serde::Raw,
@@ -305,10 +306,6 @@ where
 	let server_ignored = services
 		.moderation
 		.is_remote_server_ignored(sender_user.server_name());
-	let user_ignored = services
-		.users
-		.user_is_ignored(sender_user, recipient_user)
-		.await;
 
 	if !type_ignored {
 		// We cannot safely ignore this type
@@ -327,22 +324,28 @@ where
 		};
 	}
 
-	if user_ignored && !services.config.send_messages_from_ignored_users_to_client {
-		// the recipient of this PDU has the sender ignored, and we're not
-		// configured to send ignored messages to clients
-		return if services.config.experiments.msc4406.is_enabled() {
-			Err(Error::BadRequest(
-				ErrorKind::SenderIgnored(SenderIgnoredErrorData::with_sender(
-					event.sender().to_owned(),
-				)),
-				"You have ignored this sender.",
-			))
-		} else {
-			Err!(Request(NotFound("You have ignored the sender of this event.")))
-		};
-	}
+	let user_ignore_mode = services
+		.users
+		.user_ignore_mode(sender_user, recipient_user, event.room_id())
+		.await;
 
-	Ok(false)
+	match user_ignore_mode {
+		| None | Some(IgnoredUserMode::Soft) => Ok(false),
+		| _ => {
+			// the recipient of this PDU has the sender ignored, and we're not
+			// configured to send ignored messages to clients
+			if services.config.experiments.msc4406.is_enabled() {
+				Err(Error::BadRequest(
+					ErrorKind::SenderIgnored(SenderIgnoredErrorData::with_sender(
+						event.sender().to_owned(),
+					)),
+					"You have ignored this sender.",
+				))
+			} else {
+				Err!(Request(NotFound("You have ignored the sender of this event.")))
+			}
+		},
+	}
 }
 
 #[inline]

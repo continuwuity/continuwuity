@@ -27,6 +27,7 @@ use ruma::{
 	RoomVersionId, ServerName, UserId,
 	events::{
 		AnySyncTimelineEvent, GlobalAccountDataEventType, TimelineEventType,
+		ignored_user_list::IgnoredUserMode,
 		push_rules::PushRulesEvent,
 		room::{
 			encrypted::Relation,
@@ -402,11 +403,11 @@ impl super::Service {
 			// Don't notify the sender of their own events, and don't send from ignored users
 			.ready_filter(|user| *user != pdu.sender())
 			.filter_map(|recipient_user| async move {
-				(!self
-					.services
+				self.services
 					.users
-					.user_is_ignored(pdu.sender(), &recipient_user)
-					.await)
+					.user_ignore_mode(pdu.sender(), &recipient_user, pdu.room_id())
+					.await
+					.is_none_or(|mode| matches!(mode, IgnoredUserMode::Soft))
 					.then_some(recipient_user)
 			})
 			.collect()

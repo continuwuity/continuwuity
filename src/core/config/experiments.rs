@@ -159,6 +159,24 @@ pub struct Experiments {
 	/// default: false
 	#[serde(default)]
 	pub msc4563: SimpleExperiment,
+
+	/// MSC4596: Selective Ignores
+	///
+	/// Adds more granular control over ignoring users, introducing
+	/// "soft-ignores", which instructs the server to send ignored messages to
+	/// the client. Useful for moderators that want to see messages from ignored
+	/// users in rooms they moderate, but nowhere else.
+	///
+	/// Allows for per-room overrides.
+	///
+	/// This will likely supersede the
+	/// `send_messages_from_ignored_users_to_client` configuration option, which
+	/// is a global setting that applies to all rooms and users.
+	///
+	/// https://github.com/matrix-org/matrix-spec-proposals/pull/4596
+	///
+	/// default: false
+	pub msc4596: SimpleExperiment,
 }
 
 /// Represents a "simple" experiment, which is either disabled or enabled.

@@ -12,7 +12,10 @@ use ruma::{
 		appservice::event::push_events::v1::EphemeralData,
 		federation::transactions::edu::{Edu, TypingContent},
 	},
-	events::{EphemeralRoomEvent, SyncEphemeralRoomEvent, typing::TypingEventContent},
+	events::{
+		EphemeralRoomEvent, SyncEphemeralRoomEvent, ignored_user_list::IgnoredUserMode,
+		typing::TypingEventContent,
+	},
 };
 
 use crate::{Dep, globals, sending, sending::EduBuf, sync, users};
@@ -206,11 +209,11 @@ impl Service {
 			.into_keys()
 			.stream()
 			.filter_map(|typing_user_id| async move {
-				(!self
-					.services
+				self.services
 					.users
-					.user_is_ignored(&typing_user_id, sender_user)
-					.await)
+					.user_ignore_mode(&typing_user_id, sender_user, Some(room_id))
+					.await
+					.is_none_or(|mode| matches!(mode, IgnoredUserMode::Soft))
 					.then_some(typing_user_id)
 			})
 			.collect()

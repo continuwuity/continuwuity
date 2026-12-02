@@ -33,6 +33,7 @@ use ruma::{
 	events::{
 		StateEventType,
 		TimelineEventType::*,
+		ignored_user_list::IgnoredUserMode,
 		room::member::{MembershipState, RoomMemberEventContent},
 	},
 	serde::Raw,
@@ -162,8 +163,9 @@ async fn build_ephemeral(
 		.filter_map(async |(read_user, _, edu)| {
 			let is_ignored = services
 				.users
-				.user_is_ignored(&read_user, syncing_user)
-				.await;
+				.user_ignore_mode(&read_user, syncing_user, Some(room_id))
+				.await
+				.is_some_and(|mode| matches!(mode, IgnoredUserMode::Hard));
 
 			// filter out read receipts for ignored users
 			is_ignored.or_some(edu)

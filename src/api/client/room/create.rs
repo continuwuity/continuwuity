@@ -189,8 +189,9 @@ pub(crate) async fn create_room_route(
 		// silently drop invites to users the creator has ignored
 		if services
 			.users
-			.user_is_ignored(recipient_user, sender_user)
+			.user_ignore_mode(recipient_user, sender_user, None)
 			.await
+			.is_some()
 		{
 			continue;
 		}

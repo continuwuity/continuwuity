@@ -5049,7 +5049,7 @@ dependencies = [
 [[package]]
 name = "ruma"
 version = "0.18.0"
-source = "git+https://github.com/ruma/ruma.git?rev=d6621e1355419c5ef9a7c260b28ae1c0e6722b86#d6621e1355419c5ef9a7c260b28ae1c0e6722b86"
+source = "git+https://github.com/timedoutuk/ruma.git?rev=fd2bf57dfcc2acc30df86054996ce5988bf22d01#fd2bf57dfcc2acc30df86054996ce5988bf22d01"
 dependencies = [
  "assign",
  "js_int",
@@ -5068,7 +5068,7 @@ dependencies = [
 [[package]]
 name = "ruma-appservice-api"
 version = "0.18.0"
-source = "git+https://github.com/ruma/ruma.git?rev=d6621e1355419c5ef9a7c260b28ae1c0e6722b86#d6621e1355419c5ef9a7c260b28ae1c0e6722b86"
+source = "git+https://github.com/timedoutuk/ruma.git?rev=fd2bf57dfcc2acc30df86054996ce5988bf22d01#fd2bf57dfcc2acc30df86054996ce5988bf22d01"
 dependencies = [
  "http",
  "js_int",
@@ -5081,7 +5081,7 @@ dependencies = [
 [[package]]
 name = "ruma-client-api"
 version = "0.26.0"
-source = "git+https://github.com/ruma/ruma.git?rev=d6621e1355419c5ef9a7c260b28ae1c0e6722b86#d6621e1355419c5ef9a7c260b28ae1c0e6722b86"
+source = "git+https://github.com/timedoutuk/ruma.git?rev=fd2bf57dfcc2acc30df86054996ce5988bf22d01#fd2bf57dfcc2acc30df86054996ce5988bf22d01"
 dependencies = [
  "as_variant",
  "assign",
@@ -5103,7 +5103,7 @@ dependencies = [
 [[package]]
 name = "ruma-common"
 version = "0.21.0"
-source = "git+https://github.com/ruma/ruma.git?rev=d6621e1355419c5ef9a7c260b28ae1c0e6722b86#d6621e1355419c5ef9a7c260b28ae1c0e6722b86"
+source = "git+https://github.com/timedoutuk/ruma.git?rev=fd2bf57dfcc2acc30df86054996ce5988bf22d01#fd2bf57dfcc2acc30df86054996ce5988bf22d01"
 dependencies = [
  "as_variant",
  "base64 0.23.1",
@@ -5136,7 +5136,7 @@ dependencies = [
 [[package]]
 name = "ruma-events"
 version = "0.36.0"
-source = "git+https://github.com/ruma/ruma.git?rev=d6621e1355419c5ef9a7c260b28ae1c0e6722b86#d6621e1355419c5ef9a7c260b28ae1c0e6722b86"
+source = "git+https://github.com/timedoutuk/ruma.git?rev=fd2bf57dfcc2acc30df86054996ce5988bf22d01#fd2bf57dfcc2acc30df86054996ce5988bf22d01"
 dependencies = [
  "as_variant",
  "indexmap 2.14.2",
@@ -5157,7 +5157,7 @@ dependencies = [
 [[package]]
 name = "ruma-federation-api"
 version = "0.17.0"
-source = "git+https://github.com/ruma/ruma.git?rev=d6621e1355419c5ef9a7c260b28ae1c0e6722b86#d6621e1355419c5ef9a7c260b28ae1c0e6722b86"
+source = "git+https://github.com/timedoutuk/ruma.git?rev=fd2bf57dfcc2acc30df86054996ce5988bf22d01#fd2bf57dfcc2acc30df86054996ce5988bf22d01"
 dependencies = [
  "bytes",
  "http",
@@ -5179,7 +5179,7 @@ dependencies = [
 [[package]]
 name = "ruma-identifiers-validation"
 version = "0.14.1"
-source = "git+https://github.com/ruma/ruma.git?rev=d6621e1355419c5ef9a7c260b28ae1c0e6722b86#d6621e1355419c5ef9a7c260b28ae1c0e6722b86"
+source = "git+https://github.com/timedoutuk/ruma.git?rev=fd2bf57dfcc2acc30df86054996ce5988bf22d01#fd2bf57dfcc2acc30df86054996ce5988bf22d01"
 dependencies = [
  "js_int",
  "thiserror 2.0.21",
@@ -5188,7 +5188,7 @@ dependencies = [
 [[package]]
 name = "ruma-macros"
 version = "0.20.3"
-source = "git+https://github.com/ruma/ruma.git?rev=d6621e1355419c5ef9a7c260b28ae1c0e6722b86#d6621e1355419c5ef9a7c260b28ae1c0e6722b86"
+source = "git+https://github.com/timedoutuk/ruma.git?rev=fd2bf57dfcc2acc30df86054996ce5988bf22d01#fd2bf57dfcc2acc30df86054996ce5988bf22d01"
 dependencies = [
  "as_variant",
  "cfg-if",
@@ -5204,7 +5204,7 @@ dependencies = [
 [[package]]
 name = "ruma-push-gateway-api"
 version = "0.17.0"
-source = "git+https://github.com/ruma/ruma.git?rev=d6621e1355419c5ef9a7c260b28ae1c0e6722b86#d6621e1355419c5ef9a7c260b28ae1c0e6722b86"
+source = "git+https://github.com/timedoutuk/ruma.git?rev=fd2bf57dfcc2acc30df86054996ce5988bf22d01#fd2bf57dfcc2acc30df86054996ce5988bf22d01"
 dependencies = [
  "js_int",
  "ruma-common",
@@ -5216,7 +5216,7 @@ dependencies = [
 [[package]]
 name = "ruma-signatures"
 version = "0.23.0"
-source = "git+https://github.com/ruma/ruma.git?rev=d6621e1355419c5ef9a7c260b28ae1c0e6722b86#d6621e1355419c5ef9a7c260b28ae1c0e6722b86"
+source = "git+https://github.com/timedoutuk/ruma.git?rev=fd2bf57dfcc2acc30df86054996ce5988bf22d01#fd2bf57dfcc2acc30df86054996ce5988bf22d01"
 dependencies = [
  "base64 0.23.1",
  "ed25519-dalek",
@@ -5233,7 +5233,7 @@ dependencies = [
 [[package]]
 name = "ruma-state-res"
 version = "0.19.0"
-source = "git+https://github.com/ruma/ruma.git?rev=d6621e1355419c5ef9a7c260b28ae1c0e6722b86#d6621e1355419c5ef9a7c260b28ae1c0e6722b86"
+source = "git+https://github.com/timedoutuk/ruma.git?rev=fd2bf57dfcc2acc30df86054996ce5988bf22d01#fd2bf57dfcc2acc30df86054996ce5988bf22d01"
 dependencies = [
  "js_int",
  "ruma-common",
