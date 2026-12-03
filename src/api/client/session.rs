@@ -77,7 +77,7 @@ async fn handle_login(
 
 	if services.users.is_login_disabled(&user_id).await {
 		warn!(%user_id, "user attempted to log in with a login-disabled account");
-		return Err!(Request(Forbidden("This account is not permitted to log in.")));
+		return Err!(Request(Forbidden("This account is blocked from logging in.")));
 	}
 
 	services.users.check_password(&user_id, password).await

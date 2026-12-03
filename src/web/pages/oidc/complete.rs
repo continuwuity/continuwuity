@@ -185,6 +185,12 @@ async fn route_complete(
 				.remove::<IgnoredAny>(OIDC_SESSION_ID_KEY)
 				.await;
 
+			if services.users.is_login_disabled(&user_id).await {
+				return Err(WebError::Forbidden(
+					"This account is blocked from logging in.".to_owned(),
+				));
+			}
+
 			let user_session = UserSession { user_id, last_login: SystemTime::now() };
 
 			session_store
