@@ -55,7 +55,6 @@ default = [
 standard = [
     "brotli_compression",
     "direct_tls",
-    "element_hacks",
     "gzip_compression",
     "io_uring",
     "jemalloc_conf",
@@ -85,10 +84,6 @@ console = [
 ]
 direct_tls = [
     "conduwuit-router/direct_tls"
-]
-element_hacks = [
-    "conduwuit-service/element_hacks",
-    "conduwuit-router/element_hacks",
 ]
 gzip_compression = [
     "conduwuit-core/gzip_compression",

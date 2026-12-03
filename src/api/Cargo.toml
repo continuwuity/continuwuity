@@ -21,9 +21,6 @@ brotli_compression = [
 	"conduwuit-service/brotli_compression",
 	"reqwest/brotli",
 ]
-element_hacks = [
-	"conduwuit-service/element_hacks",
-]
 gzip_compression = [
 	"conduwuit-core/gzip_compression",
 	"conduwuit-service/gzip_compression",

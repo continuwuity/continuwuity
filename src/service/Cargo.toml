@@ -30,7 +30,6 @@ console = [
 	"dep:rustyline-async",
 	"dep:termimad",
 ]
-element_hacks = []
 gzip_compression = [
 	"conduwuit-core/gzip_compression",
 	"reqwest/gzip",

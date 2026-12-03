@@ -27,9 +27,6 @@ direct_tls = [
 	"axum-server/tls-rustls-no-provider",
 	"dep:axum-server-dual-protocol",
 ]
-element_hacks = [
-    "conduwuit-api/element_hacks",
-]
 gzip_compression = [
 	"conduwuit-admin/gzip_compression",
 	"conduwuit-api/gzip_compression",
