@@ -135,6 +135,7 @@ struct PendingDeviceCodeGrant {
 	requested_scopes: RequestedScopes,
 	client_name: Option<String>,
 	client_id: String,
+	login_hint: Option<String>,
 	requested_at: SystemTime,
 }
 
@@ -165,6 +166,7 @@ pub struct DeviceCodeGrantInfo {
 	pub device_code: String,
 	pub client_metadata: ClientMetadata,
 	pub requested_scopes: RequestedScopes,
+	pub login_hint: Option<String>,
 }
 
 /// A time-limited grant for a client to perform some sensitive action.
@@ -422,6 +424,7 @@ impl Service {
 			requested_scopes,
 			client_name: client_metadata.client_name,
 			client_id: query.client_id,
+			login_hint: query.login_hint,
 			requested_at: SystemTime::now(),
 		};
 
@@ -442,7 +445,7 @@ impl Service {
 		&self,
 		supplied_user_code: &str,
 	) -> Option<DeviceCodeGrantInfo> {
-		let (device_code, client_id, requested_scopes) = {
+		let (device_code, client_id, requested_scopes, login_hint) = {
 			let pending_grants = self.pending_device_code_grants.lock();
 
 			let (device_code, grant) = pending_grants
@@ -451,7 +454,12 @@ impl Service {
 					matches!(&grant.state, DeviceCodeGrantState::Unverified { user_code } if user_code == supplied_user_code)
 				})?;
 
-			(device_code.clone(), grant.client_id.clone(), grant.requested_scopes.clone())
+			(
+				device_code.clone(),
+				grant.client_id.clone(),
+				grant.requested_scopes.clone(),
+				grant.login_hint.clone(),
+			)
 		};
 
 		let client_metadata = self
@@ -463,6 +471,7 @@ impl Service {
 			device_code,
 			client_metadata,
 			requested_scopes,
+			login_hint,
 		})
 	}
 

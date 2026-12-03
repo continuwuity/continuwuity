@@ -1,0 +1,35 @@
+.account-chooser {
+    display: flex;
+    gap: 1rem;
+
+    @media (max-width: 425px) {
+        flex-direction: column;
+    }
+
+    a {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        align-items: center;
+        text-decoration: none;
+        text-align: center;
+        color: var(--text-color);
+
+        border: 1px solid var(--c1);
+        border-radius: var(--border-radius-sm);
+
+        padding: 1rem 0;
+
+        .avatar {
+            margin-bottom: 0.5rem;
+        }
+
+        code {
+            font-size: small;
+        }
+
+        &:hover {
+            background-color: var(--card-bg);
+        }
+    }
+}

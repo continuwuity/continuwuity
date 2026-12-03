@@ -392,6 +392,17 @@ ul.list-group {
     }
 }
 
+.button-group {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+
+    > a, button {
+        text-align: center;
+        flex: 1 fit-content;
+    }
+}
+
 .bi {
     display: inline-block;
     vertical-align: -.125em;

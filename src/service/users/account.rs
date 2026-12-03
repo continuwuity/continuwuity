@@ -15,7 +15,10 @@ use futures::{FutureExt, Stream, StreamExt};
 use lettre::Address;
 use ruma::{
 	MilliSecondsSinceUnixEpoch, OwnedDeviceId, OwnedUserId, UserId,
-	api::client::profile::PropagateTo,
+	api::client::{
+		profile::PropagateTo,
+		uiaa::{EmailUserIdentifier, MatrixUserIdentifier, UserIdentifier},
+	},
 	events::{
 		GlobalAccountDataEventType, ignored_user_list::IgnoredUserListEvent,
 		invite_permission_config::InvitePermissionAction, push_rules::PushRulesEvent,
@@ -719,6 +722,37 @@ impl super::Service {
 			.map_err(|_| err!(Request(Forbidden("Invalid identifier or password."))))?;
 
 		Ok(user_id)
+	}
+
+	/// Look up a user identifier. If a user ID is returned, it will be local to
+	/// this server, but may refer to a nonexistent account.
+	pub async fn lookup_by_identifier(&self, identifier: UserIdentifier) -> Option<OwnedUserId> {
+		match identifier {
+			| UserIdentifier::Email(EmailUserIdentifier { address, .. }) => {
+				let address = address.parse().ok()?;
+
+				let localpart = self
+					.services
+					.threepid
+					.get_localpart_for_email(&address)
+					.await?;
+
+				Some(
+					UserId::parse(format!(
+						"@{localpart}:{}",
+						self.services.globals.server_name()
+					))
+					.unwrap(),
+				)
+			},
+			| UserIdentifier::Matrix(MatrixUserIdentifier { user, .. }) => UserId::parse(&user)
+				.ok()
+				.filter(|user_id| self.services.globals.user_is_local(user_id))
+				.or_else(|| {
+					UserId::parse(format!("@{user}:{}", self.services.globals.server_name())).ok()
+				}),
+			| _ => None,
+		}
 	}
 
 	/// Creates an OpenID token, which can be used to prove that a user has

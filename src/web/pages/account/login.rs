@@ -6,8 +6,8 @@ use axum::{
 	response::{IntoResponse, Redirect},
 	routing::{get, on},
 };
-use conduwuit_api::client::handle_login;
-use conduwuit_service::users::ProfileQuerier;
+use conduwuit_core::{error, result::FlatOk};
+use conduwuit_service::{oauth::grant::LoginHint, users::ProfileQuerier};
 use openidconnect::core::CoreAuthPrompt;
 use ruma::{
 	OwnedUserId,
@@ -76,12 +76,21 @@ struct LoginForm {
 async fn route_login(
 	State(services): State<crate::State>,
 	Extension(context): Extension<TemplateContext>,
-	Expect(Query(LoginQuery { next, reauthenticate, intent })): Expect<Query<LoginQuery>>,
+	Expect(Query(LoginQuery { next, reauthenticate, intent, login_hint })): Expect<
+		Query<LoginQuery>,
+	>,
 	session_store: Session,
 	user: User<true>,
 	PostForm(form): PostForm<LoginForm>,
 ) -> Result {
-	let user_id = user.into_session().map(|session| session.user_id);
+	let current_user = user.into_session().map(|session| session.user_id);
+	let login_hint = login_hint.as_deref().map(str::parse::<LoginHint>).flat_ok();
+
+	if let Some(LoginHint::Mxid(hint_user)) = &login_hint
+		&& !services.globals.user_is_local(hint_user)
+	{
+		return Err(WebError::BadRequest("Login hint is not a local user.".to_owned()));
+	}
 
 	let login_type = if services.oidc.enabled() {
 		let (session, redirect_url) = services
@@ -96,7 +105,10 @@ async fn route_login(
 		session_store
 			.insert(OIDC_SESSION_ID_KEY, OidcSession {
 				next: next.clone().unwrap_or_default(),
-				state: OidcSessionState::CodeExchange { expected_user: user_id.clone(), session },
+				state: OidcSessionState::CodeExchange {
+					expected_user: current_user.clone(),
+					session,
+				},
 			})
 			.await
 			.expect("should be able to serialize OIDC session");
@@ -116,12 +128,22 @@ async fn route_login(
 		}
 	};
 
-	let body = match &user_id {
-		| None => LoginBody::Unauthenticated {
+	let body = match (&current_user, &login_hint) {
+		| (None, None) => LoginBody::Unauthenticated {
 			server_name: services.globals.server_name().to_string(),
 			next: next.clone(),
 		},
-		| Some(user_id) => {
+		| (None, Some(LoginHint::Mxid(new_user))) => {
+			let user_card = UserCard::for_local_user(
+				&services,
+				new_user.to_owned(),
+				ProfileQuerier::Anonymous,
+			)
+			.await;
+
+			LoginBody::Authenticated { user_card }
+		},
+		| (Some(user_id), _) => {
 			if !reauthenticate {
 				return response!(Redirect::to(&next.unwrap_or_default().target_path()));
 			}
@@ -136,41 +158,10 @@ async fn route_login(
 	let mut template = Login::new(context, body, login_type, None);
 
 	if let Some(form) = form {
-		let login_result = match (user_id, form.identifier) {
-			| (Some(user_id), _) => {
-				// The user is already authenticated, we need to check their
-				// password
-				services
-					.users
-					.check_password(&user_id, &form.password)
-					.await
-			},
-			| (None, Some(identifier)) => {
-				// The user isn't authenticated, we need to log them in
-				let identifier = if identifier.parse::<lettre::Address>().is_ok() {
-					UserIdentifier::Email(EmailUserIdentifier::new(identifier))
-				} else {
-					UserIdentifier::Matrix(MatrixUserIdentifier::new(identifier))
-				};
-
-				handle_login(&services, Some(&identifier), &form.password, None).await
-			},
-			| (None, None) => {
-				// The user isn't authenticated and didn't supply an identity
-				return response!(WebError::BadRequest("No identity provided".to_owned()));
-			},
-		};
-
-		let user_id = match login_result {
+		let user_id = match perform_login(&services, current_user, login_hint, form).await {
 			| Ok(user_id) => user_id,
 			| Err(err) => {
-				let error_message = if let conduwuit_core::Error::Request(_, message, _) = err {
-					message.into_owned()
-				} else {
-					"Internal login error".to_owned()
-				};
-
-				template.login_error = Some(error_message);
+				template.login_error = Some(err);
 				return response!(template);
 			},
 		};
@@ -186,6 +177,50 @@ async fn route_login(
 	}
 
 	response!(template)
+}
+
+async fn perform_login(
+	services: &crate::State,
+	current_user: Option<OwnedUserId>,
+	login_hint: Option<LoginHint>,
+	form: LoginForm,
+) -> Result<OwnedUserId, String> {
+	let logging_in_user = if let Some(current_user) = current_user {
+		current_user
+	} else if let Some(LoginHint::Mxid(hint_user)) = login_hint {
+		hint_user
+	} else if let Some(identifier) = form.identifier {
+		let identifier = if identifier.parse::<lettre::Address>().is_ok() {
+			UserIdentifier::Email(EmailUserIdentifier::new(identifier))
+		} else {
+			UserIdentifier::Matrix(MatrixUserIdentifier::new(identifier))
+		};
+
+		if let Some(identified_user) = services.users.lookup_by_identifier(identifier).await {
+			identified_user
+		} else {
+			return Err("Failed to parse username or email address.".to_owned());
+		}
+	} else {
+		return Err("No identity provided.".to_owned());
+	};
+
+	if services.users.is_login_disabled(&logging_in_user).await {
+		return Err("This account is blocked from logging in.".to_owned());
+	}
+
+	match services
+		.users
+		.check_password(&logging_in_user, &form.password)
+		.await
+	{
+		| Ok(user_id) => Ok(user_id),
+		| Err(conduwuit_core::Error::Request(_, message, _)) => Err(message.into_owned()),
+		| Err(err) => {
+			error!(?logging_in_user, "Internal error logging in: {err}");
+			Err("Internal error.".to_owned())
+		},
+	}
 }
 
 async fn get_logout(session: Session, RawQuery(query): RawQuery) -> impl IntoResponse {

@@ -1,0 +1,33 @@
+{% extends "_layout.html.j2" %}
+{% import "_icons.html.j2" as icons %}
+
+{%- block head -%}
+<link rel="stylesheet" href="{{ crate::ROUTE_PREFIX }}/resources/switch-account.css">
+{%- endblock -%}
+
+{%- block title -%}
+Select an account
+{%- endblock -%}
+
+{%- block content -%}
+<div class="panel narrow">
+    <h1>Select an account</h1>
+
+    <p>
+        Welcome back! Which account would you like to continue with?
+    </p>
+
+    <div class="account-chooser red-avatar">
+        <a href="?{{ continue_query }}">
+            {{ current_user_avatar }}
+            <span>Continue as <b>{{ current_user_name }}</b></span>
+            <code>{{ current_user_id }}</code>
+        </a>
+        <a href="{{ crate::ROUTE_PREFIX }}/account/logout?{{ switch_account_query }}">
+            {{ new_user_avatar }}
+            <span>Continue as <b>{{ new_user_name }}</b></span>
+            <code>{{ new_user_id }}</code>
+        </a>
+    </div>
+</div>
+{%- endblock -%}

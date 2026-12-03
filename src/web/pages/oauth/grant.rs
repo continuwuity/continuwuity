@@ -12,7 +12,7 @@ use conduwuit_service::{
 	},
 	users::ProfileQuerier,
 };
-use ruma::{OwnedUserId, api::OAuthClientScope};
+use ruma::{OwnedUserId, api::OAuthClientScope, assign};
 use serde::{Deserialize, de::IgnoredAny};
 
 use crate::{
@@ -22,6 +22,7 @@ use crate::{
 		GET_POST, Result, TemplateContext,
 		account::register::{RegisterQuery, RequestedRegistrationFlow},
 		components::{Avatar, ClientScopes, UserCard},
+		switch_account::{LoginHintQuery, prompt_to_switch_account},
 	},
 	response,
 	session::{LoginIntent, LoginQuery, LoginTarget, User},
@@ -46,6 +47,12 @@ template! {
 	}
 }
 
+impl LoginHintQuery for AuthorizationCodeQuery {
+	fn into_login_target(self) -> LoginTarget { LoginTarget::AuthorizationCode(self) }
+
+	fn suppress_login_hint(&self) -> Self { assign!(self.clone(), { login_hint: None }) }
+}
+
 async fn route_authorization_code(
 	State(services): State<crate::State>,
 	Extension(context): Extension<TemplateContext>,
@@ -57,7 +64,7 @@ async fn route_authorization_code(
 		user.user_id
 	} else {
 		let is_first_run = services.firstrun.is_first_run();
-		let next = LoginTarget::AuthorizationCode(query.clone());
+		let next = LoginTarget::AuthorizationCode(query.suppress_login_hint());
 
 		let uri = if query
 			.prompt
@@ -84,6 +91,7 @@ async fn route_authorization_code(
 				ROUTE_PREFIX,
 				serde_urlencoded::to_string(LoginQuery {
 					next: Some(next),
+					login_hint: query.login_hint,
 					..Default::default()
 				})
 				.unwrap()
@@ -92,6 +100,18 @@ async fn route_authorization_code(
 
 		return response!(Redirect::to(&uri));
 	};
+
+	if let Some(switcher) = prompt_to_switch_account(
+		&services,
+		context.clone(),
+		&user_id,
+		query.login_hint.as_deref(),
+		&query,
+	)
+	.await
+	{
+		return Ok(switcher);
+	}
 
 	if form.is_some() {
 		let redirect_uri = services
@@ -170,6 +190,12 @@ enum DeviceCodeGrantBody {
 	Success,
 }
 
+impl LoginHintQuery for DeviceCodeVerifyQuery {
+	fn into_login_target(self) -> LoginTarget { LoginTarget::DeviceCode(self) }
+
+	fn suppress_login_hint(&self) -> Self { assign!(self.clone(), { ignore_login_hint: true }) }
+}
+
 async fn route_device_code(
 	State(services): State<crate::State>,
 	Extension(context): Extension<TemplateContext>,
@@ -180,13 +206,25 @@ async fn route_device_code(
 	let user_id = if let Some(user) = user.into_session() {
 		user.user_id
 	} else {
-		let next = LoginTarget::DeviceCode(query.clone());
+		let next = LoginTarget::DeviceCode(query.suppress_login_hint());
+
+		let login_hint = if let Some(user_code) = &query.user_code
+			&& let Some(grant_info) = services.oauth.grant_info_for_user_code(user_code).await
+		{
+			grant_info.login_hint
+		} else {
+			None
+		};
 
 		let uri = format!(
 			"{}/account/login?{}",
 			ROUTE_PREFIX,
-			serde_urlencoded::to_string(LoginQuery { next: Some(next), ..Default::default() })
-				.unwrap()
+			serde_urlencoded::to_string(LoginQuery {
+				next: Some(next),
+				login_hint,
+				..Default::default()
+			})
+			.unwrap()
 		);
 
 		return response!(Redirect::to(&uri));
@@ -205,6 +243,19 @@ async fn route_device_code(
 					DeviceCodeGrantBody::Lookup { user_code_error: true }
 				));
 			};
+
+			if !query.ignore_login_hint
+				&& let Some(switcher) = prompt_to_switch_account(
+					&services,
+					context.clone(),
+					&user_id,
+					grant_info.login_hint.as_deref(),
+					&query,
+				)
+				.await
+			{
+				return Ok(switcher);
+			}
 
 			let RequestedScopes { device_id, mut scopes } = grant_info.requested_scopes;
 

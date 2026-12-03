@@ -70,5 +70,9 @@ pub(crate) async fn authorization_server_metadata(services: &Services) -> Value 
 		"response_types_supported": ["code"],
 		"revocation_endpoint": endpoint_base.join(TOKEN_REVOKE_PATH).unwrap(),
 		"token_endpoint": endpoint_base.join(TOKEN_PATH).unwrap(),
+		// NOTE: This isn't gated behind an experiment because MSC4198 is extremely simple, only specifying
+		// a couple query parameters and a syntax for login hints.
+		// The actual account-switching behavior it enables is implementation-defined and thus at no risk of drifting away from the MSC.
+		"org.matrix.msc4198.login_hint_types_supported": ["mxid"],
 	})
 }

@@ -3,10 +3,11 @@ use std::{
 	collections::BTreeSet,
 	error::Error,
 	fmt::{Debug, Display},
+	str::FromStr,
 };
 
 use regex::regex;
-use ruma::{OwnedDeviceId, api::OAuthClientScope};
+use ruma::{OwnedDeviceId, OwnedUserId, api::OAuthClientScope};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -26,6 +27,8 @@ pub struct AuthorizationCodeQuery {
 	pub code_challenge_method: CodeChallengeMethod,
 	#[serde(default)]
 	pub prompt: Option<Prompt>,
+	#[serde(default)]
+	pub login_hint: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -38,6 +41,8 @@ pub struct AuthorizationCodeResponse {
 pub struct DeviceCodeRequest {
 	pub client_id: String,
 	pub scope: RawScopes,
+	#[serde(default, rename = "org.matrix.msc4198.login_hint")]
+	pub login_hint: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -53,6 +58,8 @@ pub struct DeviceCodeResponse {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct DeviceCodeVerifyQuery {
 	pub user_code: Option<String>,
+	#[serde(default, skip_serializing_if = "core::ops::Not::not")]
+	pub ignore_login_hint: bool,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -171,6 +178,30 @@ impl RawScopes {
 		}
 
 		Ok(scopes)
+	}
+}
+
+pub enum LoginHint {
+	Mxid(OwnedUserId),
+}
+
+impl FromStr for LoginHint {
+	type Err = ();
+
+	fn from_str(s: &str) -> Result<Self, Self::Err> {
+		match s.split_once(':') {
+			| Some(("mxid", user_id)) if let Ok(user_id) = user_id.parse::<OwnedUserId>() =>
+				Ok(Self::Mxid(user_id)),
+			| _ => Err(()),
+		}
+	}
+}
+
+impl Display for LoginHint {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		match self {
+			| Self::Mxid(user_id) => write!(f, "mxid:{user_id}"),
+		}
 	}
 }
 

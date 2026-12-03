@@ -10,6 +10,7 @@ use futures::StreamExt;
 use ruma::{
 	OwnedClientSecret, OwnedDeviceId, OwnedSessionId,
 	api::client::discovery::get_authorization_server_metadata::v1::AccountManagementAction,
+	assign,
 };
 use serde::{Deserialize, Serialize};
 
@@ -19,9 +20,10 @@ use crate::{
 	pages::{
 		Result, TemplateContext,
 		components::{DeviceCard, DeviceCardStyle, UserCard},
+		switch_account::{LoginHintQuery, prompt_to_switch_account},
 	},
 	response,
-	session::{LoginTarget, User},
+	session::{LoginQuery, LoginTarget, User},
 	template,
 };
 
@@ -139,15 +141,49 @@ async fn get_account(
 	}))
 }
 
-#[derive(Deserialize)]
-struct AccountDeeplinkQuery {
-	action: Option<AccountManagementAction>,
-	device_id: Option<OwnedDeviceId>,
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub(crate) struct AccountDeeplinkQuery {
+	pub action: Option<AccountManagementAction>,
+	pub device_id: Option<OwnedDeviceId>,
+	#[serde(default)]
+	pub login_hint: Option<String>,
+}
+
+impl LoginHintQuery for AccountDeeplinkQuery {
+	fn into_login_target(self) -> LoginTarget { LoginTarget::AccountDeeplink(self) }
+
+	fn suppress_login_hint(&self) -> Self { assign!(self.clone(), { login_hint: None }) }
 }
 
 async fn get_account_deeplink(
+	State(services): State<crate::State>,
+	Extension(context): Extension<TemplateContext>,
 	Expect(Query(query)): Expect<Query<AccountDeeplinkQuery>>,
+	user: User<true>,
 ) -> Result {
+	if let Some(current_user) = user.into_session() {
+		if let Some(switcher) = prompt_to_switch_account(
+			&services,
+			context,
+			&current_user.user_id,
+			query.login_hint.as_deref(),
+			&query,
+		)
+		.await
+		{
+			return Ok(switcher);
+		}
+	} else {
+		// We redirect to the login page ourselves instead of letting the
+		// handler for the deeplink's target do it so that we can pass the login
+		// hint to the login page.
+		return Err(WebError::LoginRequired(LoginQuery {
+			next: Some(LoginTarget::AccountDeeplink(query.suppress_login_hint())),
+			login_hint: query.login_hint,
+			..Default::default()
+		}));
+	}
+
 	let redirect_target = match query.action.unwrap_or(AccountManagementAction::Profile) {
 		| AccountManagementAction::AccountDeactivate => "deactivate".to_owned(),
 		| AccountManagementAction::CrossSigningReset => "cross_signing_reset".to_owned(),

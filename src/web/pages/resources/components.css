@@ -43,6 +43,11 @@
             font-weight: normal;
             font-size: small;
             font-family: monospace;
+
+            &:only-child {
+                color: var(--text-color);
+                font-size: inherit;
+            }
         }
     }
 
@@ -91,4 +96,24 @@
     flex-direction: column;
     gap: 10px;
     margin-top: 10px;
+}
+
+.avatar-pair {
+    justify-content: center;
+    display: flex;
+    flex-direction: row;
+
+    .separator {
+        align-self: center;
+        margin-inline: 1em;
+        color: var(--secondary);
+	    font-size: x-large;
+        user-select: none;
+
+        svg {
+            vertical-align: middle;
+            width: 24px;
+            height: 24px;
+        }
+    }
 }

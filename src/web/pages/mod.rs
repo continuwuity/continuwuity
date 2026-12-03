@@ -20,6 +20,7 @@ pub(super) mod media;
 pub(super) mod oauth;
 pub(super) mod oidc;
 pub(super) mod resources;
+mod switch_account;
 pub(super) mod threepid;
 
 type Result<T = Response, E = WebError> = std::result::Result<T, E>;

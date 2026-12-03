@@ -13,7 +13,7 @@ Authorize client
 {% let client_name = client_metadata.client_name.as_deref().unwrap_or("Unknown application") %}
 <div class="panel narrow">
     <h1>Authorize {{ client_name }}</h1>
-    <div class="avatars">
+    <div class="avatar-pair">
         <div class="red-avatar">
             {{ user_avatar }}
         </div>
@@ -24,7 +24,7 @@ Authorize client
     </div>
 
     <div class="identity">
-        Signed in as <code>{{ user_id }}</code>. <a href="{{ crate::ROUTE_PREFIX }}/account/logout?{{ logout_query }}">Switch accounts</a>
+        Logged in as <code>{{ user_id }}</code>. <a href="{{ crate::ROUTE_PREFIX }}/account/logout?{{ logout_query }}">Switch accounts</a>
     </div>
 
     <p>

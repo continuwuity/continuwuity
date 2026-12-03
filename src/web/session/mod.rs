@@ -15,7 +15,10 @@ use ruma::{OwnedUserId, UserId};
 use serde::{Deserialize, Serialize};
 use tower_sessions::Session;
 
-use crate::{ROUTE_PREFIX, WebError, pages::account::device::DevicePath};
+use crate::{
+	ROUTE_PREFIX, WebError,
+	pages::account::{AccountDeeplinkQuery, device::DevicePath},
+};
 
 pub(crate) mod store;
 
@@ -27,6 +30,8 @@ pub(crate) struct LoginQuery {
 	pub reauthenticate: bool,
 	#[serde(default)]
 	pub intent: Option<LoginIntent>,
+	#[serde(default)]
+	pub login_hint: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -35,6 +40,7 @@ pub(crate) enum LoginTarget {
 	AuthorizationCode(AuthorizationCodeQuery),
 	#[default]
 	Account,
+	AccountDeeplink(AccountDeeplinkQuery),
 	ChangePassword,
 	ChangeEmail,
 	CrossSigningReset,
@@ -57,6 +63,8 @@ impl LoginTarget {
 			)
 			.into(),
 			| Self::Account => "account/".into(),
+			| Self::AccountDeeplink(query) =>
+				format!("account/deeplink?{}", serde_urlencoded::to_string(query).unwrap()).into(),
 			| Self::ChangePassword => "account/password/change".into(),
 			| Self::ChangeEmail => "account/email/change/".into(),
 			| Self::CrossSigningReset => "account/cross_signing_reset".into(),
@@ -117,14 +125,11 @@ impl<const ALLOW_LOCKED: bool> User<ALLOW_LOCKED> {
 
 	/// Extract the user ID, redirecting to the login page if the user isn't
 	/// logged in.
-	pub(crate) fn expect(self, or_else: LoginTarget) -> Result<OwnedUserId, WebError> {
+	pub(crate) fn expect(self, or: LoginTarget) -> Result<OwnedUserId, WebError> {
 		if let Some(session) = self.0 {
 			Ok(session.user_id)
 		} else {
-			Err(WebError::LoginRequired(LoginQuery {
-				next: Some(or_else),
-				..Default::default()
-			}))
+			Err(WebError::LoginRequired(LoginQuery { next: Some(or), ..Default::default() }))
 		}
 	}
 
