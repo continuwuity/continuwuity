@@ -432,7 +432,7 @@ async fn check_access_token(
 			sender_device,
 			appservice_info: Box::new(appservice_info),
 		})
-	} else if let Some(session) = services.oauth.get_client_credentials_session(token).await {
+	} else if let Some(session) = services.oauth.get_client_credentials_session(token) {
 		if !required_scopes
 			.iter()
 			.any(|scope| session.scopes.contains(scope))
