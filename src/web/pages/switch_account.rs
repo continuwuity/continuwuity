@@ -47,6 +47,11 @@ pub(super) async fn prompt_to_switch_account<Query: LoginHintQuery>(
 
 	let continue_query = serde_urlencoded::to_string(query.suppress_login_hint()).unwrap();
 
+	let can_see_new_user_profile = services
+		.users
+		.user_can_see_profile(&new_user, ProfileQuerier::Other(current_user))
+		.await;
+
 	let current_user_name = services
 		.users
 		.displayname(current_user)
@@ -55,11 +60,16 @@ pub(super) async fn prompt_to_switch_account<Query: LoginHintQuery>(
 	let current_user_avatar =
 		Avatar::for_local_user(services, current_user, ProfileQuerier::Owner).await;
 
-	let new_user_name = services
-		.users
-		.displayname(&new_user)
-		.await
-		.unwrap_or_else(|_| new_user.localpart().to_owned());
+	let new_user_name = if can_see_new_user_profile {
+		services
+			.users
+			.displayname(&new_user)
+			.await
+			.unwrap_or_else(|_| new_user.localpart().to_owned())
+	} else {
+		new_user.localpart().to_owned()
+	};
+
 	let new_user_avatar =
 		Avatar::for_local_user(services, &new_user, ProfileQuerier::Other(current_user)).await;
 
