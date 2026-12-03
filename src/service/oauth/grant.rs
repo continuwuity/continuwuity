@@ -102,7 +102,7 @@ impl Display for RequestedScopes {
 	}
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct RawScopes(String);
 
 impl RawScopes {
@@ -259,6 +259,7 @@ pub enum TokenRequestType {
 	},
 	ClientCredentials {
 		client_secret: String,
+		#[serde(default)]
 		scope: RawScopes,
 	},
 }
