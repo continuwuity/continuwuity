@@ -745,12 +745,8 @@ impl super::Service {
 					.unwrap(),
 				)
 			},
-			| UserIdentifier::Matrix(MatrixUserIdentifier { user, .. }) => UserId::parse(&user)
-				.ok()
-				.filter(|user_id| self.services.globals.user_is_local(user_id))
-				.or_else(|| {
-					UserId::parse(format!("@{user}:{}", self.services.globals.server_name())).ok()
-				}),
+			| UserIdentifier::Matrix(MatrixUserIdentifier { user, .. }) =>
+				UserId::parse_with_server_name(user, self.services.globals.server_name()).ok(),
 			| _ => None,
 		}
 	}
