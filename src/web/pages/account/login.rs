@@ -93,14 +93,19 @@ async fn route_login(
 	}
 
 	let login_type = if services.oidc.enabled() {
-		let (session, redirect_url) = services
-			.oidc
-			.begin_session(match intent {
-				| Some(LoginIntent::SwitchAccounts) => Some(CoreAuthPrompt::SelectAccount),
-				| _ if reauthenticate => Some(CoreAuthPrompt::Consent),
-				| _ => None,
-			})
-			.await;
+		let prompt = match intent {
+			| Some(LoginIntent::SwitchAccounts) => Some(CoreAuthPrompt::SelectAccount),
+			| _ if reauthenticate => Some(CoreAuthPrompt::Consent),
+			| _ => None,
+		};
+
+		let login_hint = if let Some(LoginHint::Mxid(user_id)) = &login_hint {
+			Some(user_id.as_ref())
+		} else {
+			current_user.as_deref()
+		};
+
+		let (session, redirect_url) = services.oidc.begin_session(prompt, login_hint).await;
 
 		session_store
 			.insert(OIDC_SESSION_ID_KEY, OidcSession {

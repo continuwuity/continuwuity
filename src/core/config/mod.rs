@@ -2820,9 +2820,10 @@ pub struct OidcConfig {
 
 	/// Additional scopes Continuwuity should request from the IDP. This may be
 	/// necessary to access certain claims. Continuwuity always requests the
-	/// `openid` scope, regardless of the contents of this option,
-	/// and will also request the `profile` scope by default if this option is
-	/// not set.
+	/// `openid` scope, regardless of the value of this option.
+	///
+	/// Defaults to only the `profile` scope, as recommended by the OIDC
+	/// specification.
 	///
 	/// default: ["profile"]
 	#[serde(default = "default_additional_scopes")]
@@ -2839,6 +2840,20 @@ pub struct OidcConfig {
 	/// default: []
 	#[serde(default)]
 	pub additional_trusted_audiences: BTreeSet<Audience>,
+
+	/// If `true`, Continuwuity will pass on the Matrix ID of the user trying to
+	/// log in to the identity provider where applicable.
+	///
+	/// If Continuwuity knows the Matrix ID of the user trying to log in, it
+	/// will set the authorization URL's `login_hint` query parameter to the
+	/// _localpart_ of that ID (everything between the @ sign and the colon).
+	///
+	/// Defaults to `true`. Set this to `false` if supplying the `login_hint`
+	/// causes your identity provider to behave undesirably.
+	///
+	/// default: true
+	#[serde(default = "true_fn")]
+	pub supply_login_hint: bool,
 
 	/// The name of the identity provider. If this is set, the login page's
 	/// button reads "Continue with <name>" instead of just "Continue".

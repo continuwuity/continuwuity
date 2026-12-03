@@ -256,7 +256,11 @@ impl Service {
 		}
 	}
 
-	pub async fn begin_session(&self, prompt: Option<CoreAuthPrompt>) -> (PendingSession, Url) {
+	pub async fn begin_session(
+		&self,
+		prompt: Option<CoreAuthPrompt>,
+		login_hint: Option<&UserId>,
+	) -> (PendingSession, Url) {
 		let OidcClient { machine, config, .. } =
 			self.client.as_ref().expect("oidc should be configured");
 		let machine = machine.wait().await.read().clone();
@@ -274,6 +278,13 @@ impl Service {
 
 		if let Some(prompt) = prompt {
 			auth_url = auth_url.add_prompt(prompt);
+		}
+
+		if let Some(user_id) = login_hint
+			&& config.supply_login_hint
+		{
+			auth_url = auth_url
+				.set_login_hint(openidconnect::LoginHint::new(user_id.localpart().to_owned()));
 		}
 
 		let (auth_url, csrf_token, nonce) = auth_url.url();
