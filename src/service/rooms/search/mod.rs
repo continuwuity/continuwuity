@@ -112,36 +112,43 @@ impl Service {
 		query: &'a RoomQuery<'a>,
 		sender_user: &'a UserId,
 	) -> Result<(usize, impl Stream<Item = PduEvent> + Send + 'a)> {
-		let pdu_ids: Vec<_> = self.search_pdu_ids(query).await?.collect().await;
+		let (count, page) = if let Some(user_id) = query.user_id {
+			let filter = &query.criteria.filter;
+			self.search_pdu_ids(query)
+				.await?
+				.wide_filter_map(move |result_pdu_id: RawPduId| async move {
+					self.services
+						.timeline
+						.get_pdu_from_id(&result_pdu_id)
+						.await
+						.ok()
+				})
+				.ready_filter(|pdu| !pdu.is_redacted())
+				.ready_filter(move |pdu| filter.matches(pdu))
+				.wide_filter_map(move |pdu| async move {
+					self.services
+						.state_accessor
+						.user_can_see_event(user_id, &pdu.room_id_or_hash(), pdu.event_id())
+						.await
+						.then_some(pdu)
+				})
+				.ready_fold(
+					(0_usize, Vec::with_capacity(query.limit)),
+					|(mut count, mut page), pdu| {
+						if count >= query.skip && page.len() < query.limit {
+							page.push(pdu);
+						}
+						count = count.saturating_add(1);
+						(count, page)
+					},
+				)
+				.await
+		} else {
+			(0, Vec::new())
+		};
 
-		let filter = &query.criteria.filter;
-		let visible_pdus: Vec<_> = pdu_ids
+		let pdus = page
 			.into_iter()
-			.stream()
-			.wide_filter_map(move |result_pdu_id: RawPduId| async move {
-				self.services
-					.timeline
-					.get_pdu_from_id(&result_pdu_id)
-					.await
-					.ok()
-			})
-			.ready_filter(|pdu| !pdu.is_redacted())
-			.ready_filter(move |pdu| filter.matches(pdu))
-			.wide_filter_map(move |pdu| async move {
-				self.services
-					.state_accessor
-					.user_can_see_event(query.user_id?, &pdu.room_id_or_hash(), pdu.event_id())
-					.await
-					.then_some(pdu)
-			})
-			.collect()
-			.await;
-
-		let count = visible_pdus.len();
-		let pdus = visible_pdus
-			.into_iter()
-			.skip(query.skip)
-			.take(query.limit)
 			.stream()
 			.wide_filter_map(async move |mut pdu| {
 				let ctx = self
