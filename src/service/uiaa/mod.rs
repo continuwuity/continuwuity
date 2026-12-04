@@ -1,10 +1,10 @@
 use std::{
 	borrow::Cow,
-	collections::{HashMap, HashSet, hash_map::Entry},
+	collections::{HashMap, HashSet},
 	sync::Arc,
 };
 
-use conduwuit::{Err, Error, Result, utils};
+use conduwuit::{Err, Error, Result, SyncMutex, utils};
 use futures::StreamExt;
 use lettre::Address;
 use ruma::{
@@ -33,7 +33,7 @@ use crate::{
 
 pub struct Service {
 	services: Services,
-	uiaa_sessions: Mutex<HashMap<String, UiaaSession>>,
+	uiaa_sessions: SyncMutex<HashMap<String, Arc<Mutex<Option<UiaaSession>>>>>,
 }
 
 struct Services {
@@ -88,7 +88,7 @@ impl crate::Service for Service {
 				threepid: args.depend::<threepid::Service>("threepid"),
 				users: args.depend::<users::Service>("users"),
 			},
-			uiaa_sessions: Mutex::new(HashMap::new()),
+			uiaa_sessions: SyncMutex::new(HashMap::new()),
 		}))
 	}
 
@@ -353,10 +353,10 @@ impl Service {
 			)));
 		}
 
-		self.uiaa_sessions
-			.lock()
-			.await
-			.insert(session_id, UiaaSession { session_metadata, info: info.clone() });
+		self.uiaa_sessions.lock().insert(
+			session_id,
+			Arc::new(Mutex::new(Some(UiaaSession { session_metadata, info: info.clone() }))),
+		);
 
 		Ok(info)
 	}
@@ -367,12 +367,22 @@ impl Service {
 		auth: &AuthData,
 		session: &str,
 	) -> Result<Result<Identity, UiaaInfo>> {
-		// Hold this lock for the entire function to make sure that, if
-		// try_auth() is called concurrently with the same session, only one
-		// call will succeed
-		let mut uiaa_sessions = self.uiaa_sessions.lock().await;
+		let session_lock = {
+			let uiaa_sessions = self.uiaa_sessions.lock();
 
-		let Entry::Occupied(mut session) = uiaa_sessions.entry(session.to_owned()) else {
+			let Some(session_lock) = uiaa_sessions.get(session) else {
+				return Err!(Request(InvalidParam("Invalid session")));
+			};
+
+			Arc::clone(session_lock)
+		};
+
+		// Hold this per-session lock for the remainder of the function so
+		// concurrent requests on the same session are serialized without
+		// blocking unrelated UIAA sessions during password hashing or
+		// reCAPTCHA verification.
+		let mut session_guard = session_lock.lock().await;
+		let Some(existing) = session_guard.as_mut() else {
 			return Err!(Request(InvalidParam("Invalid session")));
 		};
 
@@ -384,11 +394,11 @@ impl Service {
 
 			// Return early to tell the client that no, authentication did not
 			// succeed while it wasn't looking.
-			return Ok(Err(session.get().info.clone()));
+			return Ok(Err(existing.info.clone()));
 		}
 
 		let completed = {
-			let UiaaSession { session_metadata, info } = session.get_mut();
+			let UiaaSession { session_metadata, info } = existing;
 
 			let auth_type = auth.auth_type().expect("auth type should be set");
 
@@ -443,12 +453,15 @@ impl Service {
 
 		if completed {
 			// This session is complete, remove it and return success
-			let (_, UiaaSession { session_metadata, .. }) = session.remove_entry();
+			let completed_session = session_guard
+				.take()
+				.expect("session should still be present");
+			self.uiaa_sessions.lock().remove(session);
 
-			Ok(Ok(session_metadata.into_identity()))
+			Ok(Ok(completed_session.session_metadata.into_identity()))
 		} else {
 			// The client needs to try again, return the updated session
-			Ok(Err(session.get().info.clone()))
+			Ok(Err(existing.info.clone()))
 		}
 	}
 
