@@ -9,6 +9,7 @@ use conduwuit::{
 	Err, Error, Result, debug, debug_error, debug_info, debug_warn, err, metrics::KeyValue,
 	trace, utils::response::LimitReadExt,
 };
+use http::header::HOST;
 use ipaddress::IPAddress;
 use reqwest::{Client, Method, Request, Response, Url};
 use resolvematrix::resolution::Resolution;
@@ -152,11 +153,18 @@ impl super::Service {
 				self.mark_destination_stale(dest);
 			})?;
 
-		let request = Request::try_from(request.try_into_http_request::<Vec<u8>>(
+		let mut request = Request::try_from(request.try_into_http_request::<Vec<u8>>(
 			actual.base_url().as_str(),
 			authentication,
 			PathBuilderInput::create(),
 		)?)?;
+
+		if actual.is_override {
+			request
+				.headers_mut()
+				.insert(HOST, actual.host.clone().try_into()?);
+		}
+
 		self.validate_url(request.url())?;
 		self.services.server.check_running()?;
 
