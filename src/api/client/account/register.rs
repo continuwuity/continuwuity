@@ -213,11 +213,10 @@ async fn create_registration_uiaa_session(
 
 			for (id, document) in &terms.documents {
 				terms_map.insert(id.to_owned(), serde_json::json!({
+					"version": "latest",
 					terms.language.clone(): serde_json::to_value(document).expect("should be able to serialize document")
 				}));
 			}
-
-			terms_map.insert("version".to_owned(), "latest".into());
 
 			params.insert(
 				AuthType::Terms.as_str().to_owned(),
