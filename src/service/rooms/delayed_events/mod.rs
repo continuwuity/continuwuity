@@ -147,9 +147,11 @@ struct ScheduledDelayedEvent {
 
 impl ScheduledDelayedEvent {
 	fn send_time(&self) -> SystemTime {
+		// Can't overflow on Unix, where SystemTime holds i64 seconds and the
+		// delay is at most u64::MAX milliseconds.
 		self.delayed_since
 			.checked_add(self.delay)
-			.unwrap_or(self.delayed_since)
+			.expect("send time must not overflow SystemTime")
 	}
 
 	fn into_delayed_event(self, delay_id: String) -> DelayedEvent {
