@@ -106,10 +106,7 @@ async fn route_complete(
 				.await
 				.expect("should be able to serialize oidc session");
 
-			services
-				.oidc
-				.complete_session(&claims, None, &client_ip)
-				.await
+			Box::pin(services.oidc.complete_session(claims, None, &client_ip)).await
 		},
 		| OidcSessionState::Authorized { claims } => {
 			let supplied_user_id = if let Some(form) = form {
@@ -166,10 +163,12 @@ async fn route_complete(
 				None
 			};
 
-			services
-				.oidc
-				.complete_session(&claims, supplied_user_id, &client_ip)
-				.await
+			Box::pin(
+				services
+					.oidc
+					.complete_session(*claims, supplied_user_id, &client_ip),
+			)
+			.await
 		},
 	}
 	.map_err(|err| WebError::BadRequest(err.to_owned()))?;

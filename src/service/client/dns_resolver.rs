@@ -75,13 +75,3 @@ impl reqwest::dns::Resolve for DnsResolver {
 		Box::pin(async move { Self::lookup(resolver, filter, name.as_str()).await })
 	}
 }
-
-// openidconnect is weird and vendors reqwest (?), therefore we have to
-// completely re-implement Resolve with different types
-impl openidconnect::reqwest::dns::Resolve for DnsResolver {
-	fn resolve(&self, name: openidconnect::reqwest::dns::Name) -> Resolving {
-		let resolver = self.resolver.clone();
-		let filter = self.filter.clone();
-		Box::pin(async move { Self::lookup(resolver, filter, name.as_str()).await })
-	}
-}
