@@ -115,12 +115,14 @@ pub(crate) async fn change_password_route(
 			.await?
 	};
 
-	let sender_user = UserId::parse(format!(
-		"@{}:{}",
-		identity.localpart.expect("localpart should be known"),
-		services.globals.server_name()
-	))
-	.expect("user ID should be valid");
+	let Some(localpart) = identity.localpart else {
+		return Err!(Request(ThreepidNotFound(
+			"No account is associated with this email address"
+		)));
+	};
+
+	let sender_user = UserId::parse(format!("@{localpart}:{}", services.globals.server_name()))
+		.expect("user ID should be valid");
 
 	services
 		.users
