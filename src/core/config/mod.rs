@@ -23,7 +23,6 @@ use figment::providers::{Env, Format, Toml};
 pub use figment::{Figment, value::Value as FigmentValue};
 use governor::{DefaultKeyedRateLimiter, Quota, RateLimiter};
 use lettre::message::Mailbox;
-use openidconnect::{Audience, ClientId, ClientSecret, Scope};
 use regex::RegexSet;
 use ruma::{
 	OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName, OwnedServerSigningKeyId, OwnedUserId,
@@ -2802,15 +2801,15 @@ pub struct OidcConfig {
 	/// automatically fetch the identity provider's metadata from this URL.
 	/// Generally you should set this to the base domain your identity provider
 	/// runs on.
-	pub discovery_url: String,
+	pub discovery_url: Url,
 
 	/// The OAuth client ID for Continuwuity to use when communicating with the
 	/// identity provider.
-	pub client_id: ClientId,
+	pub client_id: String,
 
 	/// The OAuth client secret for Continuwuity to use when communicating with
 	/// the identity provider.
-	pub client_secret: Option<ClientSecret>,
+	pub client_secret: Option<String>,
 
 	/// A path to a file which Continuwuity will read the client secret from.
 	/// If this option is set, it will override `client_secret`.
@@ -2826,19 +2825,7 @@ pub struct OidcConfig {
 	///
 	/// default: ["profile"]
 	#[serde(default = "default_additional_scopes")]
-	pub additional_scopes: Vec<Scope>,
-
-	/// Additional trusted audiences that Continuwuity will accept in the `aud`
-	/// claim of the OIDC token returned by the IDP. If your identity
-	/// provider includes other values in the `aud` claim in addition to the
-	/// client ID, they must be listed here for Continuwuity to accept them.
-	///
-	/// Most deployments will not need to set this, because most identity
-	/// providers only include the client ID in the `aud` claim by default.
-	///
-	/// default: []
-	#[serde(default)]
-	pub additional_trusted_audiences: BTreeSet<Audience>,
+	pub additional_scopes: Vec<String>,
 
 	/// The name of the identity provider. If this is set, the login page's
 	/// button reads "Continue with <name>" instead of just "Continue".
@@ -3444,7 +3431,7 @@ fn default_unauthenticated_request_ratelimit<K: Hash + Eq + Clone>() -> PerMinut
 	PerMinuteRatelimiter::new(Quota::per_minute(30.try_into().unwrap()))
 }
 
-fn default_additional_scopes() -> Vec<Scope> { vec![Scope::new("profile".to_owned())] }
+fn default_additional_scopes() -> Vec<String> { vec!["profile".to_owned()] }
 
 // NOTE: This must be declared *after* every config struct in this file. The
 // example config generator writes sections in macro expansion order, and the

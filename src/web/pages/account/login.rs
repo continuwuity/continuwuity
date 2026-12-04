@@ -7,7 +7,7 @@ use axum::{
 	routing::{get, on},
 };
 use conduwuit_api::client::handle_login;
-use openidconnect::core::CoreAuthPrompt;
+use openid::Prompt;
 use ruma::{
 	OwnedUserId,
 	api::client::uiaa::{EmailUserIdentifier, MatrixUserIdentifier, UserIdentifier},
@@ -86,8 +86,8 @@ async fn route_login(
 		let (session, redirect_url) = services
 			.oidc
 			.begin_session(match intent {
-				| Some(LoginIntent::SwitchAccounts) => Some(CoreAuthPrompt::SelectAccount),
-				| _ if reauthenticate => Some(CoreAuthPrompt::Consent),
+				| Some(LoginIntent::SwitchAccounts) => Some(Prompt::SelectAccount),
+				| _ if reauthenticate => Some(Prompt::Consent),
 				| _ => None,
 			})
 			.await;
