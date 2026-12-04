@@ -386,11 +386,16 @@ impl Service {
 			return Err!(Request(InvalidParam("Invalid session")));
 		};
 
-		if let &AuthData::FallbackAcknowledgement(_) = auth {
+		if matches!(auth, AuthData::FallbackAcknowledgement(_))
+			&& matches!(existing.session_metadata, UiaaSessionMetadata::Legacy { .. })
+		{
 			// The client is checking if authentication has succeeded
 			// out-of-band. This is possible if the client is using "fallback
 			// auth" (see spec section 4.9.1.4), which we don't support (and
 			// probably never will, because it's a disgusting hack).
+			//
+			// Note that m.oauth also completes with a session-only auth dict
+			// (Matrix 1.17), so OAuth sessions are allowed to proceed below.
 
 			// Return early to tell the client that no, authentication did not
 			// succeed while it wasn't looking.
@@ -400,7 +405,12 @@ impl Service {
 		let completed = {
 			let UiaaSession { session_metadata, info } = existing;
 
-			let auth_type = auth.auth_type().expect("auth type should be set");
+			let auth_type = match auth {
+				| AuthData::FallbackAcknowledgement(_)
+					if matches!(session_metadata, UiaaSessionMetadata::OAuth { .. }) =>
+					AuthType::OAuth,
+				| _ => auth.auth_type().expect("auth type should be set"),
+			};
 
 			let flow_stages: Vec<HashSet<_>> = info
 				.flows
@@ -486,9 +496,11 @@ impl Service {
 
 		let completed_auth_type = match &mut session_metadata {
 			| UiaaSessionMetadata::OAuth { localpart, ticket } => {
-				// m.oauth is the only valid stage for oauth sessions
+				// m.oauth is the only valid stage for oauth sessions (sent
+				// either as a session-only dict per Matrix 1.17 or with
+				// type m.oauth / org.matrix.cross_signing_reset)
 				assert!(
-					matches!(auth, AuthData::OAuth(_)),
+					matches!(auth, AuthData::OAuth(_) | AuthData::FallbackAcknowledgement(_)),
 					"got non-oauth auth data for oauth session"
 				);
 
