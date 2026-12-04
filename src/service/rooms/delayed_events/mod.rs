@@ -38,7 +38,7 @@ use ruma::{
 	serde::Raw,
 };
 use serde::{Deserialize, Serialize};
-use submission_queue::SubmissionQueue;
+use submission_queue::{QueueUpdate, SubmissionQueue};
 use tokio::sync::Mutex;
 
 use crate::{Dep, config, rooms, transactions, users};
@@ -73,7 +73,7 @@ pub struct Service {
 	event_locks: MutexMap<String, ()>,
 	transaction_locks: MutexMap<OwnedUserId, ()>,
 	submission_queue: Mutex<SubmissionQueue>,
-	submission_queue_sender: Sender<(SystemTime, String)>,
+	submission_queue_sender: Sender<QueueUpdate>,
 	interrupt: Sender<()>,
 	mem_usage: AtomicUsize,
 }
@@ -253,7 +253,7 @@ impl Service {
 		);
 
 		self.submission_queue_sender
-			.send((send_time, delay_id.clone()))
+			.send(QueueUpdate::Schedule(send_time, delay_id.clone()))
 			.map_err(|_| err!("The delayed events worker is not running"))?;
 
 		Ok(delay_id)
@@ -317,11 +317,11 @@ impl Service {
 
 			return match action {
 				| UpdateAction::Restart => {
-					// The worker requeues it when the old send time is reached.
 					event.delayed_since = SystemTime::now();
 					self.db
 						.delayid_scheduleddelayedevent
 						.raw_put(delay_id, Json(&event));
+					self.queue(QueueUpdate::Schedule(event.send_time(), delay_id.to_owned()));
 					Ok(())
 				},
 				| UpdateAction::Send => {
@@ -393,21 +393,29 @@ impl Service {
 					.delayid_scheduleddelayedevent
 					.remove(delay_id.as_str());
 				self.db.useriddelayid.del((user_id, delay_id.as_str()));
+				self.queue(QueueUpdate::Remove(delay_id));
 			})
 			.await;
 	}
 
-	/// Sends the delayed event if it is due, otherwise returns its send time.
-	/// Called by the worker, which records any error on the finalized event as
-	/// there is no client to return it to.
-	async fn send_if_due(&self, delay_id: &str) -> Option<SystemTime> {
+	/// Updates the worker's submission queue. This only fails if the worker has
+	/// stopped, and it rebuilds the queue from the database when it starts.
+	fn queue(&self, update: QueueUpdate) { self.submission_queue_sender.send(update).ok(); }
+
+	/// Sends the delayed event if it is due, otherwise requeues it for its send
+	/// time. Called by the worker, which records any error on the finalized
+	/// event as there is no client to return it to.
+	async fn send_if_due(&self, delay_id: &str) {
 		let _lock = self.event_locks.lock(delay_id).await;
 
-		let event = self.get_scheduled(delay_id).await?;
+		let Some(event) = self.get_scheduled(delay_id).await else {
+			return;
+		};
 
 		let send_time = event.send_time();
 		if send_time > SystemTime::now() {
-			return Some(send_time);
+			self.queue(QueueUpdate::Schedule(send_time, delay_id.to_owned()));
+			return;
 		}
 
 		let outcome = match self.send(delay_id, &event).await {
@@ -419,8 +427,6 @@ impl Service {
 			},
 		};
 		self.finalize(delay_id, event, outcome).await;
-
-		None
 	}
 
 	/// Sends the delayed event into its room with the same checks as a normal
@@ -470,11 +476,8 @@ impl Service {
 		let user_id = event.user_id.clone();
 		let finalized_ts = MilliSecondsSinceUnixEpoch::now();
 
-		self.db.useriddelayid.del((&user_id, delay_id));
-		self.db.delayid_scheduleddelayedevent.remove(delay_id);
-		self.db
-			.useridfinalizedtsdelayid
-			.put_raw((&user_id, u64::from(finalized_ts.get()), delay_id), []);
+		// The finalized event is written before the scheduled one is removed,
+		// so it isn't lost if the server stops in between.
 		self.db.delayid_finalizeddelayedevent.raw_put(
 			delay_id,
 			Json(FinalizedDelayedEvent {
@@ -482,6 +485,12 @@ impl Service {
 				finalized: FinalizedDelayedEventData::new(outcome, finalized_ts),
 			}),
 		);
+		self.db
+			.useridfinalizedtsdelayid
+			.put_raw((&user_id, u64::from(finalized_ts.get()), delay_id), []);
+		self.db.useriddelayid.del((&user_id, delay_id));
+		self.db.delayid_scheduleddelayedevent.remove(delay_id);
+		self.queue(QueueUpdate::Remove(delay_id.to_owned()));
 
 		self.limit_finalized(&user_id).await;
 	}
@@ -516,7 +525,8 @@ impl Service {
 	}
 
 	/// Removes finalized delayed events older than [`FINALIZED_RETENTION`].
-	/// Called periodically by the worker.
+	/// Called periodically by the worker. Only the index keys are scanned, so
+	/// the events themselves are never deserialized.
 	async fn prune_finalized(&self) {
 		let Some(cutoff) = SystemTime::now()
 			.checked_sub(FINALIZED_RETENTION)
@@ -524,15 +534,15 @@ impl Service {
 		else {
 			return;
 		};
+		let cutoff = u64::from(cutoff.get());
 
 		self.db
-			.delayid_finalizeddelayedevent
-			.stream::<'_, &str, FinalizedDelayedEvent>()
+			.useridfinalizedtsdelayid
+			.keys::<(OwnedUserId, u64, &str)>()
 			.ignore_err()
-			.ready_filter(|(_, event)| event.finalized.finalized_ts < cutoff)
-			.ready_for_each(|(delay_id, event)| {
-				let finalized_ts = u64::from(event.finalized.finalized_ts.get());
-				self.remove_finalized(&event.event.user_id, finalized_ts, delay_id);
+			.ready_filter(|(_, finalized_ts, _)| *finalized_ts < cutoff)
+			.ready_for_each(|(user_id, finalized_ts, delay_id)| {
+				self.remove_finalized(&user_id, finalized_ts, delay_id);
 			})
 			.await;
 	}

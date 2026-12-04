@@ -1,6 +1,5 @@
 use std::{
-	cmp::Reverse,
-	collections::BinaryHeap,
+	collections::{BTreeSet, HashMap},
 	sync::{Arc, atomic::Ordering},
 	time::{Duration, SystemTime},
 };
@@ -17,19 +16,48 @@ use super::{DELAY_ID_LENGTH, ScheduledDelayedEvent, Service};
 
 const PRUNE_INTERVAL: Duration = Duration::from_hours(1);
 
+pub(super) enum QueueUpdate {
+	/// Queues the delayed event to be sent at the given time, replacing any
+	/// existing entry for it.
+	Schedule(SystemTime, String),
+	/// Removes a delayed event that was finalized before it was due.
+	Remove(String),
+}
+
 pub(super) struct SubmissionQueue {
-	receiver: Receiver<(SystemTime, String)>,
+	receiver: Receiver<QueueUpdate>,
 	interrupt: Receiver<()>,
-	queue: BinaryHeap<(Reverse<SystemTime>, String)>,
+	queue: BTreeSet<(SystemTime, String)>,
+	send_times: HashMap<String, SystemTime>,
 }
 
 impl SubmissionQueue {
-	pub(super) fn new(receiver: Receiver<(SystemTime, String)>, interrupt: Receiver<()>) -> Self {
+	pub(super) fn new(receiver: Receiver<QueueUpdate>, interrupt: Receiver<()>) -> Self {
 		Self {
 			receiver,
 			interrupt,
-			queue: BinaryHeap::new(),
+			queue: BTreeSet::new(),
+			send_times: HashMap::new(),
 		}
+	}
+
+	fn schedule(&mut self, time: SystemTime, delay_id: String) {
+		if let Some(old_time) = self.send_times.insert(delay_id.clone(), time) {
+			self.queue.remove(&(old_time, delay_id.clone()));
+		}
+		self.queue.insert((time, delay_id));
+	}
+
+	fn remove(&mut self, delay_id: String) {
+		if let Some(time) = self.send_times.remove(&delay_id) {
+			self.queue.remove(&(time, delay_id));
+		}
+	}
+
+	fn pop(&mut self) -> Option<String> {
+		let (_, delay_id) = self.queue.pop_first()?;
+		self.send_times.remove(&delay_id);
+		Some(delay_id)
 	}
 }
 
@@ -46,46 +74,54 @@ pub(super) async fn worker(service: &Arc<Service>) -> Result {
 		.delayid_scheduleddelayedevent
 		.stream::<'_, &str, ScheduledDelayedEvent>()
 		.ignore_err()
-		.map(|(delay_id, event)| (Reverse(event.send_time()), delay_id.to_owned()))
+		.map(|(delay_id, event)| (event.send_time(), delay_id.to_owned()))
 		.collect()
 		.await;
-	queue.queue.extend(scheduled);
+	for (time, delay_id) in scheduled {
+		queue.schedule(time, delay_id);
+	}
 
 	let mut prune = interval(PRUNE_INTERVAL);
 	prune.set_missed_tick_behavior(MissedTickBehavior::Delay);
 
 	loop {
-		let mem_usage = queue
-			.queue
-			.len()
-			.saturating_mul(DELAY_ID_LENGTH.saturating_add(size_of::<SystemTime>()));
+		let mem_usage = queue.queue.len().saturating_mul(
+			// Each delay ID and send time is stored in both the queue and the
+			// index.
+			DELAY_ID_LENGTH
+				.saturating_add(size_of::<SystemTime>())
+				.saturating_mul(2),
+		);
 		service.mem_usage.store(mem_usage, Ordering::Relaxed);
 
 		let next_due = async {
-			let (Reverse(time), _) = queue.queue.peek()?;
+			let (time, _) = queue.queue.first()?;
 			if let Ok(wait) = time.duration_since(SystemTime::now()) {
 				sleep(wait).await;
 			}
 
-			queue.queue.pop().map(|(_, delay_id)| delay_id)
+			queue.pop()
 		};
 
 		// All of these are cancellation-safe
 		select! {
 			Some(delay_id) = next_due => {
 				// Sent in the background so one slow room doesn't hold up the others.
-				// Events that were restarted come back through the receiver.
 				let task_service = service.clone();
 				service.services.server.runtime().spawn(async move {
-					if let Some(time) = task_service.send_if_due(&delay_id).await {
-						task_service.submission_queue_sender.send((time, delay_id)).ok();
-					}
+					task_service.send_if_due(&delay_id).await;
 				});
 			},
-			Ok((time, delay_id)) = receiver.recv_async() => {
-				queue.queue.push((Reverse(time), delay_id));
+			Ok(update) = receiver.recv_async() => match update {
+				| QueueUpdate::Schedule(time, delay_id) => queue.schedule(time, delay_id),
+				| QueueUpdate::Remove(delay_id) => queue.remove(delay_id),
 			},
-			_ = prune.tick() => service.prune_finalized().await,
+			_ = prune.tick() => {
+				let task_service = service.clone();
+				service.services.server.runtime().spawn(async move {
+					task_service.prune_finalized().await;
+				});
+			},
 			_ = interrupt.recv_async() => break,
 		}
 	}
