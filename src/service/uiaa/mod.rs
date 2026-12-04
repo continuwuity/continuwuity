@@ -582,12 +582,8 @@ impl Service {
 						));
 					};
 
-					if self
-						.services
-						.users
-						.check_password(&user_id, password)
-						.await
-						.is_ok()
+					if let Ok(user_id) =
+						self.services.users.check_password(&user_id, password).await
 					{
 						identity.try_set_localpart(user_id.localpart().to_owned())?;
 
