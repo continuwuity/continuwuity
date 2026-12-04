@@ -44,18 +44,3 @@ impl reqwest::dns::Resolve for DnsResolver {
 		})
 	}
 }
-
-// openidconnect is weird and vendors reqwest (?), therefore we have to
-// completely re-implement Resolve with different types
-impl openidconnect::reqwest::dns::Resolve for DnsResolver {
-	fn resolve(&self, name: openidconnect::reqwest::dns::Name) -> Resolving {
-		let resolver = self.resolver.clone();
-		Box::pin(async move {
-			let lookup = resolver.lookup_ip(name.as_str()).await?;
-			let addrs: Addrs = Box::new(SocketAddrs {
-				iter: lookup.iter().collect::<Vec<_>>().into_iter(),
-			});
-			Ok(addrs)
-		})
-	}
-}

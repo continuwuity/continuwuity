@@ -130,10 +130,7 @@ yansi.workspace = true
 lettre.workspace = true
 resolvematrix.workspace = true
 serde_urlencoded.workspace = true
-openidconnect.workspace = true
-# We use this to set TLS backend features on the outdated reqwest bundled by openidconnect,
-# which is necessary to call `danger_accept_invalid_certs`.
-reqwest_0_12.workspace = true
+openid.workspace = true
 rand.workspace = true
 
 [target.'cfg(all(unix, target_os = "linux"))'.dependencies]
@@ -142,9 +139,6 @@ sd-notify.optional = true
 
 [lints]
 workspace = true
-
-[package.metadata.cargo-shear]
-ignored = ["reqwest_0_12"]
 
 [dev-dependencies]
 opentelemetry.workspace = true
