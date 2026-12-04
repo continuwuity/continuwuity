@@ -168,7 +168,8 @@ impl super::Service {
 		// - Timeout (normal vs slow)
 		// and having a billion functions and conditions for all of those is not
 		// ideal.
-		if TypeId::of::<T::Authentication>() != TypeId::of::<NoAuthentication>() {
+		let doctor = TypeId::of::<T::Authentication>() != TypeId::of::<NoAuthentication>();
+		if doctor {
 			self.ensure_remote_is_healthy(dest)
 				.inspect_err(record_error)?;
 		}
@@ -211,7 +212,7 @@ impl super::Service {
 			.check_running()
 			.inspect_err(record_error)?;
 
-		self.perform::<T>(dest, &actual, request, client)
+		self.perform::<T>(dest, &actual, request, client, doctor)
 			.await
 			.inspect_err(record_error)
 	}
@@ -226,6 +227,7 @@ impl super::Service {
 		actual: &Resolution,
 		request: Request,
 		client: &Client,
+		doctor: bool,
 	) -> Result<T::IncomingResponse>
 	where
 		T: OutgoingRequest + Send,
@@ -269,9 +271,11 @@ impl super::Service {
 			| Ok(response) => {
 				tracing::Span::current()
 					.record("http.response.status_code", response.status().as_u16());
-				self.handle_response::<T>(dest, actual, &method, &url, response)
+				self.handle_response::<T>(dest, actual, &method, &url, response, doctor)
 					.await
 			},
+			| Err(error) if !doctor =>
+				Err(handle_error(actual, &method, &url, error).expect_err("always returns error")),
 			| Err(error) => {
 				// This awful wrapping hack is required because `reqwest::Error`
 				// does not implement `Clone`, but we need to convert it
@@ -317,6 +321,7 @@ impl super::Service {
 		method: &Method,
 		url: &Url,
 		response: Response,
+		doctor: bool,
 	) -> Result<T::IncomingResponse>
 	where
 		T: OutgoingRequest + Send,
@@ -345,13 +350,17 @@ impl super::Service {
 			body.as_ref(),
 		))
 		.inspect(|_| {
-			self.mark_healthy(dest);
+			if doctor {
+				self.mark_healthy(dest);
+			}
 		})
 		.map_err(|e| {
-			// Bad 200 response is usually a sign of bad routing, so we'll mark
-			// as stale. We won't mark as offline though since we technically
-			// got a response.
-			self.mark_destination_stale(dest);
+			if doctor {
+				// Bad 200 response is usually a sign of bad routing, so we'll
+				// mark as stale. We won't mark as offline though since we
+				// technically got a response.
+				self.mark_destination_stale(dest);
+			}
 			err!(BadServerResponse("Server returned bad 200 response: {e:?}"))
 		})
 	}
