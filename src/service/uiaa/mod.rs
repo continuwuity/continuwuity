@@ -520,15 +520,17 @@ impl Service {
 					..
 				}) => match self.services.threepid.get_valid_session(sid, client_secret) {
 					| Ok(session) => {
-						let email = session.consume();
-
-						if let Some(localpart) =
-							self.services.threepid.get_localpart_for_email(&email).await
+						if let Some(localpart) = self
+							.services
+							.threepid
+							.get_localpart_for_email(&session.email)
+							.await
 						{
 							identity.try_set_localpart(localpart)?;
 						}
 
-						identity.try_set_email(email)?;
+						identity.try_set_email(session.email.clone())?;
+						let _ = session.consume();
 
 						Ok(AuthType::EmailIdentity)
 					},
