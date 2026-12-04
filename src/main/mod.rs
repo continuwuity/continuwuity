@@ -43,7 +43,7 @@ pub fn run_with_args(args: &Args) -> Result<()> {
 	#[cfg(feature = "aws_lc_rs")]
 	rustls::crypto::aws_lc_rs::default_provider()
 		.install_default()
-		.expect("failed to initialise ring rustls crypto provider");
+		.expect("failed to initialise aws_lc_rs rustls crypto provider");
 
 	#[cfg(all(feature = "ring", not(feature = "aws_lc_rs")))]
 	rustls::crypto::ring::default_provider()

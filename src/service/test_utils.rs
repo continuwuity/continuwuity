@@ -19,7 +19,7 @@ pub(crate) async fn test_services() -> TestServices { test_services_with(json!({
 
 pub(crate) async fn test_services_with(overrides: serde_json::Value) -> TestServices {
 	let guard = DATABASE.lock().await;
-	let _ = rustls::crypto::ring::default_provider().install_default();
+	let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 	let path = std::env::temp_dir()
 		.join(format!("continuwuity-shared-state-{:016x}", rand::random::<u64>()));
 	std::fs::create_dir(&path).unwrap();

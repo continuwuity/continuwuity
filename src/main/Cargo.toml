@@ -49,7 +49,7 @@ assets = [
 default = [
     "standard",
     "jemalloc",
-    "ring",
+    "aws_lc_rs",
     "bindgen-runtime", # replace with bindgen-static on alpine
 ]
 standard = [
