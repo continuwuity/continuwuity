@@ -9,7 +9,7 @@ use std::{
 
 use conduwuit::{
 	Err, Error, Event, Pdu, PduCount, Result, debug, debug_info, debug_warn, err, error, info,
-	matrix::{PduEvent, PduId, RawPduId, event::relation},
+	matrix::{PduEvent, RawPduId, event::relation},
 	result::NotFound,
 	trace,
 	utils::{
@@ -19,11 +19,12 @@ use conduwuit::{
 	},
 	warn,
 };
-use database::{Database, Deserialized, Ignore, Json};
+use database::{Database, Deserialized, Ignore, Json, Map};
 use futures::{FutureExt, StreamExt, TryStreamExt};
 use itertools::Itertools;
 use ruma::{
-	MilliSecondsSinceUnixEpoch, OwnedDeviceId, OwnedEventId, OwnedRoomId, OwnedUserId, UserId,
+	CanonicalJsonValue, MilliSecondsSinceUnixEpoch, OwnedDeviceId, OwnedEventId, OwnedRoomId,
+	OwnedUserId, RoomId, UserId,
 	api::OAuthClientScope,
 	events::{
 		AnyStrippedStateEvent, GlobalAccountDataEventType, StateEventType,
@@ -249,14 +250,11 @@ migration!(stringify!($name) => $name)
 					.is_not_found()
 				{
 					let db = services.db.clone();
-					let metadata = services.rooms.metadata.clone();
 					let state = services.rooms.state.clone();
 					let timeline = services.rooms.timeline.clone();
-					let short = services.rooms.short.clone();
 
 					services.server.runtime().spawn(async move {
-						purge_stored_aggregations(metadata, state, timeline, short).await;
-						db["global"].insert(b"purge_stored_aggregations", []);
+						purge_stored_aggregations(&db, state, timeline).await;
 					});
 				}
 
@@ -1040,87 +1038,131 @@ async fn unembed_unsigned_info(
 	info!(elapsed=?start.elapsed(), total_migrated_pdus=total_migrated, "Finished migration.");
 }
 
+/// The ids of the pdus of `room_id` whose raw json `keep` accepts, read
+/// straight from the database so that ones without anything to migrate don't
+/// need to be parsed
+async fn scan_room_pdus<F>(
+	pduid_pdu: &Arc<Map>,
+	room_id: &RoomId,
+	shortroomid: ShortRoomId,
+	keep: F,
+) -> Result<Vec<RawPduId>>
+where
+	F: Fn(&[u8]) -> bool,
+{
+	let prefix = shortroomid.to_be_bytes();
+	let mut candidates = Vec::new();
+	let mut pdus = std::pin::pin!(pduid_pdu.raw_stream_prefix(&prefix));
+	while let Some(result) = pdus.next().await {
+		let (pdu_id, pdu) =
+			result.map_err(|e| err!(Database("Failed to read PDUs of {room_id}: {e}")))?;
+
+		if keep(pdu) {
+			candidates.push(RawPduId::from(pdu_id));
+		}
+	}
+
+	Ok(candidates)
+}
+
+/// Whether `needle` occurs in `haystack`
+fn contains_bytes(haystack: &[u8], needle: &[u8]) -> bool {
+	haystack
+		.windows(needle.len())
+		.any(|window| window == needle)
+}
+
 async fn purge_stored_aggregations(
-	metadata: Arc<rooms::metadata::Service>,
+	db: &Database,
 	state: Arc<rooms::state::Service>,
 	timeline: Arc<rooms::timeline::Service>,
-	short: Arc<rooms::short::Service>,
 ) {
-	type Map = BTreeMap<String, Box<serde_json::value::RawValue>>;
-
-	fn purged_unsigned(pdu: &PduEvent) -> Option<Map> {
-		let mut unsigned = pdu
-			.unsigned()
-			.and_then(|u| from_raw_json_value::<Map, Error>(u).ok())?;
-
-		unsigned.remove("m.relations").map(|_| unsigned)
-	}
+	const RELATIONS: &[u8] = b"\"m.relations\"";
+	const PROGRESS: &[u8] = b"purge_stored_aggregations_last_room";
 
 	info!(
 		"Starting background migration to purge stored thread aggregations. This may take a \
 		 long time."
 	);
 
+	let pduid_pdu = db["pduid_pdu"].clone();
+	let global = db["global"].clone();
 	let start = Instant::now();
-	let mut total_purged = 0_usize;
-	let mut all_rooms = metadata.iter_ids();
-	while let Some(room_id) = all_rooms.next().await {
-		let Ok(shortroomid) = short.get_shortroomid(&room_id).await else {
-			continue;
+
+	let last_room: Option<OwnedRoomId> = global.get(PROGRESS).await.deserialized().ok();
+	if let Some(last_room) = &last_room {
+		info!(%last_room, "Resuming from the last room purged");
+	}
+
+	let rooms: Vec<(OwnedRoomId, ShortRoomId)> =
+		match db["roomid_shortroomid"].stream().try_collect().await {
+			| Ok(rooms) => rooms,
+			| Err(e) => {
+				error!("Failed to list rooms while purging stored aggregations: {e}");
+				return;
+			},
 		};
 
-		let mut candidates = Vec::new();
+	let mut total_purged = 0_usize;
+	for (room_id, shortroomid) in rooms {
+		if last_room
+			.as_ref()
+			.is_some_and(|last_room| room_id <= *last_room)
 		{
-			let mut pdus = std::pin::pin!(timeline.all_pdus(&room_id));
-			while let Some((count, pdu)) = pdus.next().await {
-				if purged_unsigned(&pdu).is_some() {
-					let pdu_id: RawPduId = PduId { shortroomid, shorteventid: count }.into();
-					candidates.push(pdu_id);
-				}
-			}
+			continue;
 		}
+
+		// Only pdus that mention `m.relations` anywhere can have it stored in
+		// `unsigned`, which is checked once they're parsed
+		let candidates = match scan_room_pdus(&pduid_pdu, &room_id, shortroomid, |pdu| {
+			contains_bytes(pdu, RELATIONS)
+		})
+		.await
+		{
+			| Ok(candidates) => candidates,
+			| Err(e) => {
+				error!("Failed to purge stored aggregations: {e}");
+				return;
+			},
+		};
 
 		let mut purged = 0_usize;
 		for pdu_id in candidates {
 			// The pdu is read again, as one could have been redacted since it
 			// was scanned. Redactions hold the room's state lock, so holding it
 			// keeps a redacted pdu from being overwritten with its old content.
+			// It's edited as json so that no fields are lost.
 			let state_lock = state.mutex.lock(&*room_id).await;
-			let Ok(mut pdu) = timeline.get_pdu_from_id(&pdu_id).await else {
+			let Ok(mut pdu_json) = timeline.get_pdu_json_from_id(&pdu_id).await else {
 				continue;
 			};
-			let Some(unsigned) = purged_unsigned(&pdu) else {
+			let Some(CanonicalJsonValue::Object(unsigned)) = pdu_json.get_mut("unsigned") else {
 				continue;
 			};
+			if unsigned.remove("m.relations").is_none() {
+				continue;
+			}
 
-			let result = match to_raw_value(&unsigned) {
-				| Ok(unsigned) => {
-					pdu.unsigned = Some(unsigned);
-					match to_canonical_object(&pdu) {
-						| Ok(pdu_json) => timeline
-							.replace_pdu(&pdu_id, &pdu_json)
-							.await
-							.map_err(|e| e.to_string()),
-						| Err(e) => Err(e.to_string()),
-					}
-				},
-				| Err(e) => Err(e.to_string()),
-			};
+			let result = timeline.replace_pdu(&pdu_id, &pdu_json).await;
 			drop(state_lock);
 
 			match result {
 				| Ok(()) => purged = purged.saturating_add(1),
 				| Err(e) => warn!(
 					%room_id,
-					event_id = %pdu.event_id(),
+					event_id = ?pdu_json.get("event_id"),
 					"Failed to purge stored aggregations: {e}"
 				),
 			}
 		}
+
+		global.insert(PROGRESS, room_id.as_bytes());
 		total_purged = total_purged.saturating_add(purged);
 		debug!(elapsed=?start.elapsed(), "Purged {purged} stored aggregations in {room_id}");
 	}
 
+	global.insert(b"purge_stored_aggregations", []);
+	global.remove(PROGRESS);
 	info!(elapsed=?start.elapsed(), total_purged, "Finished purging stored aggregations.");
 }
 
@@ -1163,31 +1205,19 @@ async fn index_relation_types(
 			continue;
 		}
 
-		let prefix = shortroomid.to_be_bytes();
-		let mut candidates = Vec::new();
+		let candidates = match scan_room_pdus(&pduid_pdu, &room_id, shortroomid, |pdu| {
+			contains_bytes(pdu, RELATES_TO)
+				&& serde_json::from_slice::<PduEvent>(pdu)
+					.is_ok_and(|pdu| relation(&pdu).is_some())
+		})
+		.await
 		{
-			let mut pdus = std::pin::pin!(pduid_pdu.raw_stream_prefix(&prefix));
-			while let Some(result) = pdus.next().await {
-				let (pdu_id, pdu) = match result {
-					| Ok(pdu) => pdu,
-					| Err(e) => {
-						error!(
-							"Failed to read PDUs of {room_id} while indexing relation types: {e}"
-						);
-						return;
-					},
-				};
-
-				let has_relation = pdu
-					.windows(RELATES_TO.len())
-					.any(|window| window == RELATES_TO)
-					&& serde_json::from_slice::<PduEvent>(pdu)
-						.is_ok_and(|pdu| relation(&pdu).is_some());
-				if has_relation {
-					candidates.push(RawPduId::from(pdu_id));
-				}
-			}
-		}
+			| Ok(candidates) => candidates,
+			| Err(e) => {
+				error!("Failed to index relation types: {e}");
+				return;
+			},
+		};
 
 		let mut indexed = 0_usize;
 		for pdu_id in candidates {

@@ -66,17 +66,24 @@ impl super::Service {
 	/// Returns true/false based on whether the recipient/receiving user has
 	/// ignored the sender.
 	pub async fn user_is_ignored(&self, sender_user: &UserId, recipient_user: &UserId) -> bool {
+		self.ignored_users(recipient_user)
+			.await
+			.iter()
+			.any(|blocked_user| blocked_user == sender_user)
+	}
+
+	/// The users `user_id` has ignored
+	pub async fn ignored_users(&self, user_id: &UserId) -> Vec<OwnedUserId> {
 		self.services
 			.account_data
-			.get_global(recipient_user, GlobalAccountDataEventType::IgnoredUserList)
+			.get_global(user_id, GlobalAccountDataEventType::IgnoredUserList)
 			.await
-			.is_ok_and(|ignored: IgnoredUserListEvent| {
-				ignored
-					.content
-					.ignored_users
-					.keys()
-					.any(|blocked_user| blocked_user == sender_user)
-			})
+			.map_or_else(
+				|_| Vec::new(),
+				|ignored: IgnoredUserListEvent| {
+					ignored.content.ignored_users.into_keys().collect()
+				},
+			)
 	}
 
 	/// Returns the recipient's filter level for an invite from the sender.

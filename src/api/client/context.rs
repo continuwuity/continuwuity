@@ -89,7 +89,27 @@ pub(crate) async fn get_context_route(
 
 	let base_count = base_id.pdu_count();
 
-	let base_event = ignored_filter(&services, (base_count, base_pdu), sender_user);
+	let base_event = async {
+		let (count, mut pdu) =
+			ignored_filter(&services, (base_count, base_pdu), sender_user).await?;
+
+		let ctx = services
+			.rooms
+			.timeline
+			.get_unsigned_context(&pdu, Some(sender_user))
+			.await;
+		pdu.set_unsigned(Some(ctx)).log_err().ok();
+		if let Err(e) = services
+			.rooms
+			.pdu_metadata
+			.add_bundled_aggregations_to_pdu(sender_user, &mut pdu)
+			.await
+		{
+			debug_warn!("Failed to add bundled aggregations: {e}");
+		}
+
+		Some((count, pdu))
+	};
 
 	// PDUs are used to get seen user IDs and then returned in response.
 

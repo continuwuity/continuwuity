@@ -6,6 +6,7 @@ use ruma::{
 	RoomId, UserId,
 	api::Direction,
 	events::{
+		TimelineEventType,
 		relation::RelationType,
 		room::member::{MembershipState, RoomMemberEventContent},
 	},
@@ -15,7 +16,7 @@ use serde_json::{json, value::to_raw_value};
 use crate::test_utils::test_services;
 
 #[tokio::test]
-async fn recursive_relations_find_nested_annotation_through_filter() {
+async fn recursive_relations_only_follow_matching_events() {
 	let (services, path, _database) = test_services().await;
 	let alice = UserId::parse("@alice:test.example").unwrap();
 
@@ -121,52 +122,56 @@ async fn recursive_relations_find_nested_annotation_through_filter() {
 		.unwrap();
 	drop(lock);
 
+	let relations = |max_depth, rel_type, event_type| {
+		services.rooms.pdu_metadata.get_relations(
+			&alice,
+			&room,
+			&root_id,
+			PduCount::min(),
+			100,
+			max_depth,
+			Direction::Forward,
+			rel_type,
+			event_type,
+		)
+	};
+	let ids = |relations: Vec<(PduCount, conduwuit::PduEvent)>| -> Vec<_> {
+		relations
+			.into_iter()
+			.map(|(_, pdu)| pdu.event_id().to_owned())
+			.collect()
+	};
+
 	let annotation = RelationType::Annotation;
+	let thread = RelationType::Thread;
+	let reaction_type = TimelineEventType::Reaction;
 
-	let direct = services
-		.rooms
-		.pdu_metadata
-		.get_relations(
-			&alice,
-			&room,
-			&root_id,
-			PduCount::min(),
-			100,
-			0,
-			Direction::Forward,
-			Some(&annotation),
-			None,
-		)
-		.await;
 	assert!(
-		!direct.iter().any(|(_, pdu)| pdu.event_id() == reaction_id),
-		"reaction should not be a direct annotation of the thread root"
+		ids(relations(0, Some(&annotation), None).await).is_empty(),
+		"the reaction is not a direct annotation of the thread root"
 	);
 
-	let recursive = services
-		.rooms
-		.pdu_metadata
-		.get_relations(
-			&alice,
-			&room,
-			&root_id,
-			PduCount::min(),
-			100,
-			3,
-			Direction::Forward,
-			Some(&annotation),
-			None,
-		)
-		.await;
+	assert_eq!(
+		ids(relations(3, None, None).await),
+		[reply_id.clone(), reaction_id.clone()],
+		"without filters, recursion finds the reaction through the threaded reply"
+	);
+
+	// Events that would match the filter, but whose only relation to the
+	// original given event is through a non-matching intermediate event, will
+	// not be included.
 	assert!(
-		recursive
-			.iter()
-			.any(|(_, pdu)| pdu.event_id() == reaction_id),
-		"recursive relations should find the reaction nested under the threaded reply"
+		ids(relations(3, Some(&annotation), None).await).is_empty(),
+		"the reaction is only related to the root through a non-matching m.thread reply"
 	);
 	assert!(
-		!recursive.iter().any(|(_, pdu)| pdu.event_id() == reply_id),
-		"the m.thread reply must be excluded by the m.annotation filter"
+		ids(relations(3, None, Some(&reaction_type)).await).is_empty(),
+		"the reaction is only related to the root through a non-matching m.room.message"
+	);
+	assert_eq!(
+		ids(relations(3, Some(&thread), None).await),
+		[reply_id],
+		"the m.thread filter includes the reply but not the reaction to it"
 	);
 
 	drop(services);

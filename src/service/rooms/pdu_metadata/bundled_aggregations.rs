@@ -1,5 +1,5 @@
 use conduwuit::{
-	Event, PduEvent, Result, err,
+	Event, PduEvent, Result, debug_warn, err,
 	matrix::{PduCount, event::relation},
 	utils::{IterStream, ReadyExt, stream::WidebandExt},
 };
@@ -120,11 +120,14 @@ impl super::Service {
 
 		// TODO: Handle other relation types (m.annotation, etc.) when specified
 
-		Ok(Some(bundled))
+		// None of the relations may have been aggregated, like when no
+		// replacement is valid or no thread reply is visible
+		Ok((!bundled.is_empty()).then_some(bundled))
 	}
 
 	/// The aggregation of the thread of `root`, with the newest first in
-	/// `replies`, if it has any that can be loaded
+	/// `replies`, if it has any that can be loaded. Replies from users
+	/// `user_id` has ignored aren't counted, nor can they be the latest.
 	async fn bundled_thread(
 		&self,
 		user_id: &UserId,
@@ -132,23 +135,55 @@ impl super::Service {
 		room_id: ShortRoomId,
 		replies: &[u64],
 	) -> Option<BundledThread> {
+		let ignored = if self
+			.services
+			.server
+			.config
+			.send_messages_from_ignored_users_to_client
+		{
+			Vec::new()
+		} else {
+			self.services.users.ignored_users(user_id).await
+		};
+
+		// Every reply has to be loaded to count those from ignored users, but
+		// otherwise only those until the latest the user can see
 		let mut latest = None;
-		for &count in replies {
-			if let Some((_, pdu)) = self.db.get_relation_pdu(room_id, count).await {
-				if self
+		let mut count = replies.len();
+		for &reply in replies {
+			if latest.is_some() && ignored.is_empty() {
+				break;
+			}
+
+			let Some((_, pdu)) = self.db.get_relation_pdu(room_id, reply).await else {
+				continue;
+			};
+
+			if ignored.iter().any(|ignored| ignored == pdu.sender()) {
+				count = count.saturating_sub(1);
+				continue;
+			}
+
+			if latest.is_none()
+				&& self
 					.services
 					.state_accessor
 					.user_can_see_event(user_id, &pdu.room_id_or_hash(), pdu.event_id())
 					.await
-				{
-					latest = Some(pdu);
-					break;
-				}
+			{
+				latest = Some(pdu);
 			}
 		}
 
-		let latest = self.with_unsigned(user_id, latest?).await;
-		let count = replies.len().try_into().unwrap_or(UInt::MAX);
+		let mut latest = self.with_unsigned(user_id, latest?).await;
+		if let Err(e) = self
+			.add_bundled_aggregations_to_pdu(user_id, &mut latest)
+			.await
+		{
+			debug_warn!("Failed to add bundled aggregations to the latest thread event: {e}");
+		}
+
+		let count = count.try_into().unwrap_or(UInt::MAX);
 		let participated = root.sender() == user_id
 			|| self
 				.services

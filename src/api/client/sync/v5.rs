@@ -6,7 +6,7 @@ use std::{
 
 use axum::extract::State;
 use conduwuit::{
-	Err, Error, Result, at, error, extract_variant, is_equal_to,
+	Err, Error, Result, at, debug_warn, error, extract_variant, is_equal_to,
 	matrix::{
 		Event, TypeStateKey,
 		pdu::{PduCount, PduEvent, sticky},
@@ -1209,6 +1209,14 @@ async fn push_sticky_event(
 		.get_unsigned_context(&pdu, Some(sender_user))
 		.await;
 	pdu.set_unsigned(Some(ctx)).log_err().ok();
+	if let Err(e) = services
+		.rooms
+		.pdu_metadata
+		.add_bundled_aggregations_to_pdu(sender_user, &mut pdu)
+		.await
+	{
+		debug_warn!("Failed to add bundled aggregations to sticky event: {e}");
+	}
 	response
 		.rooms
 		.entry(room_id)

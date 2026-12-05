@@ -328,6 +328,14 @@ async fn build_sticky_events(
 			.get_unsigned_context(&pdu, Some(sync_context.syncing_user))
 			.await;
 		pdu.set_unsigned(Some(ctx)).log_err().ok();
+		if let Err(e) = services
+			.rooms
+			.pdu_metadata
+			.add_bundled_aggregations_to_pdu(syncing_user, &mut pdu)
+			.await
+		{
+			debug_warn!("Failed to add bundled aggregations to sticky event: {e}");
+		}
 		events.push(Event::into_format(pdu));
 	}
 
