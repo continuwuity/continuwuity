@@ -1,1 +1,1 @@
-Exposed ports in example Docker Compose files are now wrapped with quotes to avoid YAML parsing issues. Contributed by @julian45.
+Exposed ports in example Docker Compose files are now wrapped with quotes to avoid YAML parsing issues, and port 443/udp is now exposed to enable inbound HTTP/3 support. Contributed by @julian45.
