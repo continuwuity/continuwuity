@@ -31,7 +31,7 @@ use serde_json::value::to_raw_value;
 use crate::router::Ruma;
 
 /// Recommended transferable state events list from the spec
-const TRANSFERABLE_STATE_EVENTS: &[StateEventType; 11] = &[
+const TRANSFERABLE_STATE_EVENTS: &[StateEventType; 12] = &[
 	StateEventType::RoomServerAcl,
 	StateEventType::RoomEncryption,
 	StateEventType::RoomName,
@@ -43,6 +43,7 @@ const TRANSFERABLE_STATE_EVENTS: &[StateEventType; 11] = &[
 	StateEventType::RoomPowerLevels,
 	StateEventType::SpaceParent,
 	StateEventType::SpaceChild,
+	StateEventType::RtcSlot,
 ];
 
 /// Updates spaces that are marked as parents of old_room_id to instead point to
