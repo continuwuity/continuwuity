@@ -4,9 +4,9 @@ services:
   caddy:
     image: "docker.io/caddy:latest"
     ports:
-      - 80:80
-      - 443:443
-      - 8448:8448
+      - "80:80"
+      - "443:443"
+      - "8448:8448"
     networks:
       - proxy
     volumes:

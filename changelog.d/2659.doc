@@ -1,0 +1,1 @@
+Exposed ports in example Docker Compose files are now wrapped with quotes to avoid YAML parsing issues. Contributed by @julian45.

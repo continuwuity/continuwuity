@@ -6,8 +6,8 @@ services:
   # For more info, visit https://github.com/lucaslorentz/caddy-docker-proxy
     image: "docker.io/lucaslorentz/caddy-docker-proxy:ci-alpine"
     ports:
-      - 80:80
-      - 443:443
+      - "80:80"
+      - "443:443"
     networks:
       - proxy
     volumes:
