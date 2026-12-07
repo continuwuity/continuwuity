@@ -292,6 +292,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "048006790404103c488e6c5616b3e7e702a71292aadda08e8f7698a9e0d2eb53"
 dependencies = [
  "aws-lc-sys",
+ "untrusted 0.7.1",
  "zeroize",
 ]
 
@@ -502,16 +503,15 @@ dependencies = [
 
 [[package]]
 name = "biscuit"
-version = "0.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7e28fc7c56c61743a01d0d1b73e4fed68b8a4f032ea3a2d4bb8c6520a33fc05a"
+version = "0.8.0"
+source = "git+https://forgejo.ellis.link/continuwuation/biscuit?rev=ea033fbf4ba76d3c122c3fe78f976d6d04a02e9a#ea033fbf4ba76d3c122c3fe78f976d6d04a02e9a"
 dependencies = [
+ "aws-lc-rs",
  "chrono",
  "data-encoding",
  "num-bigint",
  "num-traits",
  "once_cell",
- "ring",
  "serde",
  "serde_json",
 ]
@@ -3026,7 +3026,7 @@ dependencies = [
  "percent-encoding",
  "quoted_printable",
  "rustls",
- "rustls-native-certs",
+ "rustls-platform-verifier",
  "serde",
  "socket2",
  "tokio",
@@ -3700,7 +3700,7 @@ dependencies = [
 [[package]]
 name = "openid"
 version = "0.26.0"
-source = "git+https://github.com/kilork/openid?rev=3ff48e766664c2152b2b289ecd1404257e2724e6#3ff48e766664c2152b2b289ecd1404257e2724e6"
+source = "git+https://forgejo.ellis.link/continuwuation/openid?rev=575f88bc7ad1717755eab3025031f6f0fed5a3d2#575f88bc7ad1717755eab3025031f6f0fed5a3d2"
 dependencies = [
  "base64 0.22.1",
  "biscuit",
@@ -4550,7 +4550,7 @@ dependencies = [
  "cfg-if",
  "getrandom 0.2.17",
  "libc",
- "untrusted",
+ "untrusted 0.9.0",
  "windows-sys 0.52.0",
 ]
 
@@ -4907,7 +4907,7 @@ dependencies = [
  "aws-lc-rs",
  "ring",
  "rustls-pki-types",
- "untrusted",
+ "untrusted 0.9.0",
 ]
 
 [[package]]
@@ -6279,6 +6279,12 @@ dependencies = [
  "crypto-common 0.2.2",
  "ctutils",
 ]
+
+[[package]]
+name = "untrusted"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a156c684c91ea7d62626509bce3cb4e1d9ed5c4d978f7b4352658f96a4c26b4a"
 
 [[package]]
 name = "untrusted"
