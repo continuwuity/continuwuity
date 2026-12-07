@@ -8,7 +8,12 @@ Continuwuity supports delegating user authentication to an external identity pro
 When delegated authentication is configured, Continuwuity will disable its support for legacy logins. **Only clients that support OAuth** will be able to login.
 :::
 
-An account on the homeserver can only be associated with one OIDC subject claim - that is, one account on the identity provider - at a time. Linking an account will also prevent the user from deactivating it themselves.
+Some notes about Continuwuity's OIDC support, before you begin:
+* **To repeat the note above:** once OIDC is enabled, users **must use Matrix clients that support OAuth**. Most modern Matrix clients have full OAuth support, but older clients and clients with unusual interfaces may not support OAuth. It is still possible to run bots and automated tools on a server with OIDC enabled; see [Minting tokens for non-OIDC accounts](#minting-tokens-for-non-oidc-accounts).
+* Enabling OIDC on a homeserver with existing accounts is entirely possible and fully supported! No additional configuration is required after setting up OIDC. Read on to learn more.
+* An account on the homeserver can only be associated with one OIDC subject claim - that is, one account on the identity provider - at a time. Continuwuity does not support linking multiple Matrix accounts to one OIDC subject.
+* Continuwuity only supports one upstream identity provider. To use social login or similar features, configure them in your identity provider of choice.
+* Enabling OIDC currently prevents users from deactivating their own accounts. Solutions to allow account deactivation are being worked on, but for the time being administrators must perform deactivations manually using an admin command. Keep this in mind if your use-case requires compliance with GDPR or similar regulations.
 
 ## Setup
 
@@ -125,6 +130,20 @@ client_secret = "your-client-secret"
 Finally, restart Continuwuity, and log out and back in again. Your client should prompt you to continue in your web browser and open a webpage with the Continuwuity logo that allows you to continue in your identity provider. Once you log in successfully there, you will be prompted to choose a user ID -- to link your existing account, enter its user ID, and then your old password.
 
 Continuwuity offers several additional configuration options to tweak its integration with your identity provider. Review the `[global.oauth.oidc]` section towards the bottom of the [reference configuration](../reference/config) for a complete list of options and documentation.
+
+## Account linking and existing accounts
+
+By default, Continuwuity will show an interstitial dialog the first time a user logs in after enabling OIDC, prompting them to choose a Matrix user ID for their account. If the user ID they enter belongs to an existing account, they will be prompted to enter their old password to prove they control the account.
+
+If you don't want to let users choose their user IDs themselves, an alternative mode of operation is available. By setting the `prompt_for_localpart` configuration option in the `[global.oauth.oidc]` section to `false`, Continuwuity will instead use the value of the claim set in the `preferred_username_claim` configuration option for account linking, which by default is `"preferred_username"`. When `prompt_for_localpart` is `false`, and a user logs into Continuwuity:
+
+1. If the user is already linked to an account, the user will be logged into that account. Otherwise...
+2. Continuwuity will parse the claim named by the `preferred_username_claim` configuration option into a user ID. The claim may be a complete Matrix user ID belonging to the homeserver, such as `"@user:example.com"`, or it may be a valid _localpart_ (the part before the colon), which will be transformed into a user ID (for example, a value of `"user"` will be treated identically to `"@user:example.com"`). If the claim contains disallowed characters or is otherwise invalid, login will fail.
+3. If the parsed user ID belongs to an existing account, the user will be linked to that account and logged into it. Otherwise, a brand-new account will be created using the parsed user ID, and the user will be linked to and logged into that new account.
+
+The upshot of this is that you must be **very careful** if you allow your users to control the value of the claim named by the `preferred_username_claim` configuration option, especially if your server has not always been using OIDC. If a user does not already have a linked account, Continuwuity will **unconditionally** log them into whatever account that claim refers to.
+
+Changes to the `preferred_username_claim` claim after a user is linked to a Matrix account will have no effect. Matrix accounts' user IDs cannot be changed after the account is created.
 
 ## Importing account data
 
