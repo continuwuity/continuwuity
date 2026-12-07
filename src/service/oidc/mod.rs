@@ -13,7 +13,10 @@ use conduwuit::{
 };
 use database::{Deserialized, Map};
 use lettre::Address;
-use openid::{Claims as _, Options, StandardClaims, Token};
+use openid::{
+	Claims as _, Options, StandardClaims, StandardClaimsSubject, Token,
+	error::StandardClaimsSubjectMissing,
+};
 use ruma::{
 	OwnedUserId, UserId,
 	api::client::profile::PropagateTo,
@@ -70,7 +73,33 @@ pub struct Claims {
 
 impl Claims {
 	fn get(&self, key: &str) -> Option<&Value> { self.other_claims.get(key) }
+
+	/// Merge a UserInfo struct into this struct's claims. Claims in this struct
+	/// will take priority over the ones in UserInfo.
+	fn merge_with_userinfo(&mut self, UserInfo(mut userinfo): UserInfo) {
+		// `extend` will overwrite values in the map it's called on with values
+		// in the provided map, so we do this swap first to make sure the
+		// userinfo map's claims get overwritten with the JWT's claims instead
+		// of the other way around.
+		std::mem::swap(&mut self.other_claims, &mut userinfo);
+
+		self.other_claims.extend(userinfo);
+	}
 }
+
+#[derive(Deserialize, Serialize)]
+pub struct UserInfo(HashMap<String, Value>);
+
+impl StandardClaimsSubject for UserInfo {
+	fn sub(&self) -> Result<&str, StandardClaimsSubjectMissing> {
+		self.0
+			.get("sub")
+			.and_then(|sub| sub.as_str())
+			.ok_or(StandardClaimsSubjectMissing)
+	}
+}
+
+impl openid::CompactJson for UserInfo {}
 
 macro_rules! standard {
 	($($field:ident: $type:ty),*$(,)?) => {
@@ -295,7 +324,7 @@ impl Service {
 			return Err("State mismatch.");
 		}
 
-		let token_response = current
+		let token = current
 			.request_token_pkce(&response.code, Some(&session.pkce_verifier))
 			.await
 			.map(Token::<Claims>::from)
@@ -305,8 +334,16 @@ impl Service {
 				 homeserver's administrator."
 			})?;
 
-		let Some(mut id_token) = token_response.id_token else {
-			error!("Identity server did not return an id token");
+		let userinfo = match current.request_userinfo_custom::<UserInfo>(&token).await {
+			| Ok(userinfo) => Some(userinfo),
+			| Err(err) => {
+				warn!("Failed to request userinfo from identity provider: {err}");
+				None
+			},
+		};
+
+		let Some(mut id_token) = token.id_token else {
+			error!("Identity server did not return an ID token");
 			return Err(Self::SERVER_MISCONFIGURED);
 		};
 
@@ -339,7 +376,11 @@ impl Service {
 
 		match result {
 			| Ok(()) => {
-				let (_, claims) = id_token.unwrap_decoded();
+				let (_, mut claims) = id_token.unwrap_decoded();
+
+				if let Some(userinfo) = userinfo {
+					claims.merge_with_userinfo(userinfo);
+				}
 
 				info!(subject = claims.sub(), "Authenticated subject");
 
