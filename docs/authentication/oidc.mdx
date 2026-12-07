@@ -10,7 +10,7 @@ When delegated authentication is configured, Continuwuity will disable its suppo
 
 An account on the homeserver can only be associated with one OIDC subject claim - that is, one account on the identity provider - at a time. Linking an account will also prevent the user from deactivating it themselves.
 
-## Instructions
+## Setup
 
 A simple OIDC configuration is as easy as creating a new OIDC application in your identity provider's settings and supplying Continuwuity with the client ID and client secret.
 
@@ -125,6 +125,64 @@ client_secret = "your-client-secret"
 Finally, restart Continuwuity, and log out and back in again. Your client should prompt you to continue in your web browser and open a webpage with the Continuwuity logo that allows you to continue in your identity provider. Once you log in successfully there, you will be prompted to choose a user ID -- to link your existing account, enter its user ID, and then your old password.
 
 Continuwuity offers several additional configuration options to tweak its integration with your identity provider. Review the `[global.oauth.oidc]` section towards the bottom of the [reference configuration](../reference/config) for a complete list of options and documentation.
+
+## Importing account data
+
+It is possible to configure Continuwuity to import users' profile data, including but not limited to their display name and avatar, from the OIDC claims returned by the identity provider.
+
+Continuwuity will consider both the claims embedded in the JWT identity token returned by the identity provider and the claims returned by the OIDC "userinfo" API endpoint during the import process, with the former taking precedence over the latter. The exception to this are the [ID token claims], which Continuwuity treats specially, but these are used as part of the authentication process and generally don't contain human-readable data.
+
+[ID token claims]: https://openid.net/specs/openid-connect-core-1_0.html#IDToken
+
+### Mapping claims
+
+Use the `profile_key_map` configuration option in the `[global.oauth.oidc]` section to associate claims with profile fields. By default, users' display names will be set from the `name` claim. To add additional claims, add an entry to the map, setting the key to the profile field you wish to import and the value to the name of the claim to read it from. OIDC claims and profile fields are both arbitrary JSON objects, so the claim will be copied directly into the profile. Note that certain profile fields defined by the Matrix specification are required to have a particular schema, and Continuwuity will reject them if their corresponding claim does not fit the schema. Refer to [the Matrix specification] for a complete list of formally specified profile fields and their schemas.
+
+[the Matrix specification]: https://spec.matrix.org/latest/client-server-api/#put_matrixclientv3profileuseridkeyname
+
+#### Importing avatars and other images
+
+A few profile fields, such as `avatar_url`, have MXC URIs pointing to image files as their values and are handled specially by Continuwuity. If these fields are mapped to a claim, Continuwuity will attempt to interpret the value of the claim as a HTTP URL, upload the resource located at that URL to its media repository, and set the profile field to a MXC URI pointing to the uploaded resource. Consequently, if you choose to map these profile fields to claims, you should be careful to ensure your users cannot set the claims you choose to arbitrary URLs pointing to very large images or non-image data. Refer to the documentation for the `profile_key_map` configuration option for a complete list of profile fields that are handled in this manner.
+
+#### Example: filling all profile fields listed in the specification
+
+```toml
+[global.oauth.oidc]
+# ...
+profile_key_map = { "displayname" = "name", "avatar_url" = "picture", "m.tz" = "zoneinfo" }
+```
+
+### Requesting additional scopes
+
+Your identity provider may require OIDC clients to specify additional scopes in order to access certain claims. Refer to its documentation to determine if this is necessary for your setup. Continuwuity will always request the `openid` scope, as required by the OIDC specification, and will also request the standard `profile` scope by default. To request additional scopes, add them to the `additional_scopes` configuration option in the `[global.oauth.oidc]` section. Note that setting this option will stop Continuwuity from requesting the `profile` scope unless you manually include it in your list of scopes.
+
+### Importing email addresses
+
+Use the `email_claim` configuration option in the `[global.oauth.oidc]` section to import users' email addresses from your identity provider. Email addresses will be shown in the account dashboard and are visible to users' clients and server administrators. Currently, Continuwuity itself will only use them for email-based password resets, which are unavailable when OIDC is enabled, but more uses for them may be added in the future.
+
+You will likely need to configure Continuwuity to request the `email` scope from your identity provider to access the `email` claim:
+
+```toml
+[global.oauth.oidc]
+# ...
+email_claim = "email"
+additional_scopes = ["profile", "email"]
+```
+
+:::warning
+Continuwuity does not validate email addresses provided by the identity provider beyond ensuring they are correctly formatted, and does not inspect the `email_verified` claim. You must configure your identity provider to confirm users' email addresses.
+:::
+
+### Synchronizing profiles with the identity provider
+
+To change when Continuwuity imports users' profiles from the identity provider, use the `profile_key_import_mode` configuration option in the `[global.oauth.oidc]` section. It accepts these values:
+
+* `"on_registration"`: **The default.** Continuwuity will update users' profiles using the claims provided by the identity provider once, when the user first logs in and their identity provider account is linked to a Matrix account. After that, users are free to edit their profiles using their Matrix clients.
+* `"on_login"`: Continuwuity will update users' profiles using the claims provided by the identity provider every time the user logs in. Additionally, users will _not_ be able to use their Matrix clients or the account panel to edit:
+  * any profile fields listed in the `profile_key_map` configuration option.
+  * their email addresses, if the `email_claim` configuration option is set.
+
+This option has no effect on the `preferred_username_claim` option, as Matrix user IDs cannot be changed after an account is created.
 
 ## Advanced options
 

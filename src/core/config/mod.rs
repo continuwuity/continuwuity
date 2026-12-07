@@ -2756,8 +2756,8 @@ pub struct OauthConfig {
 	///   in using legacy authentication.
 	/// - "hybrid": OAuth and legacy authentication will both be available. Some
 	///   clients may only use one or the other.
-	/// - "exclusive": Only OAuth will be available. Clients which require
-	///   legacy authentication will be unable to log in.
+	/// - "exclusive": Only OAuth will be available. Clients that require legacy
+	///   authentication will be unable to log in.
 	///
 	/// default: "hybrid"
 	#[serde(default)]
@@ -2802,14 +2802,24 @@ impl OAuthMode {
 	optional = "true",
 	subheader = "\
 # Uncommenting this section will enable Continuwuity's support for
-# authenticating users using an OpenID Connect-compatible identity provider.
-# This is referred to as \"delegated authentication\".
+# authenticating \
+	             users using an OpenID Connect-compatible identity provider.
+# This is referred to \
+	             as \"delegated authentication\".
 #
-# IMPORTANT NOTE: When delegated authentication is active, Continuwuity will behave as if
-# the `global.oauth.compatibility_mode` setting is set to `exclusive`.
-# Matrix clients which do not support OAuth login (also referred to as \"next-gen auth\") will \
-	             NOT be able
-# to log in while delegated authentication is active."
+# IMPORTANT NOTE: When delegated authentication \
+	             is active, Continuwuity will behave as if
+# the `global.oauth.compatibility_mode` \
+	             setting is set to `exclusive`.
+# Matrix clients which do not support OAuth login \
+	             (also referred to as \"next-gen auth\") will NOT be able
+# to log in while delegated \
+	             authentication is active.
+#
+# Refer to the documentation for information on how Continuwuity \
+	             communicates
+# with the identity provider: https://continuwuity.org/authentication/oidc\
+	             "
 )]
 pub struct OidcConfig {
 	/// The OIDC issuer URL. Continuwuity will use OpenID Connect Discovery to
@@ -2826,7 +2836,7 @@ pub struct OidcConfig {
 	/// the identity provider.
 	pub client_secret: Option<String>,
 
-	/// A path to a file which Continuwuity will read the client secret from.
+	/// A path to a file that Continuwuity will read the client secret from.
 	/// If this option is set, it will override `client_secret`.
 	///
 	/// The server will fail to start if the file cannot be read.
@@ -2871,7 +2881,7 @@ pub struct OidcConfig {
 	#[serde(default = "default_preferred_username_claim")]
 	pub preferred_username_claim: String,
 
-	/// The claim which will be used to set the user's email address,
+	/// The claim that will be used to set the user's email address,
 	/// either on initial registration or on every login depending on
 	/// the value of `profile_key_import_mode`. Continuwuity assumes that
 	/// the IDP has taken care of verifying that the user controls the email
@@ -2902,7 +2912,9 @@ pub struct OidcConfig {
 	/// - `chat.commet.profile_banner`
 	///
 	/// If you map these fields to claims, make sure your users cannot set those
-	/// claims to arbitrary URLs.
+	/// claims to arbitrary URLs. This list may be adjusted in future
+	/// Continuwuity versions; check the reference configuration on the website
+	/// for an up-to-date list.
 	///
 	/// default: { displayname = "name" }
 	#[serde(default = "default_profile_key_map")]
