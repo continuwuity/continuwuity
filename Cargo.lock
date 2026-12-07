@@ -3777,8 +3777,7 @@ checksum = "c08d65885ee38876c4f86fa503fb49d7b507c2b62552df7c70b2fce627e06381"
 [[package]]
 name = "openid"
 version = "0.26.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d92f62c01cb19c6e3dbf34c84e4b0c774bcfbaa179b6397339754da145497bd7"
+source = "git+https://github.com/kilork/openid?rev=3ff48e766664c2152b2b289ecd1404257e2724e6#3ff48e766664c2152b2b289ecd1404257e2724e6"
 dependencies = [
  "base64 0.22.1",
  "biscuit",
