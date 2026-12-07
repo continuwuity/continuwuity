@@ -416,8 +416,8 @@ default-features = false
 
 [workspace.dependencies.openid]
 # TODO: replace with the next version after 0.26.0
-git = "https://github.com/kilork/openid"
-rev = "3ff48e766664c2152b2b289ecd1404257e2724e6"
+git = "https://forgejo.ellis.link/continuwuation/openid"
+rev = "575f88bc7ad1717755eab3025031f6f0fed5a3d2"
 default-features = false
 
 # optional opentelemetry, performance measurements, flamegraphs, etc for performance measurements and monitoring
@@ -575,7 +575,7 @@ version = "0.16.1"
 [workspace.dependencies.lettre]
 version = "0.11.23"
 default-features = false
-features = ["smtp-transport", "pool", "hostname", "builder", "rustls", "rustls-native-certs", "tokio1", "rustls-no-provider", "tokio1-rustls", "tracing", "serde"]
+features = ["smtp-transport", "pool", "hostname", "builder", "rustls", "rustls-platform-verifier", "tokio1", "rustls-no-provider", "tokio1-rustls", "tracing", "serde"]
 
 [workspace.dependencies.governor]
 version = "0.10.4"
@@ -634,6 +634,11 @@ rev = "7c7a9dea35382743a63837cdd1d977efdb8f1b8a"
 [patch.crates-io.hyper-util]
 git = "https://forgejo.ellis.link/continuwuation/hyper-util"
 rev = "09fcd3bf4656c81a8ad573bee410ab2b57f60b86"
+
+# replaces biscuit's dependency on ring with aws-lc-rs
+[patch.crates-io.biscuit]
+git = "https://forgejo.ellis.link/continuwuation/biscuit"
+rev = "ea033fbf4ba76d3c122c3fe78f976d6d04a02e9a"
 
 #
 # Our crates
