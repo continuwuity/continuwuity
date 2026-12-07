@@ -43,7 +43,7 @@ jobs:
     name: Renovate
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/renovatebot/renovate:45.4.0@sha256:a4973d522119630eb2fce7bee1869c99c111f9d51db2d363d03ec0f2e8e34a96
+      image: ghcr.io/renovatebot/renovate:45.17.1@sha256:3ae6b8be5314a79f05c585e76e3657c8ffe710d33822be0f88cebf531dfd8cdc
       options: --tmpfs /tmp:exec
     steps:
       - name: Checkout
