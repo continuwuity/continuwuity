@@ -151,10 +151,6 @@ impl super::Service {
 		let mut latest = None;
 		let mut count = replies.len();
 		for &reply in replies {
-			if latest.is_some() && ignored.is_empty() {
-				break;
-			}
-
 			let Some((_, pdu)) = self.db.get_relation_pdu(room_id, reply).await else {
 				continue;
 			};
@@ -172,6 +168,9 @@ impl super::Service {
 					.await
 			{
 				latest = Some(pdu);
+				if ignored.is_empty() {
+					break;
+				}
 			}
 		}
 

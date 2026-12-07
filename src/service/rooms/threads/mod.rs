@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 use conduwuit::result::LogErr;
 use conduwuit_core::{
@@ -88,18 +88,11 @@ impl Service {
 			return Err!(Request(InvalidParam("Thread root is itself a relation")));
 		}
 
-		let mut users = Vec::new();
-		match self.get_participants(&root_id).await {
-			| Ok(userids) => {
-				users.extend_from_slice(&userids);
-			},
-			| _ => {
-				users.push(root_pdu.sender().to_owned());
-			},
-		}
-		users.push(event.sender().to_owned());
-		users.sort_unstable();
-		users.dedup();
+		let mut users: HashSet<_> = match self.get_participants(&root_id).await {
+			| Ok(userids) => userids.into_iter().collect(),
+			| _ => HashSet::from([root_pdu.sender().to_owned()]),
+		};
+		users.insert(event.sender().to_owned());
 
 		self.update_participants(&root_id, &users)
 	}
@@ -129,6 +122,8 @@ impl Service {
 		}
 	}
 
+	/// Whether `user_id` has participated in the thread of `root_event_id`, by
+	/// sending its root or an event in it
 	pub async fn is_participant(&self, root_event_id: &EventId, user_id: &UserId) -> bool {
 		let Ok(root_id) = self.services.timeline.get_pdu_id(root_event_id).await else {
 			return false;
@@ -185,7 +180,7 @@ impl Service {
 	pub(super) fn update_participants(
 		&self,
 		root_id: &RawPduId,
-		participants: &[OwnedUserId],
+		participants: &HashSet<OwnedUserId>,
 	) -> Result {
 		let users = participants
 			.iter()

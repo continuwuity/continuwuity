@@ -73,8 +73,11 @@ impl crate::Service for Service {
 }
 
 impl Service {
-	/// Indexes `relation`, of the pdu at `pdu_id`, returning whether it could
-	/// be indexed
+	/// Marks the pdu at `pdu_id` as being related to another event by
+	/// `relation`. Returns `true` if the relation was created successfully.
+	///
+	/// Relations cannot be created on backfilled events, nor between events in
+	/// different rooms.
 	pub async fn index_relation(&self, relation: &Relation, pdu_id: &RawPduId) -> bool {
 		let Some((from, to)) = self.edge(pdu_id, &relation.event_id).await else {
 			return false;
@@ -84,6 +87,9 @@ impl Service {
 		true
 	}
 
+	/// Removes the relation `index_relation` created between the pdu at
+	/// `pdu_id` and the event `relation` points to, such as when the pdu is
+	/// redacted. Does nothing if there is no such relation.
 	pub async fn deindex_relation(&self, relation: &Relation, pdu_id: &RawPduId) {
 		if let Some((from, to)) = self.edge(pdu_id, &relation.event_id).await {
 			self.db.remove_relation(from, to);
@@ -152,6 +158,9 @@ impl Service {
 		(position == (room_id, target)).then_some(relation.rel_type)
 	}
 
+	/// Whether the pdu at `target_id` has at least one direct relation of type
+	/// `rel_type`. Always `false` for backfilled pdus, as their relations
+	/// aren't indexed.
 	pub async fn has_relations(&self, target_id: &RawPduId, rel_type: &RelationType) -> bool {
 		let Some((room_id, target)) = pdu_position(*target_id) else {
 			return false;
@@ -168,6 +177,22 @@ impl Service {
 		std::pin::pin!(relations).next().await.is_some()
 	}
 
+	/// The events related to `target` in `room_id` that `user_id` can see, for
+	/// the `/relations` endpoint.
+	///
+	/// - `from`: only events after this count, in the order of `dir`, are
+	///   returned
+	/// - `limit`: the most events returned
+	/// - `max_depth`: how many levels of indirect relations to include. With 0,
+	///   only events that directly relate to `target` are returned.
+	/// - `dir`: whether events are returned oldest first (`Forward`) or newest
+	///   first (`Backward`)
+	/// - `rel_type`, `event_type`: if given, only events with this relation
+	///   type and event type are returned. They also apply to the events
+	///   between an indirect relation and `target`, so one related only through
+	///   an event that doesn't match isn't returned.
+	///
+	/// Returns nothing if `target` isn't in the timeline of `room_id`.
 	#[allow(clippy::too_many_arguments)]
 	pub async fn get_relations(
 		&self,
