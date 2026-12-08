@@ -134,16 +134,35 @@ impl super::Service {
 		reason: Option<String>,
 		servers: HashSet<OwnedServerName>,
 	) -> Result<Pdu> {
-		let (assisting_server, prepare_leave_event::v1::Response { event, room_version, .. }) =
+		struct SuccessfulPreparedLeave {
+			membership_template: MembershipEventTemplate,
+			room_version: Option<RoomVersionId>,
+		}
+
+		let (assisting_server, SuccessfulPreparedLeave { membership_template, room_version }) =
 			match self
 				.services
 				.sending
-				.send_federation_request_candidates(
+				.send_federation_request_candidates_mapped(
 					servers,
 					prepare_leave_event::v1::Request::new(
 						room_id.to_owned(),
 						sender_user.to_owned(),
 					),
+					|remote, prepare_leave_event::v1::Response { event, room_version, .. }| {
+						let membership_template =
+							match serde_json::from_str::<MembershipEventTemplate>(event.get()) {
+								| Ok(template) => template,
+								| Err(err) => {
+									return Err!(BadServerResponse(warn!(
+										"Leave-assisting server {remote} provided a malformed \
+										 remote leave template: {err}"
+									)));
+								},
+							};
+
+						Ok(SuccessfulPreparedLeave { membership_template, room_version })
+					},
 				)
 				.await?
 			{
@@ -171,17 +190,6 @@ impl super::Service {
 		let room_version_rules = room_version_id
 			.rules()
 			.expect("room version should have defined rules");
-
-		let membership_template =
-			match serde_json::from_str::<MembershipEventTemplate>(event.get()) {
-				| Ok(template) => template,
-				| Err(err) => {
-					return Err!(BadServerResponse(error!(
-						"Leave-assisting server {assisting_server} provided a malformed remote \
-						 leave template: {err}"
-					)));
-				},
-			};
 
 		let content = RoomMemberEventContent::new(MembershipState::Leave);
 
