@@ -439,6 +439,66 @@ impl Service {
 		self.services.federation.execute(dest, request).await
 	}
 
+	/// Send a federation request to multiple servers in parallel, returning the
+	/// first successful response.
+	///
+	/// This function will panic if `destinations` is empty.
+	pub async fn send_federation_request_candidates<'i, Request>(
+		&self,
+		destinations: impl IntoIterator<Item = OwnedServerName>,
+		request: Request,
+	) -> Result<
+		Result<
+			(OwnedServerName, Request::IncomingResponse),
+			HashMap<OwnedServerName, error::Error>,
+		>,
+	>
+	where
+		Request: OutgoingRequest<
+				Authentication = ServerSignatures,
+				PathBuilder: PathBuilder<Input<'i>: FederationPathBuilderInput>,
+			> + Debug
+			+ Send
+			+ 'static,
+		<Request as OutgoingRequest>::IncomingResponse: Send + 'static,
+	{
+		let mut requests = JoinSet::new();
+
+		for server in destinations {
+			let request = request.clone();
+			let federation = self.services.federation.clone();
+
+			requests.spawn(async move {
+				let response = federation.execute(&server, request).await;
+
+				(server, response)
+			});
+		}
+
+		let mut errors = HashMap::new();
+
+		while let Some(result) = requests.join_next().await {
+			match result {
+				| Ok((server, Ok(response))) => return Ok(Ok((server, response))),
+				| Ok((server, Err(err))) => {
+					errors.insert(server, err);
+				},
+				| Err(join_err) => match join_err.try_into_panic() {
+					| Ok(panic) => {
+						return Err(error::Error::from_panic(panic));
+					},
+					| Err(join_err) => {
+						panic!("failed to join request: {join_err}");
+					},
+				},
+			}
+		}
+
+		assert!(!errors.is_empty(), "no candidate servers supplied");
+
+		Ok(Err(errors))
+	}
+
 	/// Like send_federation_request() but with a very large timeout
 	#[inline]
 	pub async fn send_slow_federation_request<'i, T>(
