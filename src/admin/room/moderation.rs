@@ -1,4 +1,3 @@
-use api::client::leave_room;
 use clap::Subcommand;
 use conduwuit::{
 	Err, Result, debug, info,
@@ -125,7 +124,11 @@ impl crate::Context<'_> {
 				 evicting admins too)",
 			);
 
-			if let Err(e) = leave_room(self.services, user_id, &room_id, None)
+			if let Err(e) = self
+				.services
+				.rooms
+				.membership
+				.leave_room(user_id, &room_id, None)
 				.boxed()
 				.await
 			{
@@ -293,7 +296,11 @@ impl crate::Context<'_> {
 					 errors, evicting admins too)",
 				);
 
-				if let Err(e) = leave_room(self.services, user_id, &room_id, None)
+				if let Err(e) = self
+					.services
+					.rooms
+					.membership
+					.leave_room(user_id, &room_id, None)
 					.boxed()
 					.await
 				{
