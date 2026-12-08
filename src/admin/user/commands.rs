@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use api::client::{full_user_deactivate, recreate_push_rules_and_return};
 use conduwuit::{
@@ -499,6 +499,8 @@ impl crate::Context<'_> {
 			.resolve_with_servers(&room_id, None)
 			.await?;
 
+		let servers = HashSet::from_iter(servers);
+
 		if !self
 			.services
 			.rooms
@@ -566,7 +568,12 @@ impl crate::Context<'_> {
 				.services
 				.rooms
 				.membership
-				.join_room(&user_id, &room_id, Some(String::from(BULK_JOIN_REASON)), &servers)
+				.join_room(
+					&user_id,
+					&room_id,
+					Some(String::from(BULK_JOIN_REASON)),
+					servers.clone(),
+				)
 				.await
 			{
 				| Ok(_res) => {
@@ -613,6 +620,8 @@ impl crate::Context<'_> {
 			.resolve_with_servers(&room_id, None)
 			.await?;
 
+		let servers = HashSet::from_iter(servers);
+
 		if !self
 			.services
 			.rooms
@@ -648,7 +657,12 @@ impl crate::Context<'_> {
 				.services
 				.rooms
 				.membership
-				.join_room(user_id, &room_id, Some(String::from(BULK_JOIN_REASON)), &servers)
+				.join_room(
+					user_id,
+					&room_id,
+					Some(String::from(BULK_JOIN_REASON)),
+					servers.clone(),
+				)
 				.await
 			{
 				| Ok(_res) => {
@@ -670,22 +684,24 @@ impl crate::Context<'_> {
 		.await
 	}
 
-	pub(super) async fn force_join_room(
+	pub(super) async fn join_room(
 		&self,
 		user_id: String,
 		room_id: OwnedRoomOrAliasId,
 		via: Option<String>,
 	) -> Result {
 		let user_id = parse_local_user_id(self.services, &user_id)?;
-		let (room_id, mut servers) = self
+		let (room_id, servers) = self
 			.services
 			.rooms
 			.alias
 			.resolve_with_servers(&room_id, None)
 			.await?;
+
+		let mut servers = HashSet::from_iter(servers);
+
 		if let Some(via) = via.map(ServerName::parse).transpose()? {
-			servers.retain(|n| *n != via);
-			servers.insert(0, via);
+			servers.insert(via);
 		}
 
 		assert!(
@@ -695,7 +711,7 @@ impl crate::Context<'_> {
 		self.services
 			.rooms
 			.membership
-			.join_room(&user_id, &room_id, None, &servers)
+			.join_room(&user_id, &room_id, None, servers)
 			.await?;
 
 		self.write_str(&format!("{user_id} has been joined to {room_id}."))

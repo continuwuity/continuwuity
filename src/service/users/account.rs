@@ -1,4 +1,5 @@
 use std::{
+	collections::HashSet,
 	net::IpAddr,
 	time::{Duration, SystemTime},
 };
@@ -307,7 +308,9 @@ impl super::Service {
 
 		// Autojoin the user to the configured autojoin rooms
 		for room in &self.services.config.auto_join_rooms {
-			let Ok(room_id) = self.services.alias.resolve(room).await else {
+			let Ok((room_id, servers)) =
+				self.services.alias.resolve_with_servers(room, None).await
+			else {
 				error!(
 					"Failed to resolve room alias to room ID when attempting to auto join \
 					 {room}, skipping"
@@ -327,33 +330,26 @@ impl super::Service {
 				continue;
 			}
 
-			if let Some(room_server_name) = room.server_name() {
-				match self
-					.services
-					.membership
-					.join_room(
-						user_id,
-						&room_id,
-						Some("Automatically joining this room upon registration".to_owned()),
-						&[
-							self.services.globals.server_name().to_owned(),
-							room_server_name.to_owned(),
-						],
-					)
-					.boxed()
-					.await
-				{
-					| Err(e) => {
-						// don't return this error so we don't fail
-						// registrations
-						error!(
-							"Failed to automatically join room {room} for user {user_id}: {e}"
-						);
-					},
-					| _ => {
-						info!("Automatically joined room {room} for user {user_id}");
-					},
-				}
+			match self
+				.services
+				.membership
+				.join_room(
+					user_id,
+					&room_id,
+					Some("Automatically joining this room upon registration".to_owned()),
+					HashSet::from_iter(servers),
+				)
+				.boxed()
+				.await
+			{
+				| Err(e) => {
+					// don't return this error so we don't fail
+					// registrations
+					error!("Failed to automatically join room {room} for user {user_id}: {e}");
+				},
+				| _ => {
+					info!("Automatically joined room {room} for user {user_id}");
+				},
 			}
 		}
 
