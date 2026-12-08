@@ -194,7 +194,7 @@ pub enum UserCommand {
 	},
 
 	/// Manually join a local user to a room.
-	ForceJoinRoom {
+	JoinRoom {
 		/// The user to join
 		user_id: String,
 		/// The room to join
