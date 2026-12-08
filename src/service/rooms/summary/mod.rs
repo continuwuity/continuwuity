@@ -1,6 +1,5 @@
 use std::{
 	collections::{BTreeSet, HashSet},
-	pin::pin,
 	sync::Arc,
 };
 
@@ -557,7 +556,7 @@ impl Service {
 		&self,
 		querying_user: Option<&UserId>,
 		room_id: &RoomId,
-		via: &[OwnedServerName],
+		via: HashSet<OwnedServerName>,
 		state: &BTreeSet<StateEventType>,
 		num_joined_members: bool,
 	) -> Accessibility<(OwnedServerName, RoomStrippedState)> {
@@ -658,7 +657,7 @@ impl Service {
 	async fn fetch_remote_stripped_state(
 		&self,
 		room_id: &RoomId,
-		via: &[OwnedServerName],
+		via: HashSet<OwnedServerName>,
 		state: &BTreeSet<StateEventType>,
 		num_joined_members: bool,
 	) -> Accessibility<(OwnedServerName, RoomStrippedState)> {
@@ -666,58 +665,36 @@ impl Service {
 			return Accessibility::NotFound;
 		}
 
-		let request = assign!(get_stripped_state::msc4560::Request::new(room_id.to_owned()), {
-			state: state.to_owned(),
-			num_joined_members
-		});
+		let Ok(responses) = self
+			.services
+			.sending
+			.send_federation_request_candidates(
+				via,
+				assign!(get_stripped_state::msc4560::Request::new(room_id.to_owned()), {
+					state: state.to_owned(),
+					num_joined_members
+				}),
+			)
+			.await
+		else {
+			return Accessibility::NotFound;
+		};
 
-		let mut responses = pin!(via.iter().stream().broad_then(async |server| {
-			match self
-				.services
-				.sending
-				.send_federation_request(server, request.clone())
-				.await
-			{
-				| Ok(response) => Accessibility::Accessible((server.to_owned(), response)),
-				| Err(err) => match err.kind() {
-					| ErrorKind::Forbidden => Accessibility::Inaccessible,
-					| _ => Accessibility::NotFound,
-				},
-			}
-		}));
-
-		let mut got_inaccessible = false;
-
-		while let Some(response) = responses.next().await {
-			match response {
-				| Accessibility::Accessible((server, response)) => {
-					// The via has the room.
-					return Accessibility::Accessible((server, RoomStrippedState {
-						state: response.state,
-						num_joined_members: response.num_joined_members,
-					}));
-				},
-				| Accessibility::Inaccessible => {
-					// The via has the room and was able to determine that we
-					// can't access it. We don't stop
-					// checking in case it's malicious or wrong,
-					// but we do switch to returning M_FORBIDDEN instead of
-					// M_NOT_FOUND if no other via lets us
-					// see the room.
-					got_inaccessible = true;
-					continue;
-				},
-				| Accessibility::NotFound => {
-					// The via doesn't have the room.
-					continue;
-				},
-			}
-		}
-
-		if got_inaccessible {
-			Accessibility::Inaccessible
-		} else {
-			Accessibility::NotFound
+		match responses {
+			| Ok((server, response)) => Accessibility::Accessible((server, RoomStrippedState {
+				state: response.state,
+				num_joined_members: response.num_joined_members,
+			})),
+			| Err(errors) => {
+				if errors
+					.values()
+					.any(|error| matches!(error.kind(), ErrorKind::Forbidden))
+				{
+					Accessibility::Inaccessible
+				} else {
+					Accessibility::NotFound
+				}
+			},
 		}
 	}
 
