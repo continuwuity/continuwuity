@@ -2743,6 +2743,16 @@
 # env: CONTINUWUITY_EXPERIMENTS__MSC4174
 #msc4174 = false
 
+# MSC4195: LiveKit transport for MatrixRTC
+#
+# Adds a livekit transport for use with MatrixRTC. This needs to be
+# enabled to make `global.matrix_rtc.foci` do anything.
+#
+# https://github.com/matrix-org/matrix-spec-proposals/pull/4195
+#
+# env: CONTINUWUITY_EXPERIMENTS__MSC4195
+#msc4195 = false
+
 # MSC4406: `M_SENDER_IGNORED` error code
 #
 # Introduces a new error code that explicitly informs clients the reason

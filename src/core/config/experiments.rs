@@ -68,6 +68,16 @@ pub struct Experiments {
 	/// default: false
 	#[serde(default)]
 	pub msc4174: SimpleExperiment,
+	/// MSC4195: LiveKit transport for MatrixRTC
+	///
+	/// Adds a livekit transport for use with MatrixRTC. This needs to be
+	/// enabled to make `global.matrix_rtc.foci` do anything.
+	///
+	/// https://github.com/matrix-org/matrix-spec-proposals/pull/4195
+	///
+	/// default: false
+	#[serde(default)]
+	pub msc4195: SimpleExperiment,
 	/// MSC4406: `M_SENDER_IGNORED` error code
 	///
 	/// Introduces a new error code that explicitly informs clients the reason

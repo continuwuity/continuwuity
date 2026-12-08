@@ -1,5 +1,5 @@
 use axum::extract::State;
-use conduwuit::{Err, Result};
+use conduwuit::{Err, Result, config::experiments::ToggledExperiment};
 use ruma::{
 	api::client::{
 		discovery::{
@@ -47,7 +47,12 @@ pub(crate) async fn get_rtc_transports(
 	State(services): State<crate::State>,
 	_body: Ruma<rtc::transports::v1::Request>,
 ) -> Result<rtc::transports::v1::Response> {
-	Ok(rtc::transports::v1::Response::new(services.config.matrix_rtc.foci.clone()))
+	let transports = if services.config.experiments.msc4195.is_enabled() {
+		services.config.matrix_rtc.foci.clone()
+	} else {
+		Vec::new()
+	};
+	Ok(rtc::transports::v1::Response::new(transports))
 }
 
 /// # `GET /_matrix/client/unstable/org.matrix.msc4143/rtc/transports`
@@ -58,7 +63,12 @@ pub(crate) async fn get_rtc_transports_unstable(
 	State(services): State<crate::State>,
 	_body: Ruma<rtc::transports::msc4143::Request>,
 ) -> Result<rtc::transports::msc4143::Response> {
-	Ok(rtc::transports::msc4143::Response::new(services.config.matrix_rtc.foci.clone()))
+	let transports = if services.config.experiments.msc4195.is_enabled() {
+		services.config.matrix_rtc.foci.clone()
+	} else {
+		Vec::new()
+	};
+	Ok(rtc::transports::msc4143::Response::new(transports))
 }
 
 /// # `GET /.well-known/matrix/support`
