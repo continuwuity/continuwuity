@@ -1,14 +1,20 @@
 use std::sync::Arc;
 
-use conduwuit::{Err, Result, Server};
+use conduwuit::{
+	Err, Result, Server,
+	matrix::event::gen_event_id,
+	utils::{self, to_canonical_object},
+};
 use database::Database;
 use ruma::{
-	CanonicalJsonObject, RoomId, UserId,
+	CanonicalJsonObject, OwnedEventId, RoomId, UserId,
 	events::{
-		StaticEventContent,
+		StateEventType, StaticEventContent,
 		room::member::{MembershipState, RoomMemberEventContent},
 	},
+	room_version_rules::RoomVersionRules,
 };
+use serde::{Deserialize, Serialize};
 
 use crate::{
 	Dep, antispam, globals,
@@ -20,6 +26,7 @@ use crate::{
 };
 
 mod join;
+mod leave;
 
 pub use join::{JoinConditionEntity, JoinConditionResult};
 
@@ -76,6 +83,55 @@ impl crate::Service for Service {
 	}
 
 	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
+}
+
+impl Service {
+	/// Convert a membership template to a PDU object.
+	fn fill_membership_event_template(
+		&self,
+		sender_user: &UserId,
+		room_id: &RoomId,
+		room_version_rules: &RoomVersionRules,
+		template: MembershipEventTemplate,
+		content: RoomMemberEventContent,
+	) -> (OwnedEventId, CanonicalJsonObject) {
+		// We need to fill out the fields listed in https://spec.matrix.org/v1.19/rooms/v12/#event-format-1
+		// The v12 event format is currently compatible with all room versions
+		// we support, so we don't need to check `room_version_rules`
+
+		// The template covers auth_events, prev_events, and depth.
+		let mut event_object =
+			to_canonical_object(template).expect("should be able to serialize template");
+
+		let content = to_canonical_object(content).expect("should be able to serialize content");
+
+		let origin_server_ts = ruma::Int::try_from(utils::millis_since_unix_epoch())
+			.expect("should be able to convert timestamp to js int");
+
+		event_object.insert("content".to_owned(), content.into());
+		event_object.insert("origin_server_ts".to_owned(), origin_server_ts.into());
+		event_object.insert("room_id".to_owned(), room_id.to_string().into());
+		event_object.insert("sender".to_owned(), sender_user.to_string().into());
+		event_object.insert("state_key".to_owned(), sender_user.to_string().into());
+		event_object.insert("type".to_owned(), StateEventType::RoomMember.to_string().into());
+
+		self.services
+			.server_keys
+			.hash_and_sign_event(&mut event_object, room_version_rules)
+			.expect("event should be valid for signing");
+
+		let event_id = gen_event_id(&event_object, room_version_rules)
+			.expect("should be able to generate event id");
+
+		(event_id, event_object)
+	}
+}
+
+#[derive(Deserialize, Serialize)]
+struct MembershipEventTemplate {
+	auth_events: Vec<OwnedEventId>,
+	prev_events: Vec<OwnedEventId>,
+	depth: ruma::Int,
 }
 
 /// Validates that an event returned from a remote server by `/make_*`
