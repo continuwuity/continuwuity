@@ -468,9 +468,9 @@ impl Service {
 		.await
 	}
 
-	/// Send a federation request to multiple servers in parallel, returning the
-	/// first successful response that `filter_response` also returns `Ok(())`
-	/// for.
+	/// Send a federation request to multiple servers in parallel. The first
+	/// successful response for which `map_response` returns `Ok` will be
+	/// returned.
 	///
 	/// This function will return:
 	/// - Ok(Ok((server_name, response))) if a request succeeds and passes the
