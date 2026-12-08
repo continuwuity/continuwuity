@@ -8,6 +8,8 @@ use ruma::api::client::membership::{join_room_by_id, join_room_by_id_or_alias};
 use super::banned_room_check;
 use crate::Ruma;
 
+const MAX_VIAS: usize = 32;
+
 /// # `POST /_matrix/client/r0/rooms/{roomId}/join`
 ///
 /// Tries to join the sender user into a room.
@@ -57,6 +59,10 @@ pub(crate) async fn join_room_by_id_or_alias_route(
 	let body = &body.body;
 	if services.users.is_suspended(sender_user).await? {
 		return Err!(Request(UserSuspended("You cannot perform this action while suspended.")));
+	}
+
+	if body.via.len() > MAX_VIAS {
+		return Err!(Request(TooLarge("Too many vias, please be less indecisive.")));
 	}
 
 	let (room_id, servers) = services
