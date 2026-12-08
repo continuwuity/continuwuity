@@ -1,13 +1,18 @@
-use std::sync::Arc;
+use std::{collections::HashSet, fmt::Debug, sync::Arc};
 
 use conduwuit::{
 	Err, Result, Server,
 	matrix::event::gen_event_id,
-	utils::{self, to_canonical_object},
+	utils::{self, ReadyExt, to_canonical_object},
 };
 use database::Database;
 use ruma::{
-	CanonicalJsonObject, OwnedEventId, RoomId, UserId,
+	CanonicalJsonObject, OwnedEventId, OwnedRoomId, OwnedServerName, OwnedUserId, RoomId,
+	RoomVersionId, UserId,
+	api::{
+		IncomingResponse, OutgoingRequest, federation::authentication::ServerSignatures,
+		path_builder::PathBuilder,
+	},
 	events::{
 		StateEventType, StaticEventContent,
 		room::member::{MembershipState, RoomMemberEventContent},
@@ -15,9 +20,12 @@ use ruma::{
 	room_version_rules::RoomVersionRules,
 };
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 
 use crate::{
-	Dep, antispam, globals,
+	Dep, antispam,
+	federation::FederationPathBuilderInput,
+	globals,
 	rooms::{
 		event_handler, metadata, outlier, pdu_metadata, short, state, state_accessor,
 		state_cache, state_compressor, timeline,
@@ -86,20 +94,169 @@ impl crate::Service for Service {
 }
 
 impl Service {
+	/// Collect the set of servers that might be able to help us perform a
+	/// remote-assisted membership change.
+	///
+	/// The local server is expected to not be participating in `room_id`.
+	pub async fn collect_remote_membership_vias(
+		&self,
+		sender_user: &UserId,
+		room_id: &RoomId,
+		current_membership: &MembershipState,
+		additional_candidates: HashSet<OwnedServerName>,
+	) -> HashSet<OwnedServerName> {
+		// We're going to consider the servers of the users that sent the
+		// invite/knock stripped state, as well as invite vias for the room if
+		// we have any.
+
+		let mut candidate_servers = additional_candidates;
+
+		let remote_stripped_state = match current_membership {
+			| MembershipState::Knock => self
+				.services
+				.state_cache
+				.knock_state(sender_user, room_id)
+				.await
+				.ok(),
+			| MembershipState::Invite => self
+				.services
+				.state_cache
+				.invite_state(sender_user, room_id)
+				.await
+				.ok(),
+			| _ => None,
+		};
+
+		if let Some(remote_stripped_state) = remote_stripped_state {
+			// We have knock/invite state, so we can use the server names of the
+			// state events' senders to help us leave. These should include the
+			// server that sent us the invite in the first place.
+
+			for event in remote_stripped_state {
+				let Ok(event) = event.deserialize() else {
+					continue;
+				};
+
+				candidate_servers.insert(event.sender().server_name().to_owned());
+			}
+		}
+
+		// Add invite vias if we have them.
+		self.services
+			.state_cache
+			.servers_invite_via(room_id)
+			.ready_for_each(|server| {
+				candidate_servers.insert(server);
+			})
+			.await;
+
+		// Prevent funny business by removing our own name from the candidates.
+		candidate_servers.remove(self.services.globals.server_name());
+
+		candidate_servers
+	}
+
+	/// Create a membership event using a remote server for assistance.
+	async fn request_remote_membership_event<'i, Route>(
+		&self,
+		sender_user: &UserId,
+		room_id: &RoomId,
+		destinations: HashSet<OwnedServerName>,
+		content: RoomMemberEventContent,
+	) -> Result<RemoteMembershipEvent>
+	where
+		Route: MembershipEventTemplateRequest<Authentication = ServerSignatures>
+			+ Debug
+			+ Send
+			+ 'static,
+		<Route::PathBuilder as PathBuilder>::Input<'i>: FederationPathBuilderInput,
+		Route::IncomingResponse: Send + 'static,
+	{
+		let response = self
+			.services
+			.sending
+			.send_federation_request_candidates_mapped(
+				destinations,
+				Route::create_request(room_id.to_owned(), sender_user.to_owned()),
+				|remote, response| {
+					let (room_version, event) = response.decompose_response();
+
+					let template =
+						match serde_json::from_str::<MembershipEventTemplate>(event.get()) {
+							| Ok(template) => template,
+							| Err(err) => {
+								return Err!(BadServerResponse(warn!(
+									"Assisting server {remote} provided a malformed membership \
+									 event template: {err}"
+								)));
+							},
+						};
+
+					Ok((room_version, template))
+				},
+			)
+			.await?;
+
+		let (assisting_server, (room_version, template)) = match response {
+			| Ok(response) => response,
+			| Err(errors) => {
+				return Err!(Request(Forbidden(error!("No server could assist: {errors:#?}"))));
+			},
+		};
+
+		let room_version_id = room_version.unwrap_or(RoomVersionId::V1);
+
+		if !self
+			.services
+			.server
+			.supported_room_version(&room_version_id)
+		{
+			return Err!(Request(UnsupportedRoomVersion(error!(
+				"Assisting server {assisting_server} reports room version {room_version_id} for \
+				 {room_id}, which is not supported by continuwuity",
+			))));
+		}
+
+		let room_version_rules = room_version_id
+			.rules()
+			.expect("room version should have defined rules");
+
+		let (event_id, event) = self.fill_membership_event_template(
+			sender_user,
+			room_id,
+			&room_version_rules,
+			template,
+			content,
+		);
+
+		Ok(RemoteMembershipEvent {
+			assisting_server,
+			event_id,
+			event,
+			room_version_rules,
+		})
+	}
+
 	/// Convert a membership template to a PDU object.
 	fn fill_membership_event_template(
 		&self,
 		sender_user: &UserId,
 		room_id: &RoomId,
 		room_version_rules: &RoomVersionRules,
-		template: MembershipEventTemplate,
-		content: RoomMemberEventContent,
+		mut template: MembershipEventTemplate,
+		mut content: RoomMemberEventContent,
 	) -> (OwnedEventId, CanonicalJsonObject) {
 		// We need to fill out the fields listed in https://spec.matrix.org/v1.19/rooms/v12/#event-format-1
-		// The v12 event format is currently compatible with all room versions
-		// we support, so we don't need to check `room_version_rules`
 
-		// The template covers auth_events, prev_events, and depth.
+		if room_version_rules
+			.signatures
+			.check_join_authorised_via_users_server
+			&& matches!(content.membership, MembershipState::Join)
+		{
+			content.join_authorized_via_users_server =
+				template.content.join_authorized_via_users_server.take();
+		}
+
 		let mut event_object =
 			to_canonical_object(template).expect("should be able to serialize template");
 
@@ -108,7 +265,10 @@ impl Service {
 		let origin_server_ts = ruma::Int::try_from(utils::millis_since_unix_epoch())
 			.expect("should be able to convert timestamp to js int");
 
+		// This will replace the existing `content` key from the template's
+		// `content` field.
 		event_object.insert("content".to_owned(), content.into());
+
 		event_object.insert("origin_server_ts".to_owned(), origin_server_ts.into());
 		event_object.insert("room_id".to_owned(), room_id.to_string().into());
 		event_object.insert("sender".to_owned(), sender_user.to_string().into());
@@ -129,9 +289,49 @@ impl Service {
 
 #[derive(Deserialize, Serialize)]
 struct MembershipEventTemplate {
+	content: MembershipEventTemplateContent,
 	auth_events: Vec<OwnedEventId>,
 	prev_events: Vec<OwnedEventId>,
 	depth: ruma::Int,
+}
+
+#[derive(Deserialize, Serialize)]
+struct MembershipEventTemplateContent {
+	join_authorized_via_users_server: Option<OwnedUserId>,
+}
+
+struct RemoteMembershipEvent {
+	assisting_server: OwnedServerName,
+	event_id: OwnedEventId,
+	event: CanonicalJsonObject,
+	room_version_rules: RoomVersionRules,
+}
+
+trait MembershipEventTemplateRequest:
+	OutgoingRequest<IncomingResponse: MembershipEventTemplateResponse>
+{
+	fn create_request(room_id: OwnedRoomId, user_id: OwnedUserId) -> Self;
+}
+
+trait MembershipEventTemplateResponse: IncomingResponse {
+	fn decompose_response(self) -> (Option<RoomVersionId>, Box<RawValue>);
+}
+
+#[macro_export]
+macro_rules! impl_membership_event_template_route {
+	($($module:tt)+) => {
+		impl $crate::rooms::membership::MembershipEventTemplateRequest for $($module)+::Request {
+			fn create_request(room_id: ruma::OwnedRoomId, user_id: ruma::OwnedUserId) -> Self {
+				Self::new(room_id, user_id)
+			}
+		}
+
+		impl $crate::rooms::membership::MembershipEventTemplateResponse for $($module)+::Response {
+			fn decompose_response(self) -> (Option<ruma::RoomVersionId>, Box<serde_json::value::RawValue>) {
+				(self.room_version, self.event)
+			}
+		}
+	};
 }
 
 /// Validates that an event returned from a remote server by `/make_*`

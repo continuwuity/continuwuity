@@ -1,15 +1,15 @@
 use std::collections::HashSet;
 
-use conduwuit::{Err, Pdu, Result, err, error, info, pdu::PartialPdu, utils::ReadyExt, warn};
+use conduwuit::{Err, Pdu, Result, err, error, info, pdu::PartialPdu, warn};
 use futures::{StreamExt, join};
 use ruma::{
-	OwnedServerName, RoomId, RoomVersionId, UserId,
+	OwnedServerName, RoomId, UserId,
 	api::federation::membership::{create_leave_event, prepare_leave_event},
 	assign,
 	events::room::member::{MembershipState, RoomMemberEventContent},
 };
 
-use crate::rooms::membership::MembershipEventTemplate;
+use crate::{impl_membership_event_template_route, rooms::membership::RemoteMembershipEvent};
 
 impl super::Service {
 	/// Make a local user leave a room, rescind a knock, or reject an
@@ -93,10 +93,11 @@ impl super::Service {
 			// server to help us leave.
 
 			let servers = self
-				.collect_remote_leave_servers(
+				.collect_remote_membership_vias(
 					sender_user,
 					room_id,
-					matches!(current_membership, MembershipState::Knock),
+					&current_membership,
+					HashSet::new(),
 				)
 				.await;
 
@@ -134,72 +135,21 @@ impl super::Service {
 		reason: Option<String>,
 		servers: HashSet<OwnedServerName>,
 	) -> Result<Pdu> {
-		struct SuccessfulPreparedLeave {
-			membership_template: MembershipEventTemplate,
-			room_version: Option<RoomVersionId>,
-		}
-
-		let (assisting_server, SuccessfulPreparedLeave { membership_template, room_version }) =
-			match self
-				.services
-				.sending
-				.send_federation_request_candidates_mapped(
-					servers,
-					prepare_leave_event::v1::Request::new(
-						room_id.to_owned(),
-						sender_user.to_owned(),
-					),
-					|remote, prepare_leave_event::v1::Response { event, room_version, .. }| {
-						let membership_template =
-							match serde_json::from_str::<MembershipEventTemplate>(event.get()) {
-								| Ok(template) => template,
-								| Err(err) => {
-									return Err!(BadServerResponse(warn!(
-										"Leave-assisting server {remote} provided a malformed \
-										 remote leave template: {err}"
-									)));
-								},
-							};
-
-						Ok(SuccessfulPreparedLeave { membership_template, room_version })
-					},
-				)
-				.await?
-			{
-				| Ok(response) => response,
-				| Err(errors) => {
-					return Err!(BadServerResponse(error!(
-						"No candidate servers could prepare a leave event for us: {errors:?}"
-					)));
-				},
-			};
-
-		let room_version_id = room_version.unwrap_or(RoomVersionId::V1);
-
-		if !self
-			.services
-			.server
-			.supported_room_version(&room_version_id)
-		{
-			return Err!(BadServerResponse(error!(
-				"Leave-assisting server {assisting_server} reports room version \
-				 {room_version_id} for {room_id}, which is not supported by continuwuity",
-			)));
-		}
-
-		let room_version_rules = room_version_id
-			.rules()
-			.expect("room version should have defined rules");
-
 		let content = RoomMemberEventContent::new(MembershipState::Leave);
 
-		let (leave_event_id, leave_event) = self.fill_membership_event_template(
-			sender_user,
-			room_id,
-			&room_version_rules,
-			membership_template,
-			content,
-		);
+		let RemoteMembershipEvent {
+			assisting_server,
+			event_id: leave_event_id,
+			event: leave_event,
+			..
+		} = self
+			.request_remote_membership_event::<prepare_leave_event::v1::Request>(
+				sender_user,
+				room_id,
+				servers,
+				content,
+			)
+			.await?;
 
 		self.services
 			.sending
@@ -230,71 +180,6 @@ impl super::Service {
 
 		Ok(Pdu::from_id_val(&leave_event_id, leave_event)
 			.expect("should be able to build Pdu from leave event"))
-	}
-
-	/// Collect the set of servers that might be able to help us perform a
-	/// remote-assisted leave.
-	///
-	/// The `sender_user` is expected to be invited or knocking on `room_id`,
-	/// and the local server is expected to not be participating in `room_id`.
-	async fn collect_remote_leave_servers(
-		&self,
-		sender_user: &UserId,
-		room_id: &RoomId,
-		is_knocked: bool,
-	) -> HashSet<OwnedServerName> {
-		// We're going to consider two sources for candidates: the server names
-		// of the users who sent the invite/knock stripped state, and the
-		// vias provided by the server that sent us the invite, if any.
-
-		let mut candidate_servers = HashSet::new();
-
-		let remote_stripped_state = if is_knocked {
-			self.services
-				.state_cache
-				.knock_state(sender_user, room_id)
-				.await
-				.ok()
-		} else {
-			self.services
-				.state_cache
-				.invite_state(sender_user, room_id)
-				.await
-				.ok()
-		};
-
-		if let Some(remote_stripped_state) = remote_stripped_state {
-			// We have knock/invite state, so we can use the server names of the
-			// state events' senders to help us leave. These should include the
-			// server that sent us the invite in the first place.
-
-			for event in remote_stripped_state {
-				let Ok(event) = event.deserialize() else {
-					continue;
-				};
-
-				candidate_servers.insert(event.sender().server_name().to_owned());
-			}
-		} else {
-			// We don't have knock/invite state, indicating either a bug or a
-			// really old membership change from before we tracked that data
-			// properly.
-			warn!(?is_knocked, "No knock/invite state available for remote-assisted leave");
-		}
-
-		// Add invite vias if we have them.
-		self.services
-			.state_cache
-			.servers_invite_via(room_id)
-			.ready_for_each(|server| {
-				candidate_servers.insert(server);
-			})
-			.await;
-
-		// Prevent funny business by removing our own name from the candidates.
-		candidate_servers.remove(self.services.globals.server_name());
-
-		candidate_servers
 	}
 
 	/// Make a user leave all their joined rooms, rescinds knocks, forgets all
@@ -330,3 +215,5 @@ impl super::Service {
 		}
 	}
 }
+
+impl_membership_event_template_route!(prepare_leave_event::v1);
