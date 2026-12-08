@@ -462,6 +462,42 @@ impl Service {
 			+ 'static,
 		<Request as OutgoingRequest>::IncomingResponse: Send + 'static,
 	{
+		self.send_federation_request_candidates_mapped(destinations, request, |_, response| {
+			Ok(response)
+		})
+		.await
+	}
+
+	/// Send a federation request to multiple servers in parallel, returning the
+	/// first successful response that `filter_response` also returns `Ok(())`
+	/// for.
+	///
+	/// This function will return:
+	/// - Ok(Ok((server_name, response))) if a request succeeds and passes the
+	///   filter
+	/// - Ok(Err(errors)) if no requests succeeded
+	/// - Err(err) if an internal error occurs
+	///
+	/// This function will panic if `destinations` is empty.
+	pub async fn send_federation_request_candidates_mapped<'i, Request, FilterFn, Response>(
+		&self,
+		destinations: impl IntoIterator<Item = OwnedServerName>,
+		request: Request,
+		mut map_response: FilterFn,
+	) -> Result<Result<(OwnedServerName, Response), HashMap<OwnedServerName, error::Error>>>
+	where
+		Request: OutgoingRequest<
+				Authentication = ServerSignatures,
+				PathBuilder: PathBuilder<Input<'i>: FederationPathBuilderInput>,
+			> + Debug
+			+ Send
+			+ 'static,
+		<Request as OutgoingRequest>::IncomingResponse: Send + 'static,
+		FilterFn: FnMut(
+			&ServerName,
+			<Request as OutgoingRequest>::IncomingResponse,
+		) -> Result<Response>,
+	{
 		let mut requests = JoinSet::new();
 
 		for server in destinations {
@@ -479,7 +515,12 @@ impl Service {
 
 		while let Some(result) = requests.join_next().await {
 			match result {
-				| Ok((server, Ok(response))) => return Ok(Ok((server, response))),
+				| Ok((server, Ok(response))) => match map_response(&server, response) {
+					| Ok(response) => return Ok(Ok((server, response))),
+					| Err(err) => {
+						errors.insert(server, err);
+					},
+				},
 				| Ok((server, Err(err))) => {
 					errors.insert(server, err);
 				},
@@ -494,7 +535,7 @@ impl Service {
 			}
 		}
 
-		assert!(!errors.is_empty(), "no candidate servers supplied");
+		assert!(!errors.is_empty(), "no destinations supplied");
 
 		Ok(Err(errors))
 	}
