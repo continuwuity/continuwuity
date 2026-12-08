@@ -1,3 +1,8 @@
+# Continuwuity v26.11.1 (2026-12-07)
+
+No significant changes.
+
+
 # Continuwuity v26.11.0 (2026-11-30)
 
 ## Features
