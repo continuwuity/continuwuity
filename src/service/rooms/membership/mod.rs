@@ -8,10 +8,9 @@ use conduwuit::{
 use database::Database;
 use ruma::{
 	CanonicalJsonObject, OwnedEventId, OwnedRoomId, OwnedServerName, OwnedUserId, RoomId,
-	RoomVersionId, UserId,
+	RoomVersionId, ServerSignatures, UserId,
 	api::{
-		IncomingResponse, OutgoingRequest, federation::authentication::ServerSignatures,
-		path_builder::PathBuilder,
+		IncomingResponse, OutgoingRequest, federation::authentication, path_builder::PathBuilder,
 	},
 	events::{
 		StateEventType, StaticEventContent,
@@ -23,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
 use crate::{
-	Dep, antispam,
+	Dep, antispam, config,
 	federation::FederationPathBuilderInput,
 	globals,
 	rooms::{
@@ -33,6 +32,7 @@ use crate::{
 	sending, server_keys, sync, users,
 };
 
+mod invite;
 mod join;
 mod leave;
 
@@ -46,6 +46,7 @@ struct Services {
 	server: Arc<Server>,
 	db: Arc<Database>,
 	antispam: Dep<antispam::Service>,
+	config: Dep<config::Service>,
 	event_handler: Dep<event_handler::Service>,
 	globals: Dep<globals::Service>,
 	metadata: Dep<metadata::Service>,
@@ -70,6 +71,7 @@ impl crate::Service for Service {
 				server: args.server.clone(),
 				db: args.db.clone(),
 				antispam: args.depend::<antispam::Service>("antispam"),
+				config: args.depend::<config::Service>("config"),
 				event_handler: args.depend::<event_handler::Service>("rooms::event_handler"),
 				globals: args.depend::<globals::Service>("globals"),
 				metadata: args.depend::<metadata::Service>("rooms::metadata"),
@@ -165,7 +167,7 @@ impl Service {
 		content: RoomMemberEventContent,
 	) -> Result<RemoteMembershipEvent>
 	where
-		Route: MembershipEventTemplateRequest<Authentication = ServerSignatures>
+		Route: MembershipEventTemplateRequest<Authentication = authentication::ServerSignatures>
 			+ Debug
 			+ Send
 			+ 'static,
@@ -332,6 +334,11 @@ macro_rules! impl_membership_event_template_route {
 			}
 		}
 	};
+}
+
+#[derive(Deserialize)]
+struct RemoteSelfSignedEvent {
+	signatures: ServerSignatures,
 }
 
 /// Validates that an event returned from a remote server by `/make_*`

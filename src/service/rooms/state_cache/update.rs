@@ -117,7 +117,7 @@ impl super::Service {
 					let invite_state = if is_local {
 						self.services
 							.state
-							.summary_stripped(pdu, room_id, user_id, false)
+							.room_stripped_state(pdu, room_id, user_id, false)
 							.await
 					} else {
 						vec![]
@@ -131,7 +131,7 @@ impl super::Service {
 				let knocked_state = if is_local {
 					self.services
 						.state
-						.summary_stripped(pdu, room_id, user_id, false)
+						.room_stripped_state(pdu, room_id, user_id, false)
 						.await
 				} else {
 					vec![]
