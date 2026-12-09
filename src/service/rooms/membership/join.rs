@@ -9,7 +9,7 @@ use conduwuit::{
 	matrix::{StateKey, event::gen_event_id_canonical_json},
 	pdu::PartialPdu,
 	state_res, trace,
-	utils::{IterStream, ReadyExt, TryFutureExtExt as _, to_canonical_object},
+	utils::{IterStream, ReadyExt, to_canonical_object},
 	warn,
 };
 use futures::{FutureExt, StreamExt, TryFutureExt, join};
@@ -17,10 +17,7 @@ use ruma::{
 	OwnedRoomId, OwnedServerName, OwnedUserId, RoomId, ServerName, UserId,
 	api::federation::membership::{create_join_event, prepare_join_event},
 	assign,
-	events::{
-		StateEventType,
-		room::member::{MembershipState, RoomMemberEventContent},
-	},
+	events::{StateEventType, room::member::MembershipState},
 	room::{AllowRule, JoinRule, Restricted, RoomMembership},
 };
 
@@ -228,11 +225,10 @@ impl super::Service {
 			}
 		}
 
-		let mut content = RoomMemberEventContent::new(MembershipState::Join);
-		content.displayname = self.services.users.displayname(sender_user).await.ok();
-		content.avatar_url = self.services.users.avatar_url(sender_user).await.ok();
-		content.reason.clone_from(&reason);
-		content.join_authorized_via_users_server = auth_user;
+		let content = assign!(
+			self.create_member_event_content_with_profile(MembershipState::Join, sender_user, reason).await,
+			{ join_authorized_via_users_server: auth_user }
+		);
 
 		self.services
 			.timeline
@@ -257,14 +253,9 @@ impl super::Service {
 	) -> Result {
 		info!(?servers, "Asking candidate servers to provide a join event");
 
-		let (displayname, avatar_url) = join!(
-			self.services.users.displayname(sender_user).ok(),
-			self.services.users.avatar_url(sender_user).ok(),
-		);
-
-		let content = assign!(RoomMemberEventContent::new(MembershipState::Join), {
-			displayname, avatar_url, reason,
-		});
+		let content = self
+			.create_member_event_content_with_profile(MembershipState::Join, sender_user, reason)
+			.await;
 
 		let RemoteMembershipEvent {
 			assisting_server,

@@ -1,16 +1,10 @@
 use conduwuit::{
-	Err, Event, Result, err, info,
-	metrics::KeyValue,
-	pdu::PartialPdu,
-	utils::{TryFutureExtExt, to_canonical_object},
-	warn,
+	Err, Event, Result, err, info, metrics::KeyValue, pdu::PartialPdu,
+	utils::to_canonical_object, warn,
 };
-use futures::join;
 use ruma::{
-	RoomId, UserId,
-	api::federation::membership::create_invite,
-	assign,
-	events::room::member::{MembershipState, RoomMemberEventContent},
+	RoomId, UserId, api::federation::membership::create_invite, assign,
+	events::room::member::MembershipState,
 };
 use ruminuwuity::invite_permission_config::FilterLevel;
 
@@ -121,14 +115,10 @@ impl super::Service {
 
 		let state_lock = self.services.state.mutex.lock(room_id).await;
 
-		let (displayname, avatar_url) = join!(
-			self.services.users.displayname(sender_user).ok(),
-			self.services.users.avatar_url(sender_user).ok(),
+		let content = assign!(
+			self.create_member_event_content_with_profile(MembershipState::Invite, recipient_user, reason).await,
+			{ is_direct: Some(is_direct) }
 		);
-
-		let content = assign!(RoomMemberEventContent::new(MembershipState::Invite), {
-			displayname, avatar_url, reason, is_direct: Some(is_direct)
-		});
 
 		let (invite_event, mut invite_event_json) = self
 			.services
