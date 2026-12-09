@@ -35,12 +35,17 @@ impl super::Service {
 
 		trace!("Appservice URL \"{dest}\", Appservice ID: {}", registration.id);
 
+		let base_url = if dest.starts_with("unix:") {
+			"http://localhost"
+		} else {
+			&dest
+		};
 		let hs_token = registration.hs_token.as_str();
 		let mut http_request = request
-			.try_into_http_request::<BytesMut>(&dest, hs_token, ())
+			.try_into_http_request::<BytesMut>(base_url, hs_token, ())
 			.map_err(|e| {
 				err!(BadServerResponse(
-					warn!(appservice = %registration.id, "Failed to find destination {dest}: {e:?}")
+					warn!(appservice = %registration.id, "Failed to find destination {base_url}: {e:?}")
 				))
 			})?
 			.map(BytesMut::freeze);
@@ -58,7 +63,7 @@ impl super::Service {
 
 		let reqwest_request = reqwest::Request::try_from(http_request)?;
 
-		let client = &self.services.client.appservice;
+		let client = &self.services.client.appservice_client(&registration.id);
 
 		let mut response = client.execute(reqwest_request).await.map_err(|e| {
 			warn!(

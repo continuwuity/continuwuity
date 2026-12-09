@@ -10,7 +10,7 @@ use futures::{Stream, TryStreamExt};
 use ruma::{RoomAliasId, RoomId, UserId, api::appservice::Registration};
 
 pub use self::{namespace_regex::NamespaceRegex, registration_info::RegistrationInfo};
-use crate::{Dep, globals, sending, users};
+use crate::{Dep, client, globals, sending, users};
 
 pub struct Service {
 	registration_info: SyncRwLock<Registrations>,
@@ -22,6 +22,7 @@ struct Services {
 	globals: Dep<globals::Service>,
 	sending: Dep<sending::Service>,
 	users: Dep<users::Service>,
+	client: Dep<client::Service>,
 }
 
 struct Data {
@@ -39,6 +40,7 @@ impl crate::Service for Service {
 				globals: args.depend::<globals::Service>("globals"),
 				sending: args.depend::<sending::Service>("sending"),
 				users: args.depend::<users::Service>("users"),
+				client: args.depend::<client::Service>("client"),
 			},
 			db: Data {
 				id_appserviceregistrations: args.db["id_appserviceregistrations"].clone(),
@@ -120,6 +122,18 @@ impl Service {
 				.await?;
 		}
 
+		// Register a separate client for appservices
+		// that use unix domain sockets
+		let unix_path = registration
+			.url
+			.as_ref()
+			.and_then(|url| url.strip_prefix("unix:"));
+		if let Some(path) = unix_path {
+			self.services
+				.client
+				.register_uds_appservice(&registration.id, path)?;
+		}
+
 		self.registration_info
 			.write()
 			.insert(id, registration.try_into()?);
@@ -191,7 +205,14 @@ impl Service {
 		self.services
 			.sending
 			.cleanup_events(Some(appservice_id), None, None)
-			.await
+			.await?;
+
+		// clear any potential unix domain socket client
+		self.services
+			.client
+			.unregister_uds_appservice(appservice_id);
+
+		Ok(())
 	}
 
 	pub fn get_registration(&self, id: &str) -> Option<Registration> {

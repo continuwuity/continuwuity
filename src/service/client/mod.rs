@@ -1,10 +1,11 @@
 mod dns_resolver;
 
-use std::{net::IpAddr, sync::Arc, time::Duration};
+use std::{collections::HashMap, net::IpAddr, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use conduwuit::{
-	Config, Result, Server, debug, err, info, trace, utils::response::LimitReadExt, warn,
+	Config, Result, Server, SyncRwLock, debug, err, info, trace, utils::response::LimitReadExt,
+	warn,
 };
 pub(crate) use dns_resolver::{AddressFilter, DnsResolver};
 use either::Either;
@@ -20,9 +21,11 @@ use resolvematrix::server::{MatrixResolver, MatrixResolverBuilder};
 use serde::Deserialize;
 use url::{Host, Url};
 
-use crate::service;
+use crate::{Dep, config, service};
 
 pub struct Service {
+	services: Services,
+
 	/// Regular DNS resolver
 	pub dns_resolver: Arc<TokioResolver>,
 
@@ -41,10 +44,15 @@ pub struct Service {
 	pub federation_slow: reqwest::Client,
 	pub sender: reqwest::Client,
 	pub appservice: reqwest::Client,
+	pub appservices_uds: SyncRwLock<HashMap<String, reqwest::Client>>,
 	pub pusher: reqwest::Client,
 	pub webpush: reqwest::Client,
 
 	pub cidr_range_denylist: Arc<[IPAddress]>,
+}
+
+struct Services {
+	config: Dep<config::Service>,
 }
 
 #[async_trait]
@@ -115,6 +123,9 @@ impl crate::Service for Service {
 			.unwrap_or_else(|| conduwuit::user_agent_media().to_owned());
 
 		Ok(Arc::new(Self {
+			services: Services {
+				config: args.depend::<config::Service>("config"),
+			},
 			matrix_resolver,
 			matrix_http_client,
 			reqwest_resolver: reqwest_dns_resolver.clone(),
@@ -178,6 +189,8 @@ impl crate::Service for Service {
 				.pool_idle_timeout(Duration::from_secs(config.appservice_idle_timeout))
 				.redirect(redirect::Policy::limited(2))
 				.build()?,
+
+			appservices_uds: SyncRwLock::new(HashMap::new()),
 
 			pusher: base(config, filtered_dns_resolver.clone())?
 				.connect_timeout(Duration::from_secs(config.pusher_conn_timeout))
@@ -253,6 +266,38 @@ impl Service {
 				false
 			},
 		}
+	}
+
+	/// Register a new client for use with unix domain sockets for an
+	/// appservice.
+	pub fn register_uds_appservice(&self, appservice_id: &str, path: &str) -> Result {
+		let config = &self.services.config;
+		let client = base(config, self.reqwest_resolver.clone())?
+			.read_timeout(Duration::from_secs(config.appservice_timeout))
+			.timeout(Duration::from_secs(config.appservice_timeout))
+			.pool_max_idle_per_host(1)
+			.pool_idle_timeout(Duration::from_secs(config.appservice_idle_timeout))
+			.redirect(redirect::Policy::limited(2))
+			.unix_socket(path)
+			.build()?;
+		self.appservices_uds
+			.write()
+			.insert(appservice_id.into(), client);
+		Ok(())
+	}
+
+	pub fn unregister_uds_appservice(&self, appservice_id: &str) {
+		self.appservices_uds.write().remove(appservice_id);
+	}
+
+	/// Return the client that should be used when making requests to an
+	/// appservice, which may require a separate client for unix domain sockets.
+	pub fn appservice_client(&self, appservice_id: &str) -> reqwest::Client {
+		self.appservices_uds
+			.read()
+			.get(appservice_id)
+			.cloned()
+			.unwrap_or_else(|| self.appservice.clone())
 	}
 }
 
