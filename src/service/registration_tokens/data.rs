@@ -71,7 +71,7 @@ impl std::fmt::Display for TokenExpires {
 			| Self::AfterUses(max_uses) => write!(f, "Expires after {max_uses} uses"),
 			| Self::AfterTime(max_age) => {
 				let now = SystemTime::now();
-				let formatted_expiry = utils::time::format(*max_age, "%+");
+				let formatted_expiry = utils::time::rfc2822_from_system_time(*max_age);
 
 				match max_age.duration_since(now) {
 					| Ok(duration) => write!(

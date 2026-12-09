@@ -57,22 +57,30 @@ pub fn parse_duration(duration: &str) -> Result<Duration> {
 
 #[must_use]
 pub fn rfc2822_from_seconds(epoch: i64) -> String {
-	use jiff::{Timestamp, fmt::rfc2822::DateTimePrinter};
-	DateTimePrinter::new()
-		.timestamp_to_string(&Timestamp::from_second(epoch).unwrap_or_default())
-		.unwrap_or_default()
+	use jiff::fmt::rfc2822::DateTimePrinter;
+	let ts = jiff::Timestamp::from_second(epoch).unwrap_or_default();
+	DateTimePrinter::new().timestamp_to_string(&ts).unwrap_or_default()
 }
 
 #[must_use]
-pub fn format(ts: SystemTime, str: &str) -> String {
-	use jiff::{Timestamp, fmt::strtime};
+pub fn rfc2822_from_system_time(ts: SystemTime) -> String {
+	use jiff::fmt::rfc2822::DateTimePrinter;
+	let ts = jiff_from_system_time(ts);
+	DateTimePrinter::new().timestamp_to_string(&ts).unwrap_or_default()
+}
+
+#[must_use]
+pub fn iso8601_from_system_time(ts: SystemTime) -> String {
+	jiff_from_system_time(ts).to_string()
+}
+
+fn jiff_from_system_time(ts: SystemTime) -> jiff::Timestamp {
 	let micros_since_unix = ts
 		.duration_since(SystemTime::UNIX_EPOCH)
 		.unwrap_or_default()
 		.as_micros();
-	let ts = Timestamp::from_microsecond(micros_since_unix.try_into().unwrap_or_default())
-		.unwrap_or_default();
-	strtime::format(str, ts).unwrap_or_default()
+	jiff::Timestamp::from_microsecond(micros_since_unix.try_into().unwrap_or_default())
+		.unwrap_or_default()
 }
 
 #[must_use]

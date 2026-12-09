@@ -1073,7 +1073,7 @@ impl crate::Context<'_> {
 
 	pub(super) async fn time(&self) -> Result {
 		let now = SystemTime::now();
-		let now = utils::time::format(now, "%+");
+		let now = utils::time::rfc2822_from_system_time(now);
 
 		self.write_str(&now).await
 	}
