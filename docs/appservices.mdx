@@ -67,6 +67,20 @@ fields you want to change.
 You can see the current configuration using `!admin appservices
 show-appservice-config <id>`.
 
+### Using UNIX domain sockets with appservices
+
+Continuwuity can be configured to contact your appservice through a UNIX domain socket on the same system.
+
+The syntax for this is `unix:<path>`, for example:
+~~~txt
+!admin appservices register
+```
+id: myappservice
+url: unix:/run/myappservice/myappservice.sock
+...other options below
+```
+~~~
+
 ## Appservice-specific instructions
 
 ### Remove an appservice
