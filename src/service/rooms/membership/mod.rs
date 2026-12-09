@@ -3,7 +3,7 @@ use std::{collections::HashSet, fmt::Debug, sync::Arc};
 use conduwuit::{
 	Err, Result, Server,
 	matrix::event::gen_event_id,
-	utils::{self, ReadyExt, to_canonical_object},
+	utils::{self, ReadyExt, TryFutureExtExt, to_canonical_object},
 };
 use database::Database;
 use ruma::{
@@ -12,6 +12,7 @@ use ruma::{
 	api::{
 		IncomingResponse, OutgoingRequest, federation::authentication, path_builder::PathBuilder,
 	},
+	assign,
 	events::{
 		StateEventType, StaticEventContent,
 		room::member::{MembershipState, RoomMemberEventContent},
@@ -156,6 +157,22 @@ impl Service {
 		candidate_servers.remove(self.services.globals.server_name());
 
 		candidate_servers
+	}
+
+	/// Create a [`RoomMemberEventContent`] with `sender_user`'s displayname and
+	/// avatar_url already filled in.
+	async fn create_member_event_content_with_profile(
+		&self,
+		membership: MembershipState,
+		user_id: &UserId,
+		reason: Option<String>,
+	) -> RoomMemberEventContent {
+		let (displayname, avatar_url) = futures::join!(
+			self.services.users.displayname(user_id).ok(),
+			self.services.users.avatar_url(user_id).ok(),
+		);
+
+		assign!(RoomMemberEventContent::new(membership), { displayname, avatar_url, reason })
 	}
 
 	/// Create a membership event using a remote server for assistance.

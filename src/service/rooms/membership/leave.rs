@@ -135,7 +135,7 @@ impl super::Service {
 		reason: Option<String>,
 		servers: HashSet<OwnedServerName>,
 	) -> Result<Pdu> {
-		let content = RoomMemberEventContent::new(MembershipState::Leave);
+		let content = assign!(RoomMemberEventContent::new(MembershipState::Leave), { reason });
 
 		let RemoteMembershipEvent {
 			assisting_server,
