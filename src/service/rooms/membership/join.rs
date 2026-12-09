@@ -14,7 +14,7 @@ use conduwuit::{
 };
 use futures::{FutureExt, StreamExt, TryFutureExt, join};
 use ruma::{
-	OwnedRoomId, OwnedServerName, OwnedUserId, RoomId, ServerName, ServerSignatures, UserId,
+	OwnedRoomId, OwnedServerName, OwnedUserId, RoomId, ServerName, UserId,
 	api::federation::membership::{create_join_event, prepare_join_event},
 	assign,
 	events::{
@@ -23,12 +23,11 @@ use ruma::{
 	},
 	room::{AllowRule, JoinRule, Restricted, RoomMembership},
 };
-use serde::Deserialize;
 
 use crate::{
 	impl_membership_event_template_route,
 	rooms::{
-		membership::RemoteMembershipEvent,
+		membership::{RemoteMembershipEvent, RemoteSelfSignedEvent},
 		state::RoomMutexGuard,
 		state_compressor::{CompressedState, HashSetCompressStateEvent},
 		timeline::pdu_fits,
@@ -348,16 +347,13 @@ impl super::Service {
 				)));
 			}
 
-			let RemoteSelfSignedJoinEvent { mut signatures } =
-				match serde_json::from_str(raw_remote_signed_join_event.get()) {
-					| Ok(event) => event,
-					| Err(err) => {
-						return Err!(BadServerResponse(error!(
-							"Assisting server {assisting_server} provided a malformed \
-							 self-signed join event: {err}"
-						)));
-					},
-				};
+			let RemoteSelfSignedEvent { mut signatures } =
+				serde_json::from_str(raw_remote_signed_join_event.get()).map_err(|err| {
+					err!(BadServerResponse(error!(
+						"Assisting server {assisting_server} provided a malformed self-signed \
+						 join event: {err}"
+					)))
+				})?;
 
 			if let Some(remote_signatures) = signatures.remove(&assisting_server) {
 				let remote_signatures = to_canonical_object(remote_signatures)
@@ -755,11 +751,6 @@ impl super::Service {
 			},
 		}
 	}
-}
-
-#[derive(Deserialize)]
-struct RemoteSelfSignedJoinEvent {
-	signatures: ServerSignatures,
 }
 
 impl_membership_event_template_route!(prepare_join_event::v1);

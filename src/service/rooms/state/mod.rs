@@ -303,8 +303,10 @@ impl Service {
 		}
 	}
 
+	/// Generate stripped state events for a room, to include in
+	/// a knock or invite.
 	#[tracing::instrument(skip_all, level = "debug")]
-	pub async fn summary_stripped(
+	pub async fn room_stripped_state(
 		&self,
 		event: &PduEvent,
 		room_id: &RoomId,

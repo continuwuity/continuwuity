@@ -50,7 +50,7 @@ use ruminuwuity::invite_permission_config::FilterLevel;
 use serde::Deserialize;
 use serde_json::value::to_raw_value;
 
-use crate::{Ruma, client::invite_helper};
+use crate::Ruma;
 
 static LAST_CREATE_TS: AtomicU64 = AtomicU64::new(0);
 
@@ -627,10 +627,12 @@ pub(crate) async fn create_room_route(
 	// 9. Events implied by invite (and TODO: invite_3pid)
 	drop(state_lock);
 	for recipient_user in &invitees {
-		if let Err(e) =
-			invite_helper(&services, sender_user, recipient_user, &room_id, None, body.is_direct)
-				.boxed()
-				.await
+		if let Err(e) = services
+			.rooms
+			.membership
+			.invite_to_room(sender_user, recipient_user, &room_id, None, body.is_direct)
+			.boxed()
+			.await
 		{
 			warn!(?e, "Failed to send invite");
 		}
