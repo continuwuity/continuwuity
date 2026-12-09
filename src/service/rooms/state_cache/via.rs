@@ -1,7 +1,4 @@
-use conduwuit::{
-	Result,
-	utils::{StreamTools, stream::TryIgnore},
-};
+use conduwuit::utils::{StreamTools, stream::TryIgnore};
 use database::Ignore;
 use futures::{Stream, StreamExt, stream::iter};
 use itertools::Itertools;
@@ -38,7 +35,7 @@ impl super::Service {
 	/// distant future.
 	///
 	/// See <https://spec.matrix.org/latest/appendices/#routing>
-	pub async fn servers_route_via(&self, room_id: &RoomId) -> Result<Vec<OwnedServerName>> {
+	pub async fn routing_servers(&self, room_id: &RoomId) -> Vec<OwnedServerName> {
 		let most_powerful_user_server = self
 			.services
 			.state_accessor
@@ -69,7 +66,7 @@ impl super::Service {
 			servers.truncate(5);
 		}
 
-		Ok(servers)
+		servers
 	}
 
 	/// Fetches a list of servers that may be in the room as of an invite.
