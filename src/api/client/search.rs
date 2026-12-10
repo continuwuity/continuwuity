@@ -7,7 +7,7 @@ use conduwuit::{
 	result::FlatOk,
 	utils::{
 		IterStream,
-		stream::{ReadyExt, WidebandExt},
+		stream::{BroadbandExt, WidebandExt},
 	},
 };
 use conduwuit_service::{Services, rooms::search::RoomQuery};
@@ -122,18 +122,22 @@ async fn category_room_events(
 		.try_into()
 		.expect("total results should fit into a UInt");
 
-	let state: RoomStates = results
-		.iter()
-		.stream()
-		.ready_filter(|_| criteria.include_state.is_some_and(is_true!()))
-		.filter_map(|(room_id, ..)| async move {
-			procure_room_state(services, room_id)
-				.map_ok(|state| (room_id.clone(), state))
-				.await
-				.ok()
-		})
-		.collect()
-		.await;
+	let state: RoomStates = if criteria.include_state.is_some_and(is_true!()) {
+		results
+			.iter()
+			.filter(|(_, _, pdus)| !pdus.is_empty())
+			.stream()
+			.broad_filter_map(async |(room_id, ..)| {
+				procure_room_state(services, room_id)
+					.map_ok(|state| (room_id.clone(), state))
+					.await
+					.ok()
+			})
+			.collect()
+			.await
+	} else {
+		RoomStates::new()
+	};
 
 	let results: Vec<SearchResult> = results
 		.into_iter()
