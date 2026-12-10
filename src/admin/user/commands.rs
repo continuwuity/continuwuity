@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, HashSet};
 
-use api::client::{full_user_deactivate, recreate_push_rules_and_return};
+use api::client::recreate_push_rules_and_return;
 use conduwuit::{
-	Err, Result, debug_warn, info,
+	Err, Result, debug_warn,
 	matrix::{Event, pdu::PartialPdu},
 	utils::{self, ReadyExt},
 	warn,
@@ -114,7 +114,7 @@ impl crate::Context<'_> {
 		.await
 	}
 
-	pub(super) async fn deactivate(&self, no_leave_rooms: bool, user_id: String) -> Result {
+	pub(super) async fn deactivate(&self, user_id: String) -> Result {
 		// Validate user id
 		let user_id = parse_local_user_id(self.services, &user_id)?;
 
@@ -124,26 +124,6 @@ impl crate::Context<'_> {
 		}
 
 		self.services.users.deactivate_account(&user_id).await?;
-
-		if !no_leave_rooms {
-			self.services
-				.admin
-				.send_text(&format!("Making {user_id} leave all rooms after deactivation..."))
-				.await;
-
-			let all_joined_rooms: Vec<OwnedRoomId> = self
-				.services
-				.rooms
-				.state_cache
-				.rooms_joined(&user_id)
-				.map(Into::into)
-				.collect()
-				.await;
-
-			full_user_deactivate(self.services, &user_id, &all_joined_rooms)
-				.boxed()
-				.await?;
-		}
 
 		self.write_str(&format!("User {user_id} has been deactivated"))
 			.await
@@ -249,7 +229,7 @@ impl crate::Context<'_> {
 		Ok(())
 	}
 
-	pub(super) async fn deactivate_all(&self, no_leave_rooms: bool, force: bool) -> Result {
+	pub(super) async fn deactivate_all(&self, force: bool) -> Result {
 		if self.body.len() < 2
 			|| !self.body[0].trim().starts_with("```")
 			|| self.body.last().unwrap_or(&"").trim() != "```"
@@ -320,23 +300,6 @@ impl crate::Context<'_> {
 				},
 				| Ok(()) => {
 					deactivation_count = deactivation_count.saturating_add(1);
-					if !no_leave_rooms {
-						info!(
-							"Forcing user {user_id} to leave all rooms apart of deactivate-all"
-						);
-						let all_joined_rooms: Vec<OwnedRoomId> = self
-							.services
-							.rooms
-							.state_cache
-							.rooms_joined(&user_id)
-							.map(Into::into)
-							.collect()
-							.await;
-
-						full_user_deactivate(self.services, &user_id, &all_joined_rooms)
-							.boxed()
-							.await?;
-					}
 				},
 			}
 		}

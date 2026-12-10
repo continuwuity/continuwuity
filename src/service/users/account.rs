@@ -7,7 +7,9 @@ use std::{
 use conduwuit::{
 	Err, Result,
 	config::experiments::ToggledExperiment,
-	debug, debug_error, debug_warn, err, error, info, trace,
+	debug, debug_error, debug_warn, err, error, info,
+	pdu::PartialPdu,
+	trace,
 	utils::{self, stream::TryIgnore},
 	warn,
 };
@@ -18,9 +20,11 @@ use ruma::{
 	MilliSecondsSinceUnixEpoch, OwnedDeviceId, OwnedUserId, UserId,
 	api::client::profile::PropagateTo,
 	events::{
-		GlobalAccountDataEventType, ignored_user_list::IgnoredUserListEvent,
-		invite_permission_config::InvitePermissionAction, push_rules::PushRulesEvent,
-		room::message::RoomMessageEventContent,
+		GlobalAccountDataEventType,
+		ignored_user_list::IgnoredUserListEvent,
+		invite_permission_config::InvitePermissionAction,
+		push_rules::PushRulesEvent,
+		room::{message::RoomMessageEventContent, power_levels::RoomPowerLevelsEventContent},
 	},
 	profile::ProfileFieldValue,
 	push::Ruleset,
@@ -457,25 +461,90 @@ impl super::Service {
 		}
 	}
 
-	/// Deactivates an account, removing all of their device IDs.
+	/// Deactivates an account.
+	#[tracing::instrument(level = "info", skip(self))]
 	pub async fn deactivate_account(&self, user_id: &UserId) -> Result<()> {
 		self.status(user_id).await.ensure_active()?;
 
-		// Remove all associated devices
-		self.all_device_ids(user_id)
-			.for_each(async |device_id| self.remove_device(user_id, &device_id).await)
-			.await;
+		if user_id == self.services.globals.server_user {
+			return Err!("Cannot deactivate the service account.");
+		}
 
-		// Mark user as deactivated
-		self.db.userid_deactivated.insert(user_id, "");
-
-		// Delayed events must not be sent after deactivation
+		// Remove queued delayed events
 		self.services
 			.delayed_events
 			.remove_all_for_user(user_id)
 			.await;
 
-		// TODO: Unhook 3PID
+		// Remove all devices
+		self.remove_all_devices(user_id).await;
+
+		// Remove all pushers
+		self.services
+			.pusher
+			.get_pushkeys(user_id)
+			.for_each(async |pushkey| {
+				self.services.pusher.delete_pusher(user_id, &pushkey).await;
+			})
+			.await;
+
+		// Demote self in all joined rooms
+		self.services
+			.state_cache
+			.rooms_joined(user_id)
+			.for_each(async |room_id| {
+				let room_power_levels = self
+					.services
+					.state_accessor
+					.get_room_power_levels(&room_id)
+					.await;
+
+				let user_can_demote_self =
+					room_power_levels.user_can_change_user_power_level(user_id, user_id);
+
+				if user_can_demote_self
+					&& let Ok(mut power_levels_content) =
+						RoomPowerLevelsEventContent::try_from(room_power_levels)
+				{
+					power_levels_content.users.remove(user_id);
+
+					let state_lock = self.services.state.mutex.lock(&room_id).await;
+
+					if let Err(err) = self
+						.services
+						.timeline
+						.build_and_append_pdu(
+							PartialPdu::state(String::new(), &power_levels_content),
+							user_id,
+							Some(&room_id),
+							&state_lock,
+						)
+						.await
+					{
+						warn!(?user_id, ?room_id, "Failed to demote self: {err}");
+					}
+				}
+			})
+			.await;
+
+		// Leave all rooms
+		// TODO: Rescind _sent_ invites once doing that over federation is
+		// properly supported. We already rescind sent knocks and reject
+		// _received_ invites.
+		self.services.membership.leave_all_rooms(user_id).await;
+
+		// Clear 3pid associations
+		self.services
+			.threepid
+			.disassociate_localpart_email(user_id.localpart())
+			.await;
+
+		// Wipe profile data
+		self.clear_profile(user_id).await;
+
+		// Finally, mark user as deactivated
+		self.db.userid_deactivated.insert(user_id, "");
+
 		Ok(())
 	}
 

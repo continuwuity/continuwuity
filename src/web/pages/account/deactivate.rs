@@ -1,7 +1,5 @@
 use axum::{Extension, Router, extract::State, routing::on};
-use conduwuit_api::client::full_user_deactivate;
-use futures::StreamExt;
-use ruma::{OwnedRoomId, OwnedUserId, UserId};
+use ruma::{OwnedUserId, UserId};
 use tower_sessions::Session;
 use validator::{Validate, ValidationError, ValidationErrors};
 
@@ -78,14 +76,7 @@ async fn route_deactivate(
 					form: DeactivateForm::with_errors(context.clone(), err),
 				}
 			} else {
-				let all_joined_rooms: Vec<OwnedRoomId> = services
-					.rooms
-					.state_cache
-					.rooms_joined(&user_id)
-					.collect()
-					.await;
-
-				full_user_deactivate(&services, &user_id, &all_joined_rooms).await?;
+				services.users.deactivate_account(&user_id).await?;
 
 				session.clear().await;
 

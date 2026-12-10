@@ -1,14 +1,12 @@
 use axum::extract::State;
 use conduwuit::{
 	Err, Result, err, info,
-	pdu::PartialPdu,
 	utils::{ReadyExt, stream::BroadbandExt},
 };
-use conduwuit_service::Services;
-use futures::{FutureExt, StreamExt};
+use futures::StreamExt;
 use lettre::{Address, message::Mailbox};
 use ruma::{
-	OwnedRoomId, UserId,
+	UserId,
 	api::client::{
 		account::{
 			ThirdPartyIdRemovalStatus, change_password, check_registration_token_validity,
@@ -18,10 +16,6 @@ use ruma::{
 		uiaa::{AuthFlow, AuthType},
 	},
 	assign,
-	events::room::{
-		member::{MembershipState, RoomMemberEventContent},
-		power_levels::RoomPowerLevelsEventContent,
-	},
 };
 use service::{mailer::messages, uiaa::UiaaInitiator, users::HashedPassword};
 
@@ -270,18 +264,7 @@ pub(crate) async fn deactivate_route(
 		.authenticate_password(&body.auth, sender_user, identity.sender_device(), None)
 		.await?;
 
-	// Remove profile pictures and display name
-	let all_joined_rooms: Vec<OwnedRoomId> = services
-		.rooms
-		.state_cache
-		.rooms_joined(sender_user)
-		.map(Into::into)
-		.collect()
-		.await;
-
-	full_user_deactivate(&services, sender_user, &all_joined_rooms)
-		.boxed()
-		.await?;
+	services.users.deactivate_account(sender_user).await?;
 
 	info!("User {sender_user} deactivated their account.");
 
@@ -311,85 +294,4 @@ pub(crate) async fn check_registration_token_validity(
 		.is_some();
 
 	Ok(check_registration_token_validity::v1::Response::new(valid))
-}
-
-/// Runs through all the deactivation steps:
-///
-/// - Mark as deactivated
-/// - Removing all profile data
-/// - Leaving all rooms (and forgets all of them)
-pub async fn full_user_deactivate(
-	services: &Services,
-	user_id: &UserId,
-	all_joined_rooms: &[OwnedRoomId],
-) -> Result<()> {
-	services.users.deactivate_account(user_id).await.ok();
-
-	if services.globals.user_is_local(user_id) {
-		let _ = services
-			.threepid
-			.disassociate_localpart_email(user_id.localpart())
-			.await;
-	}
-
-	services.users.clear_profile(user_id).await;
-
-	services
-		.pusher
-		.get_pushkeys(user_id)
-		.for_each(async |pushkey| {
-			services.pusher.delete_pusher(user_id, &pushkey).await;
-		})
-		.await;
-
-	// TODO: Rescind all user invites
-
-	let mut pdu_queue: Vec<(PartialPdu, &OwnedRoomId)> = Vec::new();
-
-	for room_id in all_joined_rooms {
-		let room_power_levels = services
-			.rooms
-			.state_accessor
-			.get_room_power_levels(room_id)
-			.await;
-
-		let user_can_demote_self =
-			room_power_levels.user_can_change_user_power_level(user_id, user_id);
-
-		if user_can_demote_self
-			&& let Ok(mut power_levels_content) =
-				RoomPowerLevelsEventContent::try_from(room_power_levels)
-		{
-			power_levels_content.users.remove(user_id);
-			let pl_evt = PartialPdu::state(String::new(), &power_levels_content);
-			pdu_queue.push((pl_evt, room_id));
-		}
-
-		// Leave the room
-		pdu_queue.push((
-			PartialPdu::state(
-				user_id.to_string(),
-				&RoomMemberEventContent::new(MembershipState::Leave),
-			),
-			room_id,
-		));
-
-		// TODO: Redact all messages sent by the user in the room
-	}
-
-	for (pdu, room_id) in pdu_queue {
-		let state_lock = services.rooms.state.mutex.lock(room_id.as_str()).await;
-
-		let _ = services
-			.rooms
-			.timeline
-			.build_and_append_pdu(pdu, user_id, Some(room_id.as_ref()), &state_lock)
-			.await;
-	}
-
-	for room_id in all_joined_rooms {
-		services.rooms.state_cache.forget(room_id, user_id);
-	}
-
-	Ok(())
 }
