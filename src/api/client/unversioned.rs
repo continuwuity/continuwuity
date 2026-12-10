@@ -74,6 +74,16 @@ pub(crate) async fn continuwuity_local_user_count(
 	})))
 }
 
+fn verify_bearer_token(headers: &HeaderMap, expected: &str) -> bool {
+	headers
+		.get(header::AUTHORIZATION)
+		.and_then(|value| value.to_str().ok())
+		.and_then(|value| value.split_once(' '))
+		.is_some_and(|(scheme, provided)| {
+			scheme.eq_ignore_ascii_case("bearer") && constant_time_eq(provided, expected)
+		})
+}
+
 /// # `GET /_continuwuity/metrics`
 ///
 /// Prometheus metrics in the text exposition format. Only routed when
@@ -82,21 +92,49 @@ pub(crate) async fn continuwuity_metrics(
 	State(services): State<crate::State>,
 	headers: HeaderMap,
 ) -> Result<impl IntoResponse> {
-	if let Some(token) = &services.config.prometheus_metrics_token {
-		let authorized = headers
-			.get(header::AUTHORIZATION)
-			.and_then(|value| value.to_str().ok())
-			.and_then(|value| value.split_once(' '))
-			.is_some_and(|(scheme, provided)| {
-				scheme.eq_ignore_ascii_case("bearer") && constant_time_eq(provided, token)
-			});
-
-		if !authorized {
-			return Err!(Request(Unauthorized("Invalid metrics token")));
-		}
+	if let Some(token) = &services.config.prometheus_metrics_token
+		&& !verify_bearer_token(&headers, token)
+	{
+		return Err!(Request(Unauthorized("Invalid metrics token")));
 	}
 
 	let body = services.server.metrics.render()?;
 
 	Ok(([(header::CONTENT_TYPE, PROMETHEUS_CONTENT_TYPE)], body))
+}
+
+/// # `GET /_continuwuity/debug/pprof/heap`
+///
+/// jemalloc heap profile in gzipped pprof protobuf format. Only routed when
+/// `allow_pprof_heap` is enabled and the server is built with the
+/// `jemalloc_pprof` feature.
+#[cfg(all(not(target_env = "msvc"), feature = "jemalloc_pprof"))]
+pub(crate) async fn continuwuity_pprof_heap(
+	State(services): State<crate::State>,
+	headers: HeaderMap,
+) -> Result<impl IntoResponse> {
+	if let Some(token) = &services.config.pprof_token
+		&& !verify_bearer_token(&headers, token)
+	{
+		return Err!(Request(Unauthorized("Invalid pprof token")));
+	}
+
+	let Some(prof_ctl) = jemalloc_pprof::PROF_CTL.as_ref() else {
+		return Err!("jemalloc profiling is not available");
+	};
+
+	let mut prof_ctl = prof_ctl.lock().await;
+	if !prof_ctl.activated() {
+		return Err!(
+			"jemalloc profiling is not active (set MALLOC_CONF=prof:true,prof_active:true, or \
+			 _RJEM_MALLOC_CONF on musl/macOS)"
+		);
+	}
+
+	let pprof = tokio::task::spawn_blocking(move || prof_ctl.dump_pprof())
+		.await
+		.map_err(|e| conduwuit::err!("Failed to join jemalloc pprof task: {e}"))?
+		.map_err(|e| conduwuit::err!("Failed to dump jemalloc pprof heap profile: {e}"))?;
+
+	Ok(([(header::CONTENT_TYPE, "application/octet-stream")], pprof))
 }

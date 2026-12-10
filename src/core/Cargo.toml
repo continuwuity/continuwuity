@@ -40,6 +40,10 @@ jemalloc_conf = []
 jemalloc_prof = [
     "tikv-jemalloc-sys?/profiling",
 ]
+jemalloc_pprof = [
+    "jemalloc",
+    "jemalloc_prof",
+]
 jemalloc_stats = [
     "tikv-jemalloc-sys?/stats",
     "tikv-jemalloc-ctl?/stats",

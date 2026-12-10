@@ -195,6 +195,22 @@ pub fn check(config: &Config) -> Result {
 		);
 	}
 
+	if config.allow_pprof_heap {
+		if !cfg!(all(not(target_env = "msvc"), feature = "jemalloc_pprof")) {
+			warn!(
+				"`allow_pprof_heap` is enabled, but this build does not include the \
+				 `jemalloc_pprof` feature. /_continuwuity/debug/pprof/heap will not be \
+				 registered."
+			);
+		} else if config.pprof_token.is_none() {
+			warn!(
+				"The pprof heap profiling endpoint is enabled without `pprof_token`. Anyone who \
+				 can reach /_continuwuity/debug/pprof/heap can trigger heap profile dumps \
+				 unless access is restricted at your reverse proxy."
+			);
+		}
+	}
+
 	if config.allow_outgoing_presence && !config.allow_local_presence {
 		return Err!(Config(
 			"allow_local_presence",
