@@ -219,6 +219,12 @@ pub fn build(router: Router<State>, state: State) -> Router<State> {
 		router = router.route("/_continuwuity/metrics", get(client::continuwuity_metrics));
 	}
 
+	#[cfg(all(not(target_env = "msvc"), feature = "jemalloc_pprof"))]
+	if config.allow_pprof_heap {
+		router =
+			router.route("/_continuwuity/debug/pprof/heap", get(client::continuwuity_pprof_heap));
+	}
+
 	if config.allow_federation {
 		router = router
 			.ruma_route(&server::get_server_version_route)

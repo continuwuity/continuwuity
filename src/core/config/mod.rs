@@ -1103,6 +1103,23 @@ pub struct Config {
 	/// display: sensitive
 	pub prometheus_metrics_token: Option<String>,
 
+	/// Enable the jemalloc pprof heap profiling endpoint at
+	/// `/_continuwuity/debug/pprof/heap`.
+	///
+	/// Requires the `jemalloc_pprof` compile-time feature and jemalloc
+	/// profiling enabled at startup (e.g.
+	/// `MALLOC_CONF=prof:true,prof_active:true,lg_prof_sample:19`, or
+	/// `_RJEM_MALLOC_CONF` on musl/macOS). Set `pprof_token` or restrict access
+	/// at your reverse proxy to avoid exposing it publicly.
+	#[serde(default)]
+	pub allow_pprof_heap: bool,
+
+	/// Bearer token required to scrape the pprof profiling endpoint. When set,
+	/// requests must include an `Authorization: Bearer <token>` header.
+	///
+	/// display: sensitive
+	pub pprof_token: Option<String>,
+
 	/// If the 'perf_measurements' compile-time feature is enabled, enables
 	/// collecting folded stack trace profile of tracing spans using
 	/// tracing_flame. The resulting profile can be visualized with inferno[1],

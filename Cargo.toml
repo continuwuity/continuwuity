@@ -509,6 +509,9 @@ git = "https://forgejo.ellis.link/continuwuation/jemallocator"
 rev = "46e7821917b06636cdb5b203d312799970eaea92"
 default-features = false
 features = ["use_std"]
+[workspace.dependencies.jemalloc_pprof]
+version = "0.9.0"
+features = ["symbolize"]
 
 [workspace.dependencies.console-subscriber]
 version = "0.5"
@@ -697,6 +700,11 @@ default-features = false
 [workspace.dependencies.ruminuwuity]
 package = "ruminuwuity"
 path = "src/ruminuwuity"
+
+[patch.crates-io]
+tikv-jemalloc-sys = { git = "https://forgejo.ellis.link/continuwuation/jemallocator", rev = "46e7821917b06636cdb5b203d312799970eaea92" }
+tikv-jemallocator = { git = "https://forgejo.ellis.link/continuwuation/jemallocator", rev = "46e7821917b06636cdb5b203d312799970eaea92" }
+tikv-jemalloc-ctl = { git = "https://forgejo.ellis.link/continuwuation/jemallocator", rev = "46e7821917b06636cdb5b203d312799970eaea92" }
 
 ###############################################################################
 #

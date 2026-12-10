@@ -57,6 +57,12 @@ jemalloc_prof = [
 	"conduwuit-core/jemalloc_prof",
 	"conduwuit-service/jemalloc_prof",
 ]
+jemalloc_pprof = [
+	"jemalloc",
+	"jemalloc_prof",
+	"conduwuit-api/jemalloc_pprof",
+	"conduwuit-core/jemalloc_pprof",
+]
 jemalloc_stats = [
 	"conduwuit-admin/jemalloc_stats",
 	"conduwuit-api/jemalloc_stats",
