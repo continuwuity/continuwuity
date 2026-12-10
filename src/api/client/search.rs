@@ -5,10 +5,13 @@ use conduwuit::{
 	Err, Result, at, is_true,
 	matrix::Event,
 	result::FlatOk,
-	utils::{IterStream, stream::ReadyExt},
+	utils::{
+		IterStream,
+		stream::{ReadyExt, WidebandExt},
+	},
 };
 use conduwuit_service::{Services, rooms::search::RoomQuery};
-use futures::{FutureExt, StreamExt, TryFutureExt, TryStreamExt};
+use futures::{StreamExt, TryFutureExt, TryStreamExt};
 use ruma::{
 	OwnedRoomId, RoomId, UInt, UserId,
 	api::client::search::search_events::{
@@ -91,13 +94,11 @@ async fn category_room_events(
 		.unwrap_or_else(|| services.rooms.state_cache.rooms_joined(sender_user).boxed());
 
 	let results: Vec<_> = rooms
-		.filter_map(|room_id| async move {
+		.wide_filter_map(async |room_id| {
 			check_room_visible(services, sender_user, &room_id, criteria)
 				.await
-				.is_ok()
-				.then_some(room_id)
-		})
-		.filter_map(|room_id| async move {
+				.ok()?;
+
 			let query = RoomQuery {
 				room_id: &room_id,
 				user_id: sender_user,
@@ -108,12 +109,9 @@ async fn category_room_events(
 			};
 
 			let (count, results) = services.rooms.search.search_pdus(&query).await.ok()?;
+			let results: Vec<_> = results.collect().await;
 
-			results
-				.collect::<Vec<_>>()
-				.map(|results| (room_id.clone(), count, results))
-				.map(Some)
-				.await
+			Some((room_id, count, results))
 		})
 		.collect()
 		.await;
