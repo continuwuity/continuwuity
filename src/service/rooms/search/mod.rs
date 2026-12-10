@@ -42,10 +42,11 @@ struct Services {
 #[derive(Clone, Debug)]
 pub struct RoomQuery<'a> {
 	pub room_id: &'a RoomId,
-	pub user_id: Option<&'a UserId>,
+	pub user_id: &'a UserId,
 	pub criteria: &'a Criteria,
 	pub limit: usize,
 	pub skip: usize,
+	pub count_limit: usize,
 }
 
 type TokenId = ArrayVec<u8, TOKEN_ID_MAX_LEN>;
@@ -53,6 +54,7 @@ type TokenId = ArrayVec<u8, TOKEN_ID_MAX_LEN>;
 const TOKEN_ID_MAX_LEN: usize =
 	size_of::<ShortRoomId>() + WORD_MAX_LEN + 1 + size_of::<RawPduId>();
 const WORD_MAX_LEN: usize = 50;
+const SEARCH_SCAN_LIMIT: usize = 10_000;
 
 impl crate::Service for Service {
 	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
@@ -109,17 +111,17 @@ impl Service {
 	/// aggregations before returning.
 	pub async fn search_pdus<'a>(
 		&'a self,
-		query: &'a RoomQuery<'a>,
-		sender_user: &'a UserId,
-	) -> Result<(usize, impl Stream<Item = PduEvent> + Send + 'a)> {
-		let pdu_ids: Vec<_> = self.search_pdu_ids(query).await?.collect().await;
-
+		query: &'a RoomQuery<'_>,
+	) -> Result<(usize, impl Stream<Item = PduEvent> + Send + 'a + use<'a>)> {
 		let filter = &query.criteria.filter;
-		let count = pdu_ids.len();
-		let pdus = pdu_ids
-			.into_iter()
-			.stream()
-			.wide_filter_map(move |result_pdu_id: RawPduId| async move {
+		let count_limit = query
+			.count_limit
+			.max(query.skip.saturating_add(query.limit));
+		let (count, page) = self
+			.search_pdu_ids(query)
+			.await?
+			.take(SEARCH_SCAN_LIMIT)
+			.wide_filter_map(async move |result_pdu_id: RawPduId| {
 				self.services
 					.timeline
 					.get_pdu_from_id(&result_pdu_id)
@@ -128,20 +130,34 @@ impl Service {
 			})
 			.ready_filter(|pdu| !pdu.is_redacted())
 			.ready_filter(move |pdu| filter.matches(pdu))
-			.wide_filter_map(move |pdu| async move {
+			.wide_filter_map(async move |pdu| {
 				self.services
 					.state_accessor
-					.user_can_see_event(query.user_id?, pdu.room_id().unwrap(), pdu.event_id())
+					.user_can_see_event(query.user_id, query.room_id, pdu.event_id())
 					.await
 					.then_some(pdu)
 			})
-			.skip(query.skip)
-			.take(query.limit)
+			.take(count_limit)
+			.ready_fold(
+				(0_usize, Vec::with_capacity(query.limit)),
+				|(mut count, mut page), pdu| {
+					if count >= query.skip && page.len() < query.limit {
+						page.push(pdu);
+					}
+					count = count.saturating_add(1);
+					(count, page)
+				},
+			)
+			.await;
+
+		let pdus = page
+			.into_iter()
+			.stream()
 			.wide_filter_map(async move |mut pdu| {
 				let ctx = self
 					.services
 					.timeline
-					.get_unsigned_context(&pdu, Some(sender_user))
+					.get_unsigned_context(&pdu, Some(query.user_id))
 					.await;
 				pdu.set_unsigned(Some(ctx)).log_err().ok();
 
@@ -151,7 +167,7 @@ impl Service {
 				if let Err(e) = self
 					.services
 					.pdu_metadata
-					.add_bundled_aggregations_to_pdu(sender_user, &mut pdu)
+					.add_bundled_aggregations_to_pdu(query.user_id, &mut pdu)
 					.await
 				{
 					debug_warn!("Failed to add bundled aggregations: {e}");

@@ -78,6 +78,10 @@ async fn category_room_events(
 		.unwrap_or(0)
 		.min(limit.saturating_mul(BATCH_MAX));
 
+	let count_limit = limit
+		.saturating_mul(BATCH_MAX.saturating_add(1))
+		.max(LIMIT_MAX);
+
 	let rooms = filter
 		.rooms
 		.clone()
@@ -96,18 +100,14 @@ async fn category_room_events(
 		.filter_map(|room_id| async move {
 			let query = RoomQuery {
 				room_id: &room_id,
-				user_id: Some(sender_user),
+				user_id: sender_user,
 				criteria,
 				skip: next_batch,
 				limit,
+				count_limit,
 			};
 
-			let (count, results) = services
-				.rooms
-				.search
-				.search_pdus(&query, sender_user)
-				.await
-				.ok()?;
+			let (count, results) = services.rooms.search.search_pdus(&query).await.ok()?;
 
 			results
 				.collect::<Vec<_>>()
