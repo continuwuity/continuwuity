@@ -59,14 +59,18 @@ pub fn parse_duration(duration: &str) -> Result<Duration> {
 pub fn rfc2822_from_seconds(epoch: i64) -> String {
 	use jiff::fmt::rfc2822::DateTimePrinter;
 	let ts = jiff::Timestamp::from_second(epoch).unwrap_or_default();
-	DateTimePrinter::new().timestamp_to_string(&ts).unwrap_or_default()
+	DateTimePrinter::new()
+		.timestamp_to_string(&ts)
+		.unwrap_or_default()
 }
 
 #[must_use]
 pub fn rfc2822_from_system_time(ts: SystemTime) -> String {
 	use jiff::fmt::rfc2822::DateTimePrinter;
 	let ts = jiff_from_system_time(ts);
-	DateTimePrinter::new().timestamp_to_string(&ts).unwrap_or_default()
+	DateTimePrinter::new()
+		.timestamp_to_string(&ts)
+		.unwrap_or_default()
 }
 
 #[must_use]
