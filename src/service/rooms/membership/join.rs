@@ -287,7 +287,7 @@ impl super::Service {
 
 		info!(?assisting_server, ?join_event_id, "Asking assisting server to send join event");
 
-		let send_join_response = match self
+		let send_join_response = self
 			.services
 			.sending
 			.send_slow_federation_request(
@@ -302,17 +302,13 @@ impl super::Service {
 				),
 			)
 			.await
-		{
-			| Ok(response) => response,
-			| Err(e) => {
+			.inspect_err(|err| {
 				error!(
 					?assisting_server,
 					?join_event_id,
-					"Assisting server failed to send join event: {e}"
+					"Assisting server failed to send join event: {err}"
 				);
-				return Err(e);
-			},
-		};
+			})?;
 
 		info!("Assisting server successfully sent join event");
 
@@ -744,4 +740,4 @@ impl super::Service {
 	}
 }
 
-impl_membership_event_template_route!(prepare_join_event::v1);
+impl_membership_event_template_route!(legacy prepare_join_event::v1);
