@@ -150,30 +150,25 @@ impl Service {
 			)
 			.await;
 
-		let pdus = page
-			.into_iter()
-			.stream()
-			.wide_filter_map(async move |mut pdu| {
-				let ctx = self
-					.services
-					.timeline
-					.get_unsigned_context(&pdu, Some(query.user_id))
-					.await;
-				pdu.set_unsigned(Some(ctx)).log_err().ok();
+		let pdus = page.into_iter().stream().wide_then(async move |mut pdu| {
+			let ctx = self
+				.services
+				.timeline
+				.get_unsigned_context(&pdu, Some(query.user_id))
+				.await;
+			pdu.set_unsigned(Some(ctx)).log_err().ok();
 
-				Some(pdu)
-			})
-			.then(async move |mut pdu| {
-				if let Err(e) = self
-					.services
-					.pdu_metadata
-					.add_bundled_aggregations_to_pdu(query.user_id, &mut pdu)
-					.await
-				{
-					debug_warn!("Failed to add bundled aggregations: {e}");
-				}
-				pdu
-			});
+			if let Err(e) = self
+				.services
+				.pdu_metadata
+				.add_bundled_aggregations_to_pdu(query.user_id, &mut pdu)
+				.await
+			{
+				debug_warn!("Failed to add bundled aggregations: {e}");
+			}
+
+			pdu
+		});
 
 		Ok((count, pdus))
 	}
