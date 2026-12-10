@@ -10,8 +10,8 @@ mod unban;
 
 use axum::extract::State;
 use conduwuit::{Err, Result, warn};
-use futures::{FutureExt, StreamExt};
-use ruma::{OwnedRoomId, RoomId, ServerName, UserId, api::client::membership::joined_rooms};
+use futures::StreamExt;
+use ruma::{RoomId, ServerName, UserId, api::client::membership::joined_rooms};
 use service::Services;
 
 pub(crate) use self::{
@@ -25,7 +25,7 @@ pub(crate) use self::{
 	members::{get_member_events_route, joined_members_route},
 	unban::unban_user_route,
 };
-use crate::{Ruma, client::full_user_deactivate};
+use crate::Ruma;
 
 /// # `POST /_matrix/client/r0/joined_rooms`
 ///
@@ -86,17 +86,7 @@ pub(crate) async fn banned_room_check(
 						.await;
 				}
 
-				let all_joined_rooms: Vec<OwnedRoomId> = services
-					.rooms
-					.state_cache
-					.rooms_joined(user_id)
-					.map(Into::into)
-					.collect()
-					.await;
-
-				full_user_deactivate(services, user_id, &all_joined_rooms)
-					.boxed()
-					.await?;
+				let _ = services.users.deactivate_account(user_id).await;
 			}
 			return Err!(Request(Forbidden("This room is banned on this homeserver.")));
 		}
@@ -122,17 +112,7 @@ pub(crate) async fn banned_room_check(
 						.await;
 				}
 
-				let all_joined_rooms: Vec<OwnedRoomId> = services
-					.rooms
-					.state_cache
-					.rooms_joined(user_id)
-					.map(Into::into)
-					.collect()
-					.await;
-
-				full_user_deactivate(services, user_id, &all_joined_rooms)
-					.boxed()
-					.await?;
+				let _ = services.users.deactivate_account(user_id).await;
 			}
 
 			return Err!(Request(Forbidden("This remote server is banned on this homeserver.")));

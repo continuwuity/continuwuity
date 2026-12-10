@@ -17,7 +17,7 @@ use ruma::{UserId, api::error::ErrorKind, encryption::CrossSigningKey, serde::Ra
 use serde::{Deserialize, Serialize};
 
 use crate::{
-	Dep, account_data, admin, appservice, config, firstrun, globals, oauth, presence,
+	Dep, account_data, admin, appservice, config, firstrun, globals, oauth, presence, pusher,
 	rooms::{self, alias, membership},
 	sync, threepid,
 };
@@ -63,6 +63,7 @@ struct Services {
 	membership: Dep<membership::Service>,
 	oauth: Dep<oauth::Service>,
 	presence: Dep<presence::Service>,
+	pusher: Dep<pusher::Service>,
 	state: Dep<rooms::state::Service>,
 	state_accessor: Dep<rooms::state_accessor::Service>,
 	state_cache: Dep<rooms::state_cache::Service>,
@@ -118,6 +119,7 @@ impl crate::Service for Service {
 				membership: args.depend::<membership::Service>("rooms::membership"),
 				oauth: args.depend::<oauth::Service>("oauth"),
 				presence: args.depend::<presence::Service>("presence"),
+				pusher: args.depend::<pusher::Service>("pusher"),
 				state: args.depend::<rooms::state::Service>("rooms::state"),
 				state_accessor: args
 					.depend::<rooms::state_accessor::Service>("rooms::state_accessor"),

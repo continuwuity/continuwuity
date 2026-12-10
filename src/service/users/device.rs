@@ -166,6 +166,13 @@ impl super::Service {
 			.map(|(_, device_id): (Ignore, OwnedDeviceId)| device_id)
 	}
 
+	/// Remove all of a user's devices.
+	pub async fn remove_all_devices(&self, user_id: &UserId) {
+		self.all_device_ids(user_id)
+			.for_each(async |device_id| self.remove_device(user_id, &device_id).await)
+			.await;
+	}
+
 	/// Gets the access token associated with a device.
 	pub async fn get_token(&self, user_id: &UserId, device_id: &DeviceId) -> Result<String> {
 		let key = (user_id, device_id);

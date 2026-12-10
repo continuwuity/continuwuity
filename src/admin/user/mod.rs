@@ -60,22 +60,14 @@ pub enum UserCommand {
 	},
 
 	/// Deactivate a user
-	///
-	/// User will be removed from all rooms by default.
-	/// Use --no-leave-rooms to not leave all rooms by default.
 	Deactivate {
 		#[arg(short, long)]
-		no_leave_rooms: bool,
 		user_id: String,
 	},
 
 	/// Deactivate a list of users
 	///
 	/// Recommended to use in conjunction with list-local-users.
-	///
-	/// Users will be removed from joined rooms by default.
-	///
-	/// Can be overridden with --no-leave-rooms.
 	///
 	/// Removing a mass amount of users from a room may cause a significant
 	/// amount of leave events. The time to leave rooms may depend significantly
@@ -84,9 +76,6 @@ pub enum UserCommand {
 	/// This command needs a newline separated list of users provided in a
 	/// Markdown code block below the command.
 	DeactivateAll {
-		#[arg(short, long)]
-		/// Does not leave any rooms the user is in on deactivation
-		no_leave_rooms: bool,
 		#[arg(short, long)]
 		/// Also deactivate admin accounts and will assume leave all rooms too
 		force: bool,

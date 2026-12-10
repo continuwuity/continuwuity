@@ -43,7 +43,6 @@ pub(super) mod user_directory;
 pub(super) mod voip;
 pub(super) mod well_known;
 
-pub use account::full_user_deactivate;
 pub(super) use account::*;
 pub(super) use account_data::*;
 pub(super) use admin::*;
