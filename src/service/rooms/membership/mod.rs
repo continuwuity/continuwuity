@@ -1,8 +1,13 @@
-use std::{collections::HashSet, fmt::Debug, sync::Arc};
+use std::{
+	collections::{HashMap, HashSet},
+	fmt::Debug,
+	sync::Arc,
+};
 
 use conduwuit::{
-	Err, Result, Server,
+	Err, Event, Pdu, Result, Server, err,
 	matrix::event::gen_event_id,
+	state_res,
 	utils::{self, ReadyExt, TryFutureExtExt, to_canonical_object},
 };
 use database::Database;
@@ -10,9 +15,12 @@ use ruma::{
 	CanonicalJsonObject, OwnedEventId, OwnedRoomId, OwnedServerName, OwnedUserId, RoomId,
 	RoomVersionId, ServerSignatures, UserId,
 	api::{
-		IncomingResponse, OutgoingRequest, federation::authentication, path_builder::PathBuilder,
+		IncomingResponse, OutgoingRequest,
+		federation::{authentication, membership::RawStrippedState},
+		path_builder::PathBuilder,
 	},
 	assign,
+	canonical_json::CanonicalJsonObjectExt,
 	events::{
 		StateEventType, StaticEventContent,
 		room::member::{MembershipState, RoomMemberEventContent},
@@ -35,6 +43,7 @@ use crate::{
 
 mod invite;
 mod join;
+mod knock;
 mod leave;
 
 pub use join::{JoinConditionEntity, JoinConditionResult};
@@ -304,6 +313,146 @@ impl Service {
 
 		(event_id, event_object)
 	}
+
+	/// Validate state events provided by a remote server when sending a knock
+	/// or receiving an invite.
+	///
+	/// This function will check that:
+	/// - all state events are full PDUs, not stripped state
+	/// - all state events comply with the room version format
+	/// - the create event is present
+	/// - the create event passes state-independent auth checks
+	///
+	/// The create event and its ID are returned. It may be safely
+	/// added as an outlier.
+	pub async fn validate_remote_membership_state(
+		&self,
+		state: &[RawStrippedState],
+		room_id: &RoomId,
+		room_version_rules: &RoomVersionRules,
+	) -> Result<RemoteMembershipState> {
+		#[derive(Deserialize)]
+		struct MFederate {
+			#[serde(rename = "m.federate")]
+			mfederate: Option<bool>,
+		}
+
+		let mut state_map =
+			HashMap::<(String, String), (OwnedEventId, CanonicalJsonObject)>::new();
+
+		// First we need to parse each PDU and check its signatures to find the
+		// create event. We need the create event to do the format check.
+		for (index, event) in state.iter().enumerate() {
+			let RawStrippedState::Pdu(event) = event else {
+				return Err!(Request(InvalidParam(
+					"Object in remote membership state (index {index}) is not a PDU"
+				)));
+			};
+
+			let (event_room_id, event_id, event) = self
+				.services
+				.event_handler
+				.parse_incoming_pdu(event, Some(room_version_rules))
+				.await
+				.map_err(|err| {
+					err!(Request(InvalidParam(
+						"PDU in remote membership state (index {index}) is malformed: {err}"
+					)))
+				})?;
+
+			if event_room_id != room_id {
+				return Err!(Request(InvalidParam(
+					"PDU in remote membership state (index {index}) belongs to the wrong room"
+				)));
+			}
+
+			self.services
+				.server_keys
+				.verify_event_json(&event, room_version_rules)
+				.await
+				.map_err(|err| {
+					err!(Request(InvalidParam(
+						"PDU in remote membership state (index {index}) failed signature \
+						 verification: {err}"
+					)))
+				})?;
+
+			let event_type = event
+				.get_as_required_string("type", "type")
+				.expect("field should exist if parse_incoming_pdu returned ok");
+
+			let Some(state_key) = event.get_as_required_string("state_key", "state_key").ok()
+			else {
+				return Err!(Request(InvalidParam(
+					"PDU in remote membership state (index {index}) is not a state event"
+				)));
+			};
+
+			if state_map
+				.insert((event_type.to_owned(), state_key.to_owned()), (event_id, event.clone()))
+				.is_some()
+			{
+				return Err!(Request(InvalidParam(
+					"Multiple PDUs present in remote membership state for the same state key \
+					 ({event_type}, {state_key})"
+				)));
+			}
+		}
+
+		let Some(create_event) = state_map
+			.get(&(StateEventType::RoomCreate.to_string(), String::new()))
+			.and_then(|(id, event)| Pdu::from_id_val(id, event.clone()).ok())
+		else {
+			return Err!(Request(InvalidParam(
+				"Remote membership state does not include a valid create event"
+			)));
+		};
+
+		// Now we can do the format check. We do this before the create event
+		// checks in case the create event fails the format check.
+		for (key, (event_id, event)) in &state_map {
+			event_handler::Service::pdu_format_check_1(
+				event,
+				room_version_rules,
+				create_event.event_id(),
+			)
+			.map_err(|err| {
+				err!(Request(InvalidParam(
+					"Remote membership state event {event_id} ({key:?}) violates the room event \
+					 format: {err}"
+				)))
+			})?;
+		}
+
+		if !state_res::auth_check(
+			room_version_rules,
+			&create_event,
+			|_, _| async {
+				unreachable!("No state should be fetched when processing a lone create event");
+			},
+			&create_event,
+		)
+		.await
+		.unwrap_or_default()
+		{
+			return Err!(Request(InvalidParam(
+				"Create event in remote membership state is not authorized"
+			)));
+		}
+
+		let can_federate = create_event.get_content::<MFederate>()?.mfederate;
+
+		if !can_federate.unwrap_or(true) {
+			return Err!(Request(InvalidParam(
+				"Remote membership state is for a room with federation disabled"
+			)));
+		}
+
+		Ok(RemoteMembershipState {
+			create_event_id: create_event.event_id().to_owned(),
+			create_event: create_event.into_canonical_object(),
+		})
+	}
 }
 
 #[derive(Deserialize, Serialize)]
@@ -338,7 +487,7 @@ trait MembershipEventTemplateResponse: IncomingResponse {
 
 #[macro_export]
 macro_rules! impl_membership_event_template_route {
-	($($module:tt)+) => {
+	(legacy $($module:tt)+) => {
 		impl $crate::rooms::membership::MembershipEventTemplateRequest for $($module)+::Request {
 			fn create_request(room_id: ruma::OwnedRoomId, user_id: ruma::OwnedUserId) -> Self {
 				Self::new(room_id, user_id)
@@ -351,6 +500,24 @@ macro_rules! impl_membership_event_template_route {
 			}
 		}
 	};
+
+	($($module:tt)+) => {
+		impl $crate::rooms::membership::MembershipEventTemplateRequest for $($module)+::Request {
+			fn create_request(room_id: ruma::OwnedRoomId, user_id: ruma::OwnedUserId) -> Self {
+				Self::new(room_id, user_id)
+			}
+		}
+
+		impl $crate::rooms::membership::MembershipEventTemplateResponse for $($module)+::Response {
+			fn decompose_response(self) -> (Option<ruma::RoomVersionId>, Box<serde_json::value::RawValue>) {
+				(Some(self.room_version), self.event)
+			}
+		}
+	};
+}
+pub struct RemoteMembershipState {
+	pub create_event_id: OwnedEventId,
+	pub create_event: CanonicalJsonObject,
 }
 
 #[derive(Deserialize)]
