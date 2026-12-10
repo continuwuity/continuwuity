@@ -177,10 +177,11 @@ jobs:
           digest: ${{ steps.build.outputs.digest }}
 
   merge-maxperf:
-    if: false
     name: "Create Max-Perf Manifest"
     runs-on: dind
-    needs: build-maxperf
+    # Temporary: tag normal release images as -maxperf while build-maxperf is disabled (#2615)
+    needs: build-release
+    # needs: build-maxperf
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -189,7 +190,8 @@ jobs:
       - name: Create max-perf manifest
         uses: ./.forgejo/actions/create-docker-manifest
         with:
-          digest_pattern: "digests-maxperf-linux-{amd64-haswell,arm64}"
+          digest_pattern: "digests-linux-{amd64,arm64}"
+          # digest_pattern: "digests-maxperf-linux-{amd64-haswell,arm64}"
           tag_suffix: "-maxperf"
           images: ${{ env.IMAGE_PATH }}
           registry_user: ${{ vars.BUILTIN_REGISTRY_USER || github.actor }}
