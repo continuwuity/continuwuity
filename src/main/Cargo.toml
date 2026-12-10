@@ -93,9 +93,6 @@ gzip_compression = [
 http3 = [
     "conduwuit-service/http3"
 ]
-ring = [
-    "rustls/ring",
-]
 
 aws_lc_rs = [
     "rustls/aws_lc_rs",
