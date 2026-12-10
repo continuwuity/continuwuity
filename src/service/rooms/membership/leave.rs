@@ -85,6 +85,8 @@ impl super::Service {
 				.await
 				.inspect_err(|err| error!("Failed to send leave event: {err}"))?;
 
+			info!("Successfully left room");
+
 			// `build_and_append_pdu` will call `mark_as_left` for us, so we're
 			// done here.
 			return Ok(());
@@ -216,4 +218,4 @@ impl super::Service {
 	}
 }
 
-impl_membership_event_template_route!(prepare_leave_event::v1);
+impl_membership_event_template_route!(legacy prepare_leave_event::v1);
