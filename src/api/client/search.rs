@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use axum::extract::State;
 use conduwuit::{
-	Err, Result, at, debug_warn, is_true,
+	Err, Result, at, is_true,
 	matrix::Event,
 	result::FlatOk,
 	utils::{IterStream, stream::ReadyExt},
@@ -139,20 +139,7 @@ async fn category_room_events(
 
 	let results: Vec<SearchResult> = results
 		.into_iter()
-		.map(at!(2))
-		.flatten()
-		.stream()
-		.then(|mut pdu| async {
-			if let Err(e) = services
-				.rooms
-				.pdu_metadata
-				.add_bundled_aggregations_to_pdu(sender_user, &mut pdu)
-				.await
-			{
-				debug_warn!("Failed to add bundled aggregations to search result: {e}");
-			}
-			pdu
-		})
+		.flat_map(at!(2))
 		.map(Event::into_format)
 		.map(|result| {
 			assign!(SearchResult::new(), {
@@ -161,8 +148,7 @@ async fn category_room_events(
 				context: EventContextResult::default() // TODO
 			})
 		})
-		.collect()
-		.await;
+		.collect();
 
 	let highlights = criteria
 		.search_term
