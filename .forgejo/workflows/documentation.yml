@@ -32,8 +32,10 @@ jobs:
         with:
           files: |
             CONTRIBUTING.md
-            docs/**
             conduwuit-example.toml
+            docs/**
+            rspress.config.ts
+            theme/**
 
       - name: Setup Go
         if: steps.runner-env.outputs.go_minor == '' || steps.runner-env.outputs.go_minor < '27'
