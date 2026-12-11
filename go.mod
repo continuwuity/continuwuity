@@ -2,7 +2,7 @@ module forgejo.ellis.link/continuwuation/continuwuity
 
 go 1.27
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 tool codeberg.org/git-pages/git-pages-cli
 
