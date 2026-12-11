@@ -1,27 +1,39 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use conduwuit::{
-	Err, Result, err,
-	utils::stream::{ReadyExt, TryIgnore},
+	Result, err,
+	utils::{
+		MutexMap,
+		stream::{ReadyExt, TryIgnore},
+	},
 };
-use database::{Deserialized, Ignore, Interfix, Json, Map};
+use database::{Database, Deserialized, Ignore, Interfix, Json, Map};
 use futures::StreamExt;
 use ruma::{
 	OwnedRoomId, OwnedUserId, RoomId, UserId,
 	api::client::backup::{BackupAlgorithm, KeyBackupData, RoomKeyBackup},
 	serde::Raw,
 };
+use serde::{Deserialize, Serialize};
 
 use crate::{Dep, globals};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BackupMetadata {
+	pub algorithm: Raw<BackupAlgorithm>,
+	pub etag: u64,
+	pub count: u64,
+}
 
 pub struct Service {
 	db: Data,
 	services: Services,
+	mutex: MutexMap<OwnedUserId, ()>,
 }
 
 struct Data {
-	backupid_algorithm: Arc<Map>,
-	backupid_etag: Arc<Map>,
+	db: Arc<Database>,
+	backupid_metadata: Arc<Map>,
 	backupkeyid_backup: Arc<Map>,
 }
 
@@ -33,13 +45,14 @@ impl crate::Service for Service {
 	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
 		Ok(Arc::new(Self {
 			db: Data {
-				backupid_algorithm: args.db["backupid_algorithm"].clone(),
-				backupid_etag: args.db["backupid_etag"].clone(),
+				db: args.db.clone(),
+				backupid_metadata: args.db["backupid_metadata"].clone(),
 				backupkeyid_backup: args.db["backupkeyid_backup"].clone(),
 			},
 			services: Services {
 				globals: args.depend::<globals::Service>("globals"),
 			},
+			mutex: MutexMap::new(),
 		}))
 	}
 
@@ -53,20 +66,25 @@ impl Service {
 		backup_metadata: &Raw<BackupAlgorithm>,
 	) -> Result<String> {
 		let version = self.services.globals.next_count()?.to_string();
-		let count = self.services.globals.next_count()?;
+		let etag = self.services.globals.next_count()?;
 
 		let key = (user_id, &version);
-		self.db.backupid_algorithm.put(key, Json(backup_metadata));
-
-		self.db.backupid_etag.put(key, count);
+		let metadata = BackupMetadata {
+			algorithm: backup_metadata.clone(),
+			etag,
+			count: 0,
+		};
+		self.db.backupid_metadata.put(key, Json(metadata));
 
 		Ok(version)
 	}
 
 	pub async fn delete_backup(&self, user_id: &UserId, version: &str) {
+		let _lock = self.mutex.lock(user_id).await;
+		let _cork = self.db.db.cork_and_flush();
+
 		let key = (user_id, version);
-		self.db.backupid_algorithm.del(key);
-		self.db.backupid_etag.del(key);
+		self.db.backupid_metadata.del(key);
 
 		let key = (user_id, version, Interfix);
 		self.db
@@ -85,16 +103,20 @@ impl Service {
 		version: &'a str,
 		backup_metadata: &Raw<BackupAlgorithm>,
 	) -> Result<&'a str> {
-		let key = (user_id, version);
-		if self.db.backupid_algorithm.qry(&key).await.is_err() {
-			return Err!(Request(NotFound("Tried to update nonexistent backup.")));
-		}
+		let _lock = self.mutex.lock(user_id).await;
 
-		let count = self.services.globals.next_count().unwrap();
-		self.db.backupid_etag.put(key, count);
-		self.db
-			.backupid_algorithm
-			.put_raw(key, backup_metadata.json().get());
+		let key = (user_id, version);
+		let mut metadata: BackupMetadata = self
+			.db
+			.backupid_metadata
+			.qry(&key)
+			.await
+			.deserialized()
+			.map_err(|_| err!(Request(NotFound("Tried to update nonexistent backup."))))?;
+
+		metadata.algorithm = backup_metadata.clone();
+		metadata.etag = self.services.globals.next_count()?;
+		self.db.backupid_metadata.put(key, Json(metadata));
 
 		Ok(version)
 	}
@@ -104,7 +126,7 @@ impl Service {
 
 		let last_possible_key = (user_id, u64::MAX);
 		self.db
-			.backupid_algorithm
+			.backupid_metadata
 			.rev_keys_from(&last_possible_key)
 			.ignore_err()
 			.ready_take_while(|(user_id_, _): &Key<'_>| *user_id_ == user_id)
@@ -114,32 +136,25 @@ impl Service {
 			.ok_or_else(|| err!(Request(NotFound("No backup versions found"))))
 	}
 
-	pub async fn get_latest_backup(
-		&self,
-		user_id: &UserId,
-	) -> Result<(String, Raw<BackupAlgorithm>)> {
+	pub async fn get_latest_backup(&self, user_id: &UserId) -> Result<(String, BackupMetadata)> {
 		type Key<'a> = (OwnedUserId, &'a str);
-		type KeyVal<'a> = (Key<'a>, Raw<BackupAlgorithm>);
+		type KeyVal<'a> = (Key<'a>, BackupMetadata);
 
 		let last_possible_key = (user_id, u64::MAX);
 		self.db
-			.backupid_algorithm
+			.backupid_metadata
 			.rev_stream_from(&last_possible_key)
 			.ignore_err()
 			.ready_take_while(|((user_id_, _), _): &KeyVal<'_>| *user_id_ == user_id)
-			.map(|((_, version), algorithm): KeyVal<'_>| (version.to_owned(), algorithm))
+			.map(|((_, version), metadata): KeyVal<'_>| (version.to_owned(), metadata))
 			.next()
 			.await
 			.ok_or_else(|| err!(Request(NotFound("No backup found"))))
 	}
 
-	pub async fn get_backup(
-		&self,
-		user_id: &UserId,
-		version: &str,
-	) -> Result<Raw<BackupAlgorithm>> {
+	pub async fn get_backup(&self, user_id: &UserId, version: &str) -> Result<BackupMetadata> {
 		let key = (user_id, version);
-		self.db.backupid_algorithm.qry(&key).await.deserialized()
+		self.db.backupid_metadata.qry(&key).await.deserialized()
 	}
 
 	pub async fn add_key(
@@ -149,42 +164,33 @@ impl Service {
 		room_id: &RoomId,
 		session_id: &str,
 		key_data: &Raw<KeyBackupData>,
-	) -> Result<()> {
-		let key = (user_id, version);
-		if self.db.backupid_algorithm.qry(&key).await.is_err() {
-			return Err!(Request(NotFound("Tried to update nonexistent backup.")));
+	) -> Result<(u64, u64)> {
+		let _lock = self.mutex.lock(user_id).await;
+
+		let backup_key = (user_id, version);
+		let mut metadata: BackupMetadata = self
+			.db
+			.backupid_metadata
+			.qry(&backup_key)
+			.await
+			.deserialized()
+			.map_err(|_| err!(Request(NotFound("Tried to update nonexistent backup."))))?;
+
+		let session_key = (user_id, version, room_id, session_id);
+		let is_new = !self.db.backupkeyid_backup.contains(&session_key).await;
+
+		metadata.etag = self.services.globals.next_count()?;
+		if is_new {
+			metadata.count = metadata.count.saturating_add(1);
 		}
 
-		let count = self.services.globals.next_count().unwrap();
-		self.db.backupid_etag.put(key, count);
-
-		let key = (user_id, version, room_id, session_id);
+		let _cork = self.db.db.cork_and_flush();
 		self.db
 			.backupkeyid_backup
-			.put_raw(key, key_data.json().get());
+			.put_raw(session_key, key_data.json().get());
+		self.db.backupid_metadata.put(backup_key, Json(&metadata));
 
-		Ok(())
-	}
-
-	pub async fn count_keys(&self, user_id: &UserId, version: &str) -> usize {
-		let prefix = (user_id, version);
-		self.db
-			.backupkeyid_backup
-			.keys_prefix_raw(&prefix)
-			.count()
-			.await
-	}
-
-	pub async fn get_etag(&self, user_id: &UserId, version: &str) -> String {
-		let key = (user_id, version);
-		self.db
-			.backupid_etag
-			.qry(&key)
-			.await
-			.deserialized::<u64>()
-			.as_ref()
-			.map(ToString::to_string)
-			.expect("Backup has no etag.")
+		Ok((metadata.count, metadata.etag))
 	}
 
 	pub async fn get_all(
@@ -247,7 +253,21 @@ impl Service {
 		self.db.backupkeyid_backup.qry(&key).await.deserialized()
 	}
 
-	pub async fn delete_all_keys(&self, user_id: &UserId, version: &str) {
+	pub async fn delete_all_keys(&self, user_id: &UserId, version: &str) -> Result<(u64, u64)> {
+		let _lock = self.mutex.lock(user_id).await;
+
+		let backup_key = (user_id, version);
+		let mut metadata: BackupMetadata = self
+			.db
+			.backupid_metadata
+			.qry(&backup_key)
+			.await
+			.deserialized()
+			.map_err(|_| {
+				err!(Request(NotFound("Key backup does not exist at version {version:?}")))
+			})?;
+
+		let _cork = self.db.db.cork_and_flush();
 		let key = (user_id, version, Interfix);
 		self.db
 			.backupkeyid_backup
@@ -255,9 +275,37 @@ impl Service {
 			.ignore_err()
 			.ready_for_each(|outdated_key| self.db.backupkeyid_backup.remove(outdated_key))
 			.await;
+
+		if metadata.count > 0 {
+			metadata.count = 0;
+			metadata.etag = self.services.globals.next_count()?;
+			self.db.backupid_metadata.put(backup_key, Json(&metadata));
+		}
+
+		Ok((metadata.count, metadata.etag))
 	}
 
-	pub async fn delete_room_keys(&self, user_id: &UserId, version: &str, room_id: &RoomId) {
+	pub async fn delete_room_keys(
+		&self,
+		user_id: &UserId,
+		version: &str,
+		room_id: &RoomId,
+	) -> Result<(u64, u64)> {
+		let _lock = self.mutex.lock(user_id).await;
+
+		let backup_key = (user_id, version);
+		let mut metadata: BackupMetadata = self
+			.db
+			.backupid_metadata
+			.qry(&backup_key)
+			.await
+			.deserialized()
+			.map_err(|_| {
+				err!(Request(NotFound("Key backup does not exist at version {version:?}")))
+			})?;
+
+		let _cork = self.db.db.cork_and_flush();
+		let mut deleted = 0_u64;
 		let key = (user_id, version, room_id, Interfix);
 		self.db
 			.backupkeyid_backup
@@ -265,8 +313,17 @@ impl Service {
 			.ignore_err()
 			.ready_for_each(|outdated_key| {
 				self.db.backupkeyid_backup.remove(outdated_key);
+				deleted = deleted.saturating_add(1);
 			})
 			.await;
+
+		if deleted > 0 {
+			metadata.count = metadata.count.saturating_sub(deleted);
+			metadata.etag = self.services.globals.next_count()?;
+			self.db.backupid_metadata.put(backup_key, Json(&metadata));
+		}
+
+		Ok((metadata.count, metadata.etag))
 	}
 
 	pub async fn delete_room_key(
@@ -275,15 +332,29 @@ impl Service {
 		version: &str,
 		room_id: &RoomId,
 		session_id: &str,
-	) {
+	) -> Result<(u64, u64)> {
+		let _lock = self.mutex.lock(user_id).await;
+
+		let backup_key = (user_id, version);
+		let mut metadata: BackupMetadata = self
+			.db
+			.backupid_metadata
+			.qry(&backup_key)
+			.await
+			.deserialized()
+			.map_err(|_| {
+				err!(Request(NotFound("Key backup does not exist at version {version:?}")))
+			})?;
+
 		let key = (user_id, version, room_id, session_id);
-		self.db
-			.backupkeyid_backup
-			.keys_prefix_raw(&key)
-			.ignore_err()
-			.ready_for_each(|outdated_key| {
-				self.db.backupkeyid_backup.remove(outdated_key);
-			})
-			.await;
+		if self.db.backupkeyid_backup.contains(&key).await {
+			let _cork = self.db.db.cork_and_flush();
+			self.db.backupkeyid_backup.del(key);
+			metadata.count = metadata.count.saturating_sub(1);
+			metadata.etag = self.services.globals.next_count()?;
+			self.db.backupid_metadata.put(backup_key, Json(&metadata));
+		}
+
+		Ok((metadata.count, metadata.etag))
 	}
 }
