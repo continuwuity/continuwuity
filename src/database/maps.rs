@@ -325,6 +325,7 @@ pub(super) static MAPS: &[Descriptor] = &[
 		name: "shorteventid_authchain",
 		cache_disp: CacheDisp::Unique,
 		key_size_hint: Some(8),
+		val_size_hint: Some(48),
 		..descriptor::SEQUENTIAL
 	},
 	Descriptor {
@@ -351,7 +352,7 @@ pub(super) static MAPS: &[Descriptor] = &[
 		name: "shortstatekey_statekey",
 		cache_disp: CacheDisp::Unique,
 		key_size_hint: Some(8),
-		val_size_hint: Some(1016),
+		val_size_hint: Some(120),
 		..descriptor::RANDOM_SMALL
 	},
 	Descriptor {
@@ -372,7 +373,7 @@ pub(super) static MAPS: &[Descriptor] = &[
 	Descriptor {
 		name: "statekey_shortstatekey",
 		cache_disp: CacheDisp::Unique,
-		key_size_hint: Some(1016),
+		key_size_hint: Some(120),
 		val_size_hint: Some(8),
 		..descriptor::RANDOM
 	},

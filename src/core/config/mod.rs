@@ -368,7 +368,7 @@ pub struct Config {
 	/// This caps the capacity of cached event_data referenced
 	/// by server_name.
 	///
-	/// This defaults to 500,000 + (100,000 * CPU core count)
+	/// This defaults to 16,384 + (4,096 * CPU core count)
 	///
 	/// default: varies by system
 	#[serde(default = "default_servernameevent_data_cache_capacity")]
@@ -3186,7 +3186,7 @@ fn default_statekeyshort_cache_capacity() -> u32 {
 }
 
 fn default_servernameevent_data_cache_capacity() -> u32 {
-	parallelism_scaled_u32(100_000).saturating_add(500_000)
+	parallelism_scaled_u32(4_096).saturating_add(16_384)
 }
 
 fn default_stateinfo_cache_capacity() -> u32 { parallelism_scaled_u32(100) }
