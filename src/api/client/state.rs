@@ -2,7 +2,9 @@
 mod tests;
 use axum::extract::State;
 use conduwuit::{
-	Err, Result, err,
+	Err, Result,
+	client_ip::ClientIp,
+	err,
 	matrix::{
 		Event,
 		pdu::{PartialPdu, sticky},
@@ -18,7 +20,7 @@ use ruma::{
 };
 use serde_json::{json, value::to_raw_value};
 
-use crate::{Ruma, RumaResponse, client_ip::ClientIp};
+use crate::{Ruma, RumaResponse};
 
 /// # `PUT /_matrix/client/*/rooms/{roomId}/state/{eventType}/{stateKey}`
 ///
