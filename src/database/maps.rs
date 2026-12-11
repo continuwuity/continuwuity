@@ -35,10 +35,14 @@ pub(super) static MAPS: &[Descriptor] = &[
 	},
 	Descriptor {
 		name: "backupid_algorithm",
-		..descriptor::RANDOM_SMALL
+		..descriptor::DROPPED
 	},
 	Descriptor {
 		name: "backupid_etag",
+		..descriptor::DROPPED
+	},
+	Descriptor {
+		name: "backupid_metadata",
 		..descriptor::RANDOM_SMALL
 	},
 	Descriptor {
