@@ -332,11 +332,6 @@ default-features = false
 [workspace.dependencies.itertools]
 version = "0.15.0"
 
-# to parse user-friendly time durations in admin commands
-#TODO: overlaps chrono?
-[workspace.dependencies.cyborgtime]
-version = "2.1.1"
-
 # used for MPSC channels
 [workspace.dependencies.loole]
 version = "0.6.0"

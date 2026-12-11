@@ -51,7 +51,9 @@ pub fn timepoint_from_now(duration: Duration) -> Result<SystemTime> {
 
 #[inline]
 pub fn parse_duration(duration: &str) -> Result<Duration> {
-	cyborgtime::parse_duration(duration)
+	use jiff::fmt::friendly::SpanParser;
+	SpanParser::new()
+		.parse_unsigned_duration(duration)
 		.map_err(|error| err!("'{duration:?}' is not a valid duration string: {error:?}"))
 }
 
