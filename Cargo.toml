@@ -718,7 +718,7 @@ lto = "thin"
 # release profile with debug symbols
 [profile.release-debuginfo]
 inherits = "release"
-debug = "full"
+debug = "line-tables-only"
 strip = "none"
 
 [profile.release-high-perf]
