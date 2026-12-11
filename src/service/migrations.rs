@@ -1504,7 +1504,7 @@ async fn consistency_check_extremity_tracker(services: &Services) -> Result {
 	Ok(())
 }
 
-async fn migrate_backupid_metadata(services: &Services) -> Result {
+pub(crate) async fn migrate_backupid_metadata(services: &Services) -> Result {
 	type BackupKey<'a> = (OwnedUserId, &'a str);
 	type SessionKey<'a> = (OwnedUserId, &'a str, Ignore, Ignore);
 
@@ -1519,7 +1519,8 @@ async fn migrate_backupid_metadata(services: &Services) -> Result {
 		.keys::<SessionKey<'_>>()
 		.ignore_err()
 		.ready_for_each(|(user_id, version, ..)| {
-			*counts.entry((user_id, version.to_owned())).or_default() += 1;
+			let count = counts.entry((user_id, version.to_owned())).or_default();
+			*count = count.saturating_add(1);
 		})
 		.await;
 

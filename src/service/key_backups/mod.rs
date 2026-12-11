@@ -18,6 +18,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Dep, globals};
 
+#[cfg(test)]
+mod tests;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BackupMetadata {
 	pub algorithm: Raw<BackupAlgorithm>,
