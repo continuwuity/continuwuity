@@ -82,11 +82,11 @@ impl Service {
 				 finish admin account recovery! You will be logged out of the server service \
 				 account when you finish."
 			);
-			Ok(())
 		} else {
-			// logs out any users still in the server service account and
-			// removes sessions
-			self.services.users.deactivate_account(server_user).await
+			// Remove all sessions for the server user.
+			self.services.users.remove_all_devices(server_user).await;
 		}
+
+		Ok(())
 	}
 }
