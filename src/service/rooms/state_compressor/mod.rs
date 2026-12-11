@@ -1,5 +1,7 @@
 mod compressed_state;
 mod layered_state;
+#[cfg(test)]
+mod tests;
 
 use std::{
 	collections::HashMap,
