@@ -4,7 +4,7 @@ use std::iter::once;
 
 use ruma::{RoomVersionId, api::client::discovery::get_capabilities::v3::RoomVersionStability};
 
-use crate::{at, is_equal_to};
+use crate::{at, config::experiments::ToggledExperiment, is_equal_to};
 
 /// Supported and stable room versions
 pub const STABLE_ROOM_VERSIONS: &[RoomVersionId] = &[
@@ -19,31 +19,41 @@ pub const STABLE_ROOM_VERSIONS: &[RoomVersionId] = &[
 
 /// Experimental, partially supported room versions
 pub const UNSTABLE_ROOM_VERSIONS: &[RoomVersionId] =
-	&[RoomVersionId::V3, RoomVersionId::V4, RoomVersionId::V5];
+	&[RoomVersionId::V3, RoomVersionId::V4, RoomVersionId::V5, RoomVersionId::MSC4600];
 
 type RoomVersion = (RoomVersionId, RoomVersionStability);
 
 impl crate::Server {
-	#[inline]
 	pub fn supported_room_version(&self, version: &RoomVersionId) -> bool {
 		self.supported_room_versions().any(is_equal_to!(*version))
 	}
 
-	#[inline]
 	pub fn supported_room_versions(&self) -> impl Iterator<Item = RoomVersionId> + '_ {
 		Self::available_room_versions()
-			.filter(|(_, stability)| self.supported_stability(stability))
+			.filter(|(version, stability)| self.version_is_enabled(version, stability))
 			.map(at!(0))
 	}
 
-	#[inline]
 	pub fn available_room_versions() -> impl Iterator<Item = RoomVersion> {
 		available_room_versions()
 	}
 
-	#[inline]
-	fn supported_stability(&self, stability: &RoomVersionStability) -> bool {
-		self.config.allow_unstable_room_versions || *stability == RoomVersionStability::Stable
+	fn version_is_enabled(
+		&self,
+		version: &RoomVersionId,
+		stability: &RoomVersionStability,
+	) -> bool {
+		if *stability == RoomVersionStability::Stable {
+			true
+		} else if self.config.allow_unstable_room_versions {
+			if *version == RoomVersionId::MSC4600 {
+				self.config.experiments.msc4600.is_enabled()
+			} else {
+				true
+			}
+		} else {
+			false
+		}
 	}
 }
 

@@ -172,6 +172,25 @@ pub struct Experiments {
 	/// default: false
 	#[serde(default)]
 	pub msc4563: SimpleExperiment,
+
+	/// MSC4600: Requiring remote signatures on invites
+	///
+	/// Introduces a new room version with stricter signature requirements for
+	/// invite events. Enabling this feature _and_ the
+	/// `allow_unstable_room_versions` config option will allow rooms to be
+	/// created using the unstable `org.continuwuity.msc4600` room version.
+	///
+	/// Note that the unstable room version is _not_ the final room version that
+	/// MSC4600 will be integrated into, and that support for these rooms will
+	/// likely be dropped once MSC4600 is stable. Therefore, you should not use
+	/// rooms created with the unstable room version for anything except testing
+	/// the MSC's changes.
+	///
+	/// https://github.com/matrix-org/matrix-spec-proposals/pull/4600
+	///
+	/// default: false
+	#[serde(default)]
+	pub msc4600: SimpleExperiment,
 }
 
 /// Represents a "simple" experiment, which is either disabled or enabled.
