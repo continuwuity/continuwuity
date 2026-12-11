@@ -2,14 +2,15 @@ use std::collections::HashSet;
 
 use conduwuit::{Err, Result, error, info, pdu::PartialPdu};
 use ruma::{
-	OwnedServerName, RoomId, UserId,
+	OwnedRoomId, OwnedServerName, OwnedUserId, RoomId, UserId,
 	api::federation::membership::{RawStrippedState, create_knock_event, prepare_knock_event},
+	assign,
 	events::room::member::MembershipState,
 };
 
-use crate::{
-	impl_membership_event_template_route,
-	rooms::membership::{RemoteMembershipEvent, RemoteMembershipState},
+use crate::rooms::membership::{
+	MembershipEventTemplateRequest, MembershipEventTemplateResponse, RemoteMembershipEvent,
+	RemoteMembershipState,
 };
 
 impl super::Service {
@@ -197,4 +198,20 @@ impl super::Service {
 	}
 }
 
-impl_membership_event_template_route!(prepare_knock_event::v1);
+impl MembershipEventTemplateRequest for prepare_knock_event::v1::Request {
+	fn create_request(
+		room_id: OwnedRoomId,
+		user_id: OwnedUserId,
+		supported_room_versions: Vec<ruma::RoomVersionId>,
+	) -> Self {
+		assign!(Self::new(room_id, user_id), { ver: supported_room_versions })
+	}
+}
+
+impl MembershipEventTemplateResponse for prepare_knock_event::v1::Response {
+	fn decompose_response(
+		self,
+	) -> (Option<ruma::RoomVersionId>, Box<serde_json::value::RawValue>) {
+		(Some(self.room_version), self.event)
+	}
+}

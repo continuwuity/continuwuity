@@ -3,13 +3,15 @@ use std::collections::HashSet;
 use conduwuit::{Err, Pdu, Result, err, error, info, pdu::PartialPdu, warn};
 use futures::{StreamExt, join};
 use ruma::{
-	OwnedServerName, RoomId, UserId,
+	OwnedRoomId, OwnedServerName, OwnedUserId, RoomId, UserId,
 	api::federation::membership::{create_leave_event, prepare_leave_event},
 	assign,
 	events::room::member::{MembershipState, RoomMemberEventContent},
 };
 
-use crate::{impl_membership_event_template_route, rooms::membership::RemoteMembershipEvent};
+use crate::rooms::membership::{
+	MembershipEventTemplateRequest, MembershipEventTemplateResponse, RemoteMembershipEvent,
+};
 
 impl super::Service {
 	/// Make a local user leave a room, rescind a knock, or reject an
@@ -218,4 +220,20 @@ impl super::Service {
 	}
 }
 
-impl_membership_event_template_route!(legacy prepare_leave_event::v1);
+impl MembershipEventTemplateRequest for prepare_leave_event::v1::Request {
+	fn create_request(
+		room_id: OwnedRoomId,
+		user_id: OwnedUserId,
+		_supported_room_versions: Vec<ruma::RoomVersionId>,
+	) -> Self {
+		Self::new(room_id, user_id)
+	}
+}
+
+impl MembershipEventTemplateResponse for prepare_leave_event::v1::Response {
+	fn decompose_response(
+		self,
+	) -> (Option<ruma::RoomVersionId>, Box<serde_json::value::RawValue>) {
+		(self.room_version, self.event)
+	}
+}
