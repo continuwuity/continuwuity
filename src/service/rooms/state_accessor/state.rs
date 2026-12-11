@@ -1,4 +1,4 @@
-use std::{borrow::Borrow, ops::Deref, sync::Arc};
+use std::borrow::Borrow;
 
 use conduwuit::{
 	Pdu, Result, at, err,
@@ -22,7 +22,7 @@ use serde::Deserialize;
 
 use crate::rooms::{
 	short::{ShortEventId, ShortStateHash, ShortStateKey},
-	state_compressor::{CompressedState, compress_state_event, parse_compressed_state_event},
+	state_compressor::{CompressedState, parse_compressed_state_event},
 };
 
 impl super::Service {
@@ -117,11 +117,8 @@ impl super::Service {
 		shortstatehash: ShortStateHash,
 		shortstatekey: ShortStateKey,
 	) -> bool {
-		let start = compress_state_event(shortstatekey, 0);
-		let end = compress_state_event(shortstatekey, u64::MAX);
-
 		self.load_full_state(shortstatehash)
-			.map_ok(|full_state| full_state.range(start..=end).next().copied())
+			.map_ok(|full_state| full_state.get_by_shortstatekey(shortstatekey))
 			.await
 			.flat_ok()
 			.is_some()
@@ -178,14 +175,10 @@ impl super::Service {
 			.get_shortstatekey(event_type, state_key)
 			.await?;
 
-		let start = compress_state_event(shortstatekey, 0);
-		let end = compress_state_event(shortstatekey, u64::MAX);
 		self.load_full_state(shortstatehash)
 			.map_ok(|full_state| {
 				full_state
-					.range(start..=end)
-					.next()
-					.copied()
+					.get_by_shortstatekey(shortstatekey)
 					.map(parse_compressed_state_event)
 					.map(at!(1))
 					.ok_or(err!(Request(NotFound("Not found in room state"))))
@@ -308,7 +301,7 @@ impl super::Service {
 
 		Ok(full_state_b
 			.difference(&full_state_a)
-			.copied()
+			.into_iter()
 			.map(parse_compressed_state_event)
 			.collect())
 	}
@@ -387,7 +380,6 @@ impl super::Service {
 		self.load_full_state(shortstatehash)
 			.map_ok(|full_state| {
 				full_state
-					.deref()
 					.iter()
 					.copied()
 					.map(parse_compressed_state_event)
@@ -400,10 +392,7 @@ impl super::Service {
 	}
 
 	/// Loads the full state for a state snapshot
-	async fn load_full_state(
-		&self,
-		shortstatehash: ShortStateHash,
-	) -> Result<Arc<CompressedState>> {
+	async fn load_full_state(&self, shortstatehash: ShortStateHash) -> Result<CompressedState> {
 		self.services
 			.state_compressor
 			.load_shortstatehash_info(shortstatehash)

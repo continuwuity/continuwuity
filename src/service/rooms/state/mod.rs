@@ -100,8 +100,8 @@ impl Service {
 		&self,
 		room_id: &RoomId,
 		shortstatehash: u64,
-		statediffnew: Arc<CompressedState>,
-		_statediffremoved: Arc<CompressedState>,
+		statediffnew: CompressedState,
+		_statediffremoved: CompressedState,
 		state_lock: &RoomMutexGuard,
 	) -> Result {
 		let event_ids = statediffnew
@@ -155,7 +155,7 @@ impl Service {
 		&self,
 		event_id: &EventId,
 		room_id: &RoomId,
-		state_ids_compressed: Arc<CompressedState>,
+		state_ids_compressed: CompressedState,
 	) -> Result<ShortStateHash> {
 		const KEY_LEN: usize = size_of::<ShortEventId>();
 		const VAL_LEN: usize = size_of::<ShortStateHash>();
@@ -170,50 +170,41 @@ impl Service {
 
 		let state_hash = calculate_hash(state_ids_compressed.iter().map(|s| &s[..]));
 
-		let shortstatehash =
-			if let Ok(existing) = self.services.short.get_shortstatehash(&state_hash).await {
-				existing
-			} else {
-				let states_parents = match previous_shortstatehash {
-					| Ok(p) =>
-						self.services
-							.state_compressor
-							.load_shortstatehash_info(p)
-							.await?,
-					| _ => Vec::new(),
-				};
-
-				let (statediffnew, statediffremoved) =
-					if let Some(parent_stateinfo) = states_parents.last() {
-						let statediffnew: CompressedState = state_ids_compressed
-							.difference(&parent_stateinfo.full_state)
-							.copied()
-							.collect();
-
-						let statediffremoved: CompressedState = parent_stateinfo
-							.full_state
-							.difference(&state_ids_compressed)
-							.copied()
-							.collect();
-
-						(Arc::new(statediffnew), Arc::new(statediffremoved))
-					} else {
-						(state_ids_compressed, Arc::new(CompressedState::new()))
-					};
-
-				let new_shortstatehash = self.services.globals.next_count()?;
-				self.services.state_compressor.save_state_from_diff(
-					new_shortstatehash,
-					statediffnew,
-					statediffremoved,
-					1_000_000, // high number because no state will be based on this one
-					states_parents,
-				)?;
-				self.services
-					.short
-					.set_shortstatehash(&state_hash, new_shortstatehash);
-				new_shortstatehash
+		let shortstatehash = if let Ok(existing) =
+			self.services.short.get_shortstatehash(&state_hash).await
+		{
+			existing
+		} else {
+			let states_parents = match previous_shortstatehash {
+				| Ok(p) =>
+					self.services
+						.state_compressor
+						.load_shortstatehash_info(p)
+						.await?,
+				| _ => Vec::new(),
 			};
+
+			let (statediffnew, statediffremoved) = if let Some(parent_stateinfo) =
+				states_parents.last()
+			{
+				CompressedState::diff_pair(&parent_stateinfo.full_state, &state_ids_compressed)
+			} else {
+				(state_ids_compressed, CompressedState::empty())
+			};
+
+			let new_shortstatehash = self.services.globals.next_count()?;
+			self.services.state_compressor.save_state_from_diff(
+				new_shortstatehash,
+				statediffnew,
+				statediffremoved,
+				1_000_000, // high number because no state will be based on this one
+				states_parents,
+			)?;
+			self.services
+				.short
+				.set_shortstatehash(&state_hash, new_shortstatehash);
+			new_shortstatehash
+		};
 
 		self.db
 			.shorteventid_shortstatehash
@@ -267,31 +258,24 @@ impl Service {
 					.compress_state_event(shortstatekey, &new_pdu.event_id)
 					.await;
 
-				let replaces = states_parents.last().map_or_default(|info| {
-					info.full_state
-						.iter()
-						.find(|bytes| bytes.starts_with(&shortstatekey.to_be_bytes()))
-				});
+				let replaces = states_parents
+					.last()
+					.and_then(|info| info.full_state.get_by_shortstatekey(shortstatekey));
 
-				if Some(&new) == replaces {
+				if Some(new) == replaces {
 					return Ok(previous_shortstatehash.expect("must exist"));
 				}
 
 				// TODO: statehash with deterministic inputs
 				let shortstatehash = self.services.globals.next_count()?;
 
-				let mut statediffnew = CompressedState::new();
-				statediffnew.insert(new);
-
-				let mut statediffremoved = CompressedState::new();
-				if let Some(replaces) = replaces {
-					statediffremoved.insert(*replaces);
-				}
+				let statediffnew = CompressedState::from_single(new);
+				let statediffremoved = replaces.map_or_default(CompressedState::from_single);
 
 				self.services.state_compressor.save_state_from_diff(
 					shortstatehash,
-					Arc::new(statediffnew),
-					Arc::new(statediffremoved),
+					statediffnew,
+					statediffremoved,
 					2,
 					states_parents,
 				)?;

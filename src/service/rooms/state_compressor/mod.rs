@@ -1,5 +1,7 @@
+mod compressed_state;
+
 use std::{
-	collections::{BTreeSet, HashMap},
+	collections::HashMap,
 	fmt::{Debug, Write},
 	mem::size_of,
 	sync::Arc,
@@ -17,6 +19,8 @@ use futures::{Stream, StreamExt};
 use lru_cache::LruCache;
 use ruma::{EventId, RoomId};
 
+pub use self::compressed_state::CompressedState;
+use self::compressed_state::{apply_diff, merge_diff_layers};
 use crate::{
 	Dep, globals, rooms,
 	rooms::short::{ShortEventId, ShortId, ShortStateHash, ShortStateKey},
@@ -41,30 +45,29 @@ struct Data {
 #[derive(Clone)]
 struct StateDiff {
 	parent: Option<ShortStateHash>,
-	added: Arc<CompressedState>,
-	removed: Arc<CompressedState>,
+	added: CompressedState,
+	removed: CompressedState,
 }
 
 #[derive(Clone, Default)]
 pub struct ShortStateInfo {
 	pub shortstatehash: ShortStateHash,
-	pub full_state: Arc<CompressedState>,
-	pub added: Arc<CompressedState>,
-	pub removed: Arc<CompressedState>,
+	pub full_state: CompressedState,
+	pub added: CompressedState,
+	pub removed: CompressedState,
 }
 
 #[derive(Clone, Default)]
 pub struct HashSetCompressStateEvent {
 	pub shortstatehash: ShortStateHash,
-	pub added: Arc<CompressedState>,
-	pub removed: Arc<CompressedState>,
+	pub added: CompressedState,
+	pub removed: CompressedState,
 }
 
 type StateInfoLruCache = LruCache<ShortStateHash, ShortStateInfoVec>;
 type ShortStateInfoVec = Vec<ShortStateInfo>;
 type ParentStatesVec = Vec<ShortStateInfo>;
 
-pub type CompressedState = BTreeSet<CompressedStateEvent>;
 pub type CompressedStateEvent = [u8; 2 * size_of::<ShortId>()];
 
 #[async_trait]
@@ -93,7 +96,7 @@ impl crate::Service for Service {
 				HashMap::new(),
 				|mut ents, ssi| {
 					for cs in &[&ssi.added, &ssi.removed, &ssi.full_state] {
-						ents.insert(Arc::as_ptr(cs), compressed_state_size(cs));
+						ents.insert(cs.alloc_ptr(), cs.byte_size());
 					}
 
 					ents
@@ -167,19 +170,13 @@ impl Service {
 		let mut stack = Box::pin(self.load_shortstatehash_info(parent)).await?;
 		let top = stack.last().expect("at least one frame");
 
-		let mut full_state = (*top.full_state).clone();
-		full_state.extend(added.iter().copied());
-
-		let removed = (*removed).clone();
-		for r in &removed {
-			full_state.remove(r);
-		}
+		let full_state = apply_diff(&top.full_state, &added, &removed);
 
 		stack.push(ShortStateInfo {
 			shortstatehash,
+			full_state,
 			added,
-			removed: Arc::new(removed),
-			full_state: Arc::new(full_state),
+			removed,
 		});
 
 		Ok(stack)
@@ -245,8 +242,8 @@ impl Service {
 	pub fn save_state_from_diff(
 		&self,
 		shortstatehash: ShortStateHash,
-		statediffnew: Arc<CompressedState>,
-		statediffremoved: Arc<CompressedState>,
+		statediffnew: CompressedState,
+		statediffremoved: CompressedState,
 		diff_to_sibling: usize,
 		mut parent_states: ParentStatesVec,
 	) -> Result {
@@ -259,31 +256,17 @@ impl Service {
 			// To many layers, we have to go deeper
 			let parent = parent_states.pop().expect("parent must have a state");
 
-			let mut parent_new = (*parent.added).clone();
-			let mut parent_removed = (*parent.removed).clone();
-
-			for removed in statediffremoved.iter() {
-				if !parent_new.remove(removed) {
-					// It was not added in the parent and we removed it
-					parent_removed.insert(*removed);
-				}
-				// Else it was added in the parent and we removed it again. We
-				// can forget this change
-			}
-
-			for new in statediffnew.iter() {
-				if !parent_removed.remove(new) {
-					// It was not touched in the parent and we added it
-					parent_new.insert(*new);
-				}
-				// Else it was removed in the parent and we added it again. We
-				// can forget this change
-			}
+			let (parent_new, parent_removed) = merge_diff_layers(
+				&parent.added,
+				&parent.removed,
+				&statediffnew,
+				&statediffremoved,
+			);
 
 			self.save_state_from_diff(
 				shortstatehash,
-				Arc::new(parent_new),
-				Arc::new(parent_removed),
+				parent_new,
+				parent_removed,
 				diffsum,
 				parent_states,
 			)?;
@@ -313,31 +296,17 @@ impl Service {
 
 		if checked!(diffsum * diffsum)? >= checked!(2 * diff_to_sibling * parent_diff)? {
 			// Diff too big, we replace above layer(s)
-			let mut parent_new = (*parent.added).clone();
-			let mut parent_removed = (*parent.removed).clone();
-
-			for removed in statediffremoved.iter() {
-				if !parent_new.remove(removed) {
-					// It was not added in the parent and we removed it
-					parent_removed.insert(*removed);
-				}
-				// Else it was added in the parent and we removed it again. We
-				// can forget this change
-			}
-
-			for new in statediffnew.iter() {
-				if !parent_removed.remove(new) {
-					// It was not touched in the parent and we added it
-					parent_new.insert(*new);
-				}
-				// Else it was removed in the parent and we added it again. We
-				// can forget this change
-			}
+			let (parent_new, parent_removed) = merge_diff_layers(
+				&parent.added,
+				&parent.removed,
+				&statediffnew,
+				&statediffremoved,
+			);
 
 			self.save_state_from_diff(
 				shortstatehash,
-				Arc::new(parent_new),
-				Arc::new(parent_removed),
+				parent_new,
+				parent_removed,
 				diffsum,
 				parent_states,
 			)?;
@@ -358,7 +327,7 @@ impl Service {
 	pub async fn save_state(
 		&self,
 		room_id: &RoomId,
-		new_state_ids_compressed: Arc<CompressedState>,
+		new_state_ids_compressed: CompressedState,
 	) -> Result<HashSetCompressStateEvent> {
 		let previous_shortstatehash = self
 			.services
@@ -389,23 +358,13 @@ impl Service {
 			ShortStateInfoVec::new()
 		};
 
-		let (statediffnew, statediffremoved) =
-			if let Some(parent_stateinfo) = states_parents.last() {
-				let statediffnew: CompressedState = new_state_ids_compressed
-					.difference(&parent_stateinfo.full_state)
-					.copied()
-					.collect();
-
-				let statediffremoved: CompressedState = parent_stateinfo
-					.full_state
-					.difference(&new_state_ids_compressed)
-					.copied()
-					.collect();
-
-				(Arc::new(statediffnew), Arc::new(statediffremoved))
-			} else {
-				(new_state_ids_compressed, Arc::new(CompressedState::new()))
-			};
+		let (statediffnew, statediffremoved) = if let Some(parent_stateinfo) =
+			states_parents.last()
+		{
+			CompressedState::diff_pair(&parent_stateinfo.full_state, &new_state_ids_compressed)
+		} else {
+			(new_state_ids_compressed, CompressedState::empty())
+		};
 
 		let new_shortstatehash = if let Some(existing) = existing {
 			existing
@@ -454,11 +413,13 @@ impl Service {
 			.take_if(|parent| *parent != 0);
 
 		debug_assert!(value.len().is_multiple_of(STRIDE), "value not aligned to stride");
-		let _num_values = value.len() / STRIDE;
+		let max_entries = value.len().saturating_sub(STRIDE) / (2 * STRIDE);
 
 		let mut add_mode = true;
-		let mut added = CompressedState::new();
-		let mut removed = CompressedState::new();
+		let mut added = Vec::with_capacity(max_entries);
+		let mut removed = Vec::new();
+		let mut added_sorted = true;
+		let mut removed_sorted = true;
 
 		let mut i = STRIDE;
 		while let Some(v) = value.get(i..expected!(i + 2 * STRIDE)) {
@@ -467,19 +428,37 @@ impl Service {
 				i = expected!(i + STRIDE);
 				continue;
 			}
+			let ev: CompressedStateEvent = v.try_into()?;
 			if add_mode {
-				added.insert(v.try_into()?);
+				if let Some(prev) = added.last()
+					&& *prev >= ev
+				{
+					added_sorted = false;
+				}
+				added.push(ev);
 			} else {
-				removed.insert(v.try_into()?);
+				if let Some(prev) = removed.last()
+					&& *prev >= ev
+				{
+					removed_sorted = false;
+				}
+				removed.push(ev);
 			}
 			i = expected!(i + 2 * STRIDE);
 		}
 
-		Ok(StateDiff {
-			parent,
-			added: Arc::new(added),
-			removed: Arc::new(removed),
-		})
+		let added = if added_sorted {
+			CompressedState::from_sorted_vec(added)
+		} else {
+			CompressedState::from_unsorted(added)
+		};
+		let removed = if removed_sorted {
+			CompressedState::from_sorted_vec(removed)
+		} else {
+			CompressedState::from_unsorted(removed)
+		};
+
+		Ok(StateDiff { parent, added, removed })
 	}
 
 	/// Stores a new state diff with a shortstatehash.
@@ -542,12 +521,4 @@ pub fn parse_compressed_state_event(
 	let shorteventid = u64_from_u8(&compressed_event[size_of::<ShortStateKey>()..]);
 
 	(shortstatekey, shorteventid)
-}
-
-/// Gets the size of a compressed state group.
-fn compressed_state_size(compressed_state: &CompressedState) -> usize {
-	compressed_state
-		.len()
-		.checked_mul(size_of::<CompressedStateEvent>())
-		.expect("CompressedState size overflow")
 }

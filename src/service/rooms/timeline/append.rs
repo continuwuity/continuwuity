@@ -1,7 +1,6 @@
 use std::{
 	collections::{BTreeMap, HashMap, HashSet, VecDeque},
 	iter::once,
-	sync::Arc,
 };
 
 use conduwuit::{
@@ -63,12 +62,12 @@ impl super::Service {
 		let room_id = pdu.room_id_or_hash();
 
 		let sb = state_before.iter().map(|(ssk, eid)| (ssk, eid.as_ref()));
-		let state_ids_compressed: Arc<CompressedState> = self
+		let state_ids_compressed = self
 			.services
 			.state_compressor
 			.compress_state_events(sb)
-			.collect()
-			.map(Arc::new)
+			.collect::<Vec<_>>()
+			.map(CompressedState::from_unsorted)
 			.await;
 
 		// We append to state before appending the pdu, so we don't have a

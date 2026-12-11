@@ -639,12 +639,13 @@ impl Service {
 
 		let cork = self.services.db.cork_and_flush();
 		info!("Compressing state from send_join");
-		let compressed: CompressedState = self
+		let compressed: Vec<_> = self
 			.services
 			.state_compressor
 			.compress_state_events(state.iter().map(|(ssk, eid)| (ssk, eid.as_ref())))
 			.collect()
 			.await;
+		let compressed = CompressedState::from_unsorted(compressed);
 
 		debug!("Saving compressed state");
 		let HashSetCompressStateEvent {
@@ -654,7 +655,7 @@ impl Service {
 		} = self
 			.services
 			.state_compressor
-			.save_state(room_id, Arc::new(compressed))
+			.save_state(room_id, compressed)
 			.await?;
 
 		debug!("Forcing state for new room");
