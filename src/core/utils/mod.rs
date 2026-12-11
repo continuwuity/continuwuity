@@ -1,6 +1,7 @@
 pub mod arrayvec;
 pub mod bool;
 pub mod bytes;
+pub mod client_ip;
 pub mod content_disposition;
 pub mod debug;
 pub mod defer;

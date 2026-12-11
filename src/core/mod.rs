@@ -29,7 +29,7 @@ pub use parking_lot::{
 	RwLockWriteGuard as SyncRwLockWriteGuard,
 };
 pub use server::Server;
-pub use utils::{result, result::Result};
+pub use utils::{client_ip, result, result::Result};
 
 pub use crate as conduwuit_core;
 

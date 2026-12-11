@@ -2,7 +2,9 @@ use std::collections::BTreeMap;
 
 use axum::extract::State;
 use conduwuit::{
-	Err, Result, err,
+	Err, Result,
+	client_ip::ClientIp,
+	err,
 	matrix::pdu::{PartialPdu, sticky},
 	utils,
 };
@@ -12,7 +14,7 @@ use ruma::{
 use serde::Deserialize;
 use serde_json::from_str;
 
-use crate::{Ruma, client_ip::ClientIp};
+use crate::Ruma;
 
 /// # `PUT /_matrix/client/v3/rooms/{roomId}/send/{eventType}/{txnId}`
 ///

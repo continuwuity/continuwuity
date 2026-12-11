@@ -2,7 +2,9 @@ use std::time::Duration;
 
 use axum::extract::State;
 use conduwuit::{
-	Err, Result, debug, err, info,
+	Err, Result,
+	client_ip::ClientIp,
+	debug, err, info,
 	utils::{ReadyExt, stream::BroadbandExt},
 	warn,
 };
@@ -30,7 +32,7 @@ use ruma::{
 };
 use service::users::{DeviceToken, PreviousTokenAction};
 
-use crate::{Ruma, client_ip::ClientIp};
+use crate::Ruma;
 
 /// # `GET /_matrix/client/v3/login`
 ///

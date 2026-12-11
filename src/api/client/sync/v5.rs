@@ -6,7 +6,9 @@ use std::{
 
 use axum::extract::State;
 use conduwuit::{
-	Err, Error, Result, at, debug_warn, error, extract_variant, is_equal_to,
+	Err, Error, Result, at,
+	client_ip::ClientIp,
+	debug_warn, error, extract_variant, is_equal_to,
 	matrix::{
 		Event, TypeStateKey,
 		pdu::{PduCount, PduEvent, sticky},
@@ -60,7 +62,6 @@ use crate::{
 	client::{
 		DEFAULT_BUMP_TYPES, TimelinePdus, ignored_filter, is_ignored_invite, sync::load_timeline,
 	},
-	client_ip::ClientIp,
 };
 
 type SyncInfo<'a> = (&'a UserId, &'a DeviceId, u64, &'a sync_events::msc4186::Request);

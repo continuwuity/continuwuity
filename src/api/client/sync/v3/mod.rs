@@ -9,7 +9,9 @@ use std::{
 
 use axum::extract::State;
 use conduwuit::{
-	Err, Result, at, error, extract_variant,
+	Err, Result, at,
+	client_ip::ClientIp,
+	error, extract_variant,
 	utils::{
 		ReadyExt, TryFutureExtExt,
 		stream::{BroadbandExt, Tools, WidebandExt},
@@ -50,7 +52,6 @@ use crate::{
 			left::load_left_room,
 		},
 	},
-	client_ip::ClientIp,
 };
 
 /// The default maximum number of events to return in the `timeline` key of
