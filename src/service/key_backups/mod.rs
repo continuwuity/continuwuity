@@ -3,11 +3,11 @@ use std::{collections::BTreeMap, sync::Arc};
 use conduwuit::{
 	Result, err,
 	utils::{
-		MutexMap,
+		IterStream, MutexMap,
 		stream::{ReadyExt, TryIgnore},
 	},
 };
-use database::{Database, Deserialized, Ignore, Interfix, Json, Map};
+use database::{Database, Deserialized, Get, Ignore, Interfix, Json, Map};
 use futures::StreamExt;
 use ruma::{
 	OwnedRoomId, OwnedUserId, RoomId, UserId,
@@ -165,6 +165,19 @@ impl Service {
 		session_id: &str,
 		key_data: &Raw<KeyBackupData>,
 	) -> Result<(u64, u64)> {
+		self.add_keys(user_id, version, [(room_id, session_id, key_data)])
+			.await
+	}
+
+	pub async fn add_keys<'a, I>(
+		&self,
+		user_id: &UserId,
+		version: &str,
+		keys: I,
+	) -> Result<(u64, u64)>
+	where
+		I: IntoIterator<Item = (&'a RoomId, &'a str, &'a Raw<KeyBackupData>)>,
+	{
 		let _lock = self.mutex.lock(user_id).await;
 
 		let backup_key = (user_id, version);
@@ -176,18 +189,37 @@ impl Service {
 			.deserialized()
 			.map_err(|_| err!(Request(NotFound("Tried to update nonexistent backup."))))?;
 
-		let session_key = (user_id, version, room_id, session_id);
-		let is_new = !self.db.backupkeyid_backup.contains(&session_key).await;
+		let entries: Vec<_> = keys
+			.into_iter()
+			.map(|(room_id, session_id, key_data)| {
+				let db_key = database::serialize_key((user_id, version, room_id, session_id))
+					.expect("failed to serialize backup key");
+				(db_key, key_data.json().get().as_bytes())
+			})
+			.collect();
+
+		if entries.is_empty() {
+			return Ok((metadata.count, metadata.etag));
+		}
+
+		let new_keys = entries
+			.iter()
+			.map(|(k, _)| k.as_slice())
+			.stream()
+			.get(&self.db.backupkeyid_backup)
+			.ready_filter(Result::is_err)
+			.count()
+			.await;
 
 		metadata.etag = self.services.globals.next_count()?;
-		if is_new {
-			metadata.count = metadata.count.saturating_add(1);
-		}
+		metadata.count = metadata
+			.count
+			.saturating_add(new_keys.try_into().unwrap_or(u64::MAX));
 
 		let _cork = self.db.db.cork_and_flush();
 		self.db
 			.backupkeyid_backup
-			.put_raw(session_key, key_data.json().get());
+			.insert_batch(entries.iter().map(|(k, v)| (k.as_slice(), *v)));
 		self.db.backupid_metadata.put(backup_key, Json(&metadata));
 
 		Ok((metadata.count, metadata.etag))
