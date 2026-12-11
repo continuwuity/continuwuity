@@ -310,7 +310,7 @@
 # previous (parent) statehash.
 # This caps the capacity of cached room state data.
 #
-# This defaults to 100 * CPU core count.
+# This defaults to 1,000 * CPU core count.
 #
 # env: CONTINUWUITY_STATEINFO_CACHE_CAPACITY
 #stateinfo_cache_capacity = varies by system

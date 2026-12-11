@@ -383,7 +383,7 @@ pub struct Config {
 	/// previous (parent) statehash.
 	/// This caps the capacity of cached room state data.
 	///
-	/// This defaults to 100 * CPU core count.
+	/// This defaults to 1,000 * CPU core count.
 	///
 	/// default: varies by system
 	#[serde(default = "default_stateinfo_cache_capacity")]
@@ -3189,7 +3189,7 @@ fn default_servernameevent_data_cache_capacity() -> u32 {
 	parallelism_scaled_u32(4_096).saturating_add(16_384)
 }
 
-fn default_stateinfo_cache_capacity() -> u32 { parallelism_scaled_u32(100) }
+fn default_stateinfo_cache_capacity() -> u32 { parallelism_scaled_u32(1_000) }
 
 fn default_dns_cache_entries() -> u32 { 32768 }
 
