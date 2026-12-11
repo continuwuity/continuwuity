@@ -2,9 +2,8 @@ use std::cmp::Ordering;
 
 use axum::extract::State;
 use conduwuit::{Err, Result, err};
-use conduwuit_service::Services;
 use ruma::{
-	UInt, UserId,
+	UInt,
 	api::client::backup::{
 		add_backup_keys, add_backup_keys_for_room, add_backup_keys_for_session,
 		create_backup_version, delete_backup_keys, delete_backup_keys_for_room,
@@ -55,15 +54,20 @@ pub(crate) async fn get_latest_backup_info_route(
 ) -> Result<get_latest_backup_info::v3::Response> {
 	let sender_user = body.identity.expect_sender_user()?;
 
-	let (version, algorithm) = services
+	let (version, metadata) = services
 		.key_backups
 		.get_latest_backup(sender_user)
 		.await
 		.map_err(|_| err!(Request(NotFound("Key backup does not exist."))))?;
 
-	let (count, etag) = get_count_etag(&services, sender_user, &version).await;
+	let (count, etag) = format_count_etag(metadata.count, metadata.etag);
 
-	Ok(get_latest_backup_info::v3::Response::new(algorithm, count, etag, version))
+	Ok(get_latest_backup_info::v3::Response::new(
+		metadata.algorithm,
+		count,
+		etag,
+		version,
+	))
 }
 
 /// # `GET /_matrix/client/v3/room_keys/version/{version}`
@@ -75,7 +79,7 @@ pub(crate) async fn get_backup_info_route(
 ) -> Result<get_backup_info::v3::Response> {
 	let sender_user = body.identity.expect_sender_user()?;
 
-	let algorithm = services
+	let metadata = services
 		.key_backups
 		.get_backup(sender_user, &body.version)
 		.await
@@ -83,9 +87,14 @@ pub(crate) async fn get_backup_info_route(
 			err!(Request(NotFound("Key backup does not exist at version {:?}", body.version)))
 		})?;
 
-	let (count, etag) = get_count_etag(&services, sender_user, &body.version).await;
+	let (count, etag) = format_count_etag(metadata.count, metadata.etag);
 
-	Ok(get_backup_info::v3::Response::new(algorithm, count, etag, body.version.clone()))
+	Ok(get_backup_info::v3::Response::new(
+		metadata.algorithm,
+		count,
+		etag,
+		body.version.clone(),
+	))
 }
 
 /// # `DELETE /_matrix/client/r0/room_keys/version/{version}`
@@ -131,16 +140,35 @@ pub(crate) async fn add_backup_keys_route(
 		)));
 	}
 
+	let mut result = None;
 	for (room_id, room) in &body.rooms {
 		for (session_id, key_data) in &room.sessions {
-			services
-				.key_backups
-				.add_key(sender_user, &body.version, room_id, session_id, key_data)
-				.await?;
+			result = Some(
+				services
+					.key_backups
+					.add_key(sender_user, &body.version, room_id, session_id, key_data)
+					.await?,
+			);
 		}
 	}
 
-	let (count, etag) = get_count_etag(&services, sender_user, &body.version).await;
+	let (count, etag) = match result {
+		| Some((count, etag)) => (count, etag),
+		| None => {
+			let metadata = services
+				.key_backups
+				.get_backup(sender_user, &body.version)
+				.await
+				.map_err(|_| {
+					err!(Request(NotFound(
+						"Key backup does not exist at version {:?}",
+						body.version
+					)))
+				})?;
+			(metadata.count, metadata.etag)
+		},
+	};
+	let (count, etag) = format_count_etag(count, etag);
 
 	Ok(add_backup_keys::v3::Response::new(etag, count))
 }
@@ -170,14 +198,33 @@ pub(crate) async fn add_backup_keys_for_room_route(
 		)));
 	}
 
+	let mut result = None;
 	for (session_id, key_data) in &body.sessions {
-		services
-			.key_backups
-			.add_key(sender_user, &body.version, &body.room_id, session_id, key_data)
-			.await?;
+		result = Some(
+			services
+				.key_backups
+				.add_key(sender_user, &body.version, &body.room_id, session_id, key_data)
+				.await?,
+		);
 	}
 
-	let (count, etag) = get_count_etag(&services, sender_user, &body.version).await;
+	let (count, etag) = match result {
+		| Some((count, etag)) => (count, etag),
+		| None => {
+			let metadata = services
+				.key_backups
+				.get_backup(sender_user, &body.version)
+				.await
+				.map_err(|_| {
+					err!(Request(NotFound(
+						"Key backup does not exist at version {:?}",
+						body.version
+					)))
+				})?;
+			(metadata.count, metadata.etag)
+		},
+	};
+	let (count, etag) = format_count_etag(count, etag);
 
 	Ok(add_backup_keys_for_room::v3::Response::new(etag, count))
 }
@@ -266,7 +313,7 @@ pub(crate) async fn add_backup_keys_for_session_route(
 		}
 	}
 
-	if ok_to_replace {
+	let (count, etag) = if ok_to_replace {
 		services
 			.key_backups
 			.add_key(
@@ -276,10 +323,19 @@ pub(crate) async fn add_backup_keys_for_session_route(
 				&body.session_id,
 				&body.session_data,
 			)
-			.await?;
-	}
+			.await?
+	} else {
+		let metadata = services
+			.key_backups
+			.get_backup(sender_user, &body.version)
+			.await
+			.map_err(|_| {
+				err!(Request(NotFound("Key backup does not exist at version {:?}", body.version)))
+			})?;
+		(metadata.count, metadata.etag)
+	};
 
-	let (count, etag) = get_count_etag(&services, sender_user, &body.version).await;
+	let (count, etag) = format_count_etag(count, etag);
 
 	Ok(add_backup_keys_for_session::v3::Response::new(etag, count))
 }
@@ -346,12 +402,12 @@ pub(crate) async fn delete_backup_keys_route(
 ) -> Result<delete_backup_keys::v3::Response> {
 	let sender_user = body.identity.expect_sender_user()?;
 
-	services
+	let (count, etag) = services
 		.key_backups
 		.delete_all_keys(sender_user, &body.version)
-		.await;
+		.await?;
 
-	let (count, etag) = get_count_etag(&services, sender_user, &body.version).await;
+	let (count, etag) = format_count_etag(count, etag);
 
 	Ok(delete_backup_keys::v3::Response::new(etag, count))
 }
@@ -365,12 +421,12 @@ pub(crate) async fn delete_backup_keys_for_room_route(
 ) -> Result<delete_backup_keys_for_room::v3::Response> {
 	let sender_user = body.identity.expect_sender_user()?;
 
-	services
+	let (count, etag) = services
 		.key_backups
 		.delete_room_keys(sender_user, &body.version, &body.room_id)
-		.await;
+		.await?;
 
-	let (count, etag) = get_count_etag(&services, sender_user, &body.version).await;
+	let (count, etag) = format_count_etag(count, etag);
 
 	Ok(delete_backup_keys_for_room::v3::Response::new(etag, count))
 }
@@ -384,29 +440,20 @@ pub(crate) async fn delete_backup_keys_for_session_route(
 ) -> Result<delete_backup_keys_for_session::v3::Response> {
 	let sender_user = body.identity.expect_sender_user()?;
 
-	services
+	let (count, etag) = services
 		.key_backups
 		.delete_room_key(sender_user, &body.version, &body.room_id, &body.session_id)
-		.await;
+		.await?;
 
-	let (count, etag) = get_count_etag(&services, sender_user, &body.version).await;
+	let (count, etag) = format_count_etag(count, etag);
 
 	Ok(delete_backup_keys_for_session::v3::Response::new(etag, count))
 }
 
-async fn get_count_etag(
-	services: &Services,
-	sender_user: &UserId,
-	version: &str,
-) -> (UInt, String) {
-	let count: UInt = services
-		.key_backups
-		.count_keys(sender_user, version)
-		.await
+fn format_count_etag(count: u64, etag: u64) -> (UInt, String) {
+	let count: UInt = count
 		.try_into()
 		.expect("number of keys should fit into a UInt");
 
-	let etag = services.key_backups.get_etag(sender_user, version).await;
-
-	(count, etag)
+	(count, etag.to_string())
 }
