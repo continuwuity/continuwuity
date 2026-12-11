@@ -1,14 +1,6 @@
-use std::collections::BTreeMap;
-
 use axum::extract::State;
 use conduwuit::Result;
-use ruma::{
-	api::client::tag::{create_tag, delete_tag, get_tags},
-	events::{
-		RoomAccountDataEventType,
-		tag::{TagEvent, TagEventContent},
-	},
-};
+use ruma::api::client::tag::{create_tag, delete_tag, get_tags};
 
 use crate::Ruma;
 
@@ -23,26 +15,12 @@ pub(crate) async fn update_tag_route(
 ) -> Result<create_tag::v3::Response> {
 	let sender_user = body.identity.expect_sender_user()?;
 
-	let mut tags_event = services
-		.account_data
-		.get_room(&body.room_id, sender_user, RoomAccountDataEventType::Tag)
-		.await
-		.unwrap_or_else(|_| TagEvent::new(TagEventContent::new(BTreeMap::new())));
-
-	tags_event
-		.content
-		.tags
-		.insert(body.tag.clone().into(), body.tag_info.clone());
-
 	services
 		.account_data
-		.update(
-			Some(&body.room_id),
-			sender_user,
-			RoomAccountDataEventType::Tag,
-			&serde_json::to_value(tags_event)?,
-		)
-		.await?;
+		.update_room_tags(sender_user, &body.room_id, |tags| {
+			tags.insert(body.tag.clone().into(), body.tag_info.clone());
+		})
+		.await;
 
 	Ok(create_tag::v3::Response::new())
 }
@@ -58,23 +36,12 @@ pub(crate) async fn delete_tag_route(
 ) -> Result<delete_tag::v3::Response> {
 	let sender_user = body.identity.expect_sender_user()?;
 
-	let mut tags_event = services
-		.account_data
-		.get_room(&body.room_id, sender_user, RoomAccountDataEventType::Tag)
-		.await
-		.unwrap_or_else(|_| TagEvent::new(TagEventContent::new(BTreeMap::new())));
-
-	tags_event.content.tags.remove(&body.tag.clone().into());
-
 	services
 		.account_data
-		.update(
-			Some(&body.room_id),
-			sender_user,
-			RoomAccountDataEventType::Tag,
-			&serde_json::to_value(tags_event)?,
-		)
-		.await?;
+		.update_room_tags(sender_user, &body.room_id, |tags| {
+			tags.remove(&body.tag.clone().into());
+		})
+		.await;
 
 	Ok(delete_tag::v3::Response::new())
 }
@@ -90,11 +57,10 @@ pub(crate) async fn get_tags_route(
 ) -> Result<get_tags::v3::Response> {
 	let sender_user = body.identity.expect_sender_user()?;
 
-	let tags_event = services
+	let tags = services
 		.account_data
-		.get_room(&body.room_id, sender_user, RoomAccountDataEventType::Tag)
-		.await
-		.unwrap_or_else(|_| TagEvent::new(TagEventContent::new(BTreeMap::new())));
+		.get_room_tags(sender_user, &body.room_id)
+		.await;
 
-	Ok(get_tags::v3::Response::new(tags_event.content.tags))
+	Ok(get_tags::v3::Response::new(tags))
 }

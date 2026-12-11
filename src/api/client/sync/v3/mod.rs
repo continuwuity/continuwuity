@@ -399,9 +399,9 @@ pub(crate) async fn build_sync_events(
 		.then(|| process_presence_updates(services, last_sync_end_count, syncing_user))
 		.into();
 
-	let account_data = services
+	let global_account_data = services
 		.account_data
-		.changes_since(None, syncing_user, last_sync_end_count, Some(current_count))
+		.changes_since(syncing_user, None, last_sync_end_count, Some(current_count))
 		.ready_filter_map(|e| extract_variant!(e, AnyRawAccountDataEvent::Global))
 		.ready_filter(|event| {
 			event
@@ -457,7 +457,7 @@ pub(crate) async fn build_sync_events(
 			invited_rooms,
 			knocked_rooms,
 			presence_updates,
-			account_data,
+			global_account_data,
 			to_device_events,
 			keys_changed,
 			device_one_time_keys_count,

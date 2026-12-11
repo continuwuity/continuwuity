@@ -25,8 +25,8 @@ use ruma::{
 		},
 	},
 	events::{
-		AnySyncTimelineEvent, GlobalAccountDataEvent, GlobalAccountDataEventType,
-		TimelineEventType, direct::DirectEventContent, room::power_levels::RoomPowerLevels,
+		AnySyncTimelineEvent, TimelineEventType, direct::DirectEventContent,
+		push_rules::PushRulesEventContent, room::power_levels::RoomPowerLevels,
 	},
 	push::{
 		Action, HighlightTweakValue, PushConditionPowerLevelsCtx, PushConditionRoomCtx,
@@ -109,6 +109,18 @@ impl crate::Service for Service {
 }
 
 impl Service {
+	/// Reset a user's push rules to the server default.
+	pub async fn reset_push_rules(&self, user_id: &UserId) -> Ruleset {
+		let global_ruleset = Ruleset::server_default(user_id);
+
+		self.services
+			.account_data
+			.set(user_id, None, PushRulesEventContent::new(global_ruleset.clone()))
+			.await;
+
+		global_ruleset
+	}
+
 	pub async fn set_pusher(
 		&self,
 		sender: &UserId,
@@ -498,21 +510,14 @@ impl Service {
 			&& self
 				.services
 				.account_data
-				.get_global::<GlobalAccountDataEvent<DirectEventContent>>(
-					user,
-					GlobalAccountDataEventType::Direct,
-				)
+				.get::<DirectEventContent>(user, None)
 				.await
-				.ok()
-				.and_then(|direct| {
+				.is_some_and(|direct| {
 					direct
-						.content
 						.values()
 						.flatten()
-						.any(|dm_room_id| dm_room_id == room_id)
-						.then_some(())
-				})
-				.is_some();
+						.any(|direct_room| room_id == direct_room)
+				});
 
 		assign!(
 			PushConditionRoomCtx::new(

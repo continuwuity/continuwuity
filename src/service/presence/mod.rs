@@ -19,12 +19,12 @@ use ruma::{
 		Edu, PresenceContent, PresenceRecipientListUpdates, PresenceUpdate,
 	},
 	events::{
-		GlobalAccountDataEventType, StateEventType,
+		StateEventType,
 		presence::{
 			PresenceEvent,
 			sharing::{
-				PresenceSharingEvent, RoomPresenceSharingState, ServerPresenceSharingState,
-				UserPresenceSharingState,
+				PresenceSharingEventContent, RoomPresenceSharingState,
+				ServerPresenceSharingState, UserPresenceSharingState,
 			},
 		},
 		room::presence_sharing::{PresenceSharingHint, RoomPresenceSharingEventContent},
@@ -467,11 +467,8 @@ impl Service {
 	async fn get_user_presence_sharing_config(
 		&self,
 		user_id: &UserId,
-	) -> Result<PresenceSharingEvent> {
-		self.services
-			.account_data
-			.get_global(user_id, GlobalAccountDataEventType::PresenceSharing)
-			.await
+	) -> Option<PresenceSharingEventContent> {
+		self.services.account_data.get(user_id, None).await
 	}
 
 	/// Check if a room's `m.room.presence_sharing` state event is set to
@@ -517,7 +514,7 @@ impl Service {
 		let user_presence_sharing_config = self
 			.get_user_presence_sharing_config(sending_user)
 			.await
-			.map_or_default(|config| config.content);
+			.unwrap_or_default();
 
 		for (room, sharing_state) in user_presence_sharing_config.rooms {
 			match sharing_state {

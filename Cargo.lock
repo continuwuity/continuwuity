@@ -912,7 +912,6 @@ name = "conduwuit_admin"
 version = "26.11.1"
 dependencies = [
  "clap",
- "conduwuit_api",
  "conduwuit_core",
  "conduwuit_database",
  "conduwuit_macros",

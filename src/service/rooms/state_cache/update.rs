@@ -7,12 +7,13 @@ use ruma::{
 	OwnedServerName, RoomId, UserId,
 	api::federation::membership::RawStrippedState,
 	events::{
-		GlobalAccountDataEventType, RoomAccountDataEventType, StateEventType,
-		direct::DirectEvent,
+		StateEventType,
+		direct::DirectEventContent,
 		room::{
 			create::RoomCreateEventContent,
 			member::{MembershipState, RoomMemberEventContent},
 		},
+		tag::TagEventContent,
 	},
 };
 use ruminuwuity::invite_permission_config::FilterLevel;
@@ -50,59 +51,29 @@ impl super::Service {
 							.map(|content: RoomCreateEventContent| content.predecessor)
 					{
 						// Copy old tags to new room
-						if let Ok(tag_event) = self
+						if let Some(tags) = self
 							.services
 							.account_data
-							.get_room(
-								&predecessor.room_id,
-								user_id,
-								RoomAccountDataEventType::Tag,
-							)
+							.get::<TagEventContent>(user_id, Some(&predecessor.room_id))
 							.await
 						{
 							self.services
 								.account_data
-								.update(
-									Some(room_id),
-									user_id,
-									RoomAccountDataEventType::Tag,
-									&tag_event,
-								)
-								.await
-								.ok();
+								.set(user_id, Some(room_id), tags)
+								.await;
 						}
 
 						// Copy direct chat flag
-						if let Ok(mut direct_event) = self
-							.services
+						self.services
 							.account_data
-							.get_global::<DirectEvent>(
-								user_id,
-								GlobalAccountDataEventType::Direct,
-							)
-							.await
-						{
-							let mut room_ids_updated = false;
-							for room_ids in direct_event.content.0.values_mut() {
-								if room_ids.iter().any(|r| r == &predecessor.room_id) {
-									room_ids.push(room_id.to_owned());
-									room_ids_updated = true;
+							.map::<DirectEventContent>(user_id, None, |direct| {
+								for room_ids in direct.0.values_mut() {
+									if room_ids.iter().any(|r| r == &predecessor.room_id) {
+										room_ids.push(room_id.to_owned());
+									}
 								}
-							}
-
-							if room_ids_updated {
-								self.services
-									.account_data
-									.update(
-										None,
-										user_id,
-										GlobalAccountDataEventType::Direct.to_string().into(),
-										&serde_json::to_value(&direct_event)
-											.expect("to json always works"),
-									)
-									.await?;
-							}
-						}
+							})
+							.await;
 					}
 				}
 

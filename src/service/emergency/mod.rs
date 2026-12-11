@@ -2,12 +2,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use conduwuit::{Result, error, warn};
-use ruma::{
-	events::{
-		GlobalAccountDataEvent, GlobalAccountDataEventType, push_rules::PushRulesEventContent,
-	},
-	push::Ruleset,
-};
+use ruma::{events::push_rules::PushRulesEventContent, push::Ruleset};
 
 use crate::{
 	Dep, account_data, config, globals,
@@ -78,16 +73,8 @@ impl Service {
 
 		self.services
 			.account_data
-			.update(
-				None,
-				server_user,
-				GlobalAccountDataEventType::PushRules.to_string().into(),
-				&serde_json::to_value(GlobalAccountDataEvent::new(PushRulesEventContent::new(
-					ruleset,
-				)))
-				.expect("to json value always works"),
-			)
-			.await?;
+			.set(server_user, None, PushRulesEventContent::new(ruleset))
+			.await;
 
 		if pwd_set {
 			warn!(

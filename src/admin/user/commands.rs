@@ -1,6 +1,5 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 
-use api::client::recreate_push_rules_and_return;
 use conduwuit::{
 	Err, Result, debug_warn,
 	matrix::{Event, pdu::PartialPdu},
@@ -12,9 +11,8 @@ use lettre::Address;
 use ruma::{
 	OwnedEventId, OwnedRoomId, OwnedRoomOrAliasId, OwnedUserId, ServerName, UserId, assign,
 	events::{
-		RoomAccountDataEventType,
 		room::{power_levels::RoomPowerLevelsEventContent, redaction::RoomRedactionEventContent},
-		tag::{TagEvent, TagEventContent, TagInfo},
+		tag::TagInfo,
 	},
 };
 use service::users::{AccountStatus, DeviceToken, HashedPassword};
@@ -778,27 +776,12 @@ impl crate::Context<'_> {
 	) -> Result {
 		let user_id = parse_active_local_user_id(self.services, &user_id).await?;
 
-		let mut tags_event = self
-			.services
-			.account_data
-			.get_room(&room_id, &user_id, RoomAccountDataEventType::Tag)
-			.await
-			.unwrap_or_else(|_| TagEvent::new(TagEventContent::new(BTreeMap::new())));
-
-		tags_event
-			.content
-			.tags
-			.insert(tag.clone().into(), TagInfo::new());
-
 		self.services
 			.account_data
-			.update(
-				Some(&room_id),
-				&user_id,
-				RoomAccountDataEventType::Tag,
-				&serde_json::to_value(tags_event).expect("to json value always works"),
-			)
-			.await?;
+			.update_room_tags(&user_id, &room_id, |tags| {
+				tags.insert(tag.clone().into(), TagInfo::new());
+			})
+			.await;
 
 		self.write_str(&format!(
 			"Successfully updated room account data for {user_id} and room {room_id} with tag \
@@ -815,24 +798,12 @@ impl crate::Context<'_> {
 	) -> Result {
 		let user_id = parse_active_local_user_id(self.services, &user_id).await?;
 
-		let mut tags_event = self
-			.services
-			.account_data
-			.get_room(&room_id, &user_id, RoomAccountDataEventType::Tag)
-			.await
-			.unwrap_or_else(|_| TagEvent::new(TagEventContent::new(BTreeMap::new())));
-
-		tags_event.content.tags.remove(&tag.clone().into());
-
 		self.services
 			.account_data
-			.update(
-				Some(&room_id),
-				&user_id,
-				RoomAccountDataEventType::Tag,
-				&serde_json::to_value(tags_event).expect("to json value always works"),
-			)
-			.await?;
+			.update_room_tags(&user_id, &room_id, |tags| {
+				tags.remove(&tag.clone().into());
+			})
+			.await;
 
 		self.write_str(&format!(
 			"Successfully updated room account data for {user_id} and room {room_id}, deleting \
@@ -844,15 +815,13 @@ impl crate::Context<'_> {
 	pub(super) async fn get_room_tags(&self, user_id: String, room_id: OwnedRoomId) -> Result {
 		let user_id = parse_active_local_user_id(self.services, &user_id).await?;
 
-		let tags_event = self
+		let tags = self
 			.services
 			.account_data
-			.get_room(&room_id, &user_id, RoomAccountDataEventType::Tag)
-			.await
-			.unwrap_or_else(|_| TagEvent::new(TagEventContent::new(BTreeMap::new())));
+			.get_room_tags(&user_id, &room_id)
+			.await;
 
-		self.write_str(&format!("```\n{:#?}\n```", tags_event.content.tags))
-			.await
+		self.write_str(&format!("```\n{tags:#?}\n```")).await
 	}
 
 	pub(super) async fn redact_event(&self, event_id: OwnedEventId) -> Result {
@@ -1094,7 +1063,8 @@ impl crate::Context<'_> {
 	pub(super) async fn reset_push_rules(&self, user_id: String) -> Result {
 		let user_id = parse_active_local_user_id(self.services, &user_id).await?;
 
-		recreate_push_rules_and_return(self.services, &user_id).await?;
+		self.services.pusher.reset_push_rules(&user_id).await;
+
 		self.write_str("Reset user's push rules to the server default.")
 			.await
 	}

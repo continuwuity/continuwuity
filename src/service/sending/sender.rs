@@ -36,8 +36,7 @@ use ruma::{
 	},
 	device_id,
 	events::{
-		AnySyncEphemeralRoomEvent, GlobalAccountDataEventType, push_rules::PushRulesEvent,
-		receipt::ReceiptType,
+		AnySyncEphemeralRoomEvent, push_rules::PushRulesEventContent, receipt::ReceiptType,
 	},
 	push,
 	serde::Raw,
@@ -917,11 +916,11 @@ impl Service {
 			let rules_for_user = self
 				.services
 				.account_data
-				.get_global(&user_id, GlobalAccountDataEventType::PushRules)
+				.get::<PushRulesEventContent>(&user_id, None)
 				.await
 				.map_or_else(
-					|_| push::Ruleset::server_default(&user_id),
-					|ev: PushRulesEvent| ev.content.global,
+					|| push::Ruleset::server_default(&user_id),
+					|content| content.global,
 				);
 
 			let unread: UInt = self

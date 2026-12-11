@@ -133,7 +133,7 @@ async fn build_account_data(
 ) -> Result<RoomAccountData> {
 	let account_data_changes = services
 		.account_data
-		.changes_since(Some(room_id), syncing_user, last_sync_end_count, Some(current_count))
+		.changes_since(syncing_user, Some(room_id), last_sync_end_count, Some(current_count))
 		.ready_filter_map(|e| extract_variant!(e, AnyRawAccountDataEvent::Room))
 		.collect()
 		.await;

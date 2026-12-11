@@ -24,7 +24,6 @@ pub(crate) mod server;
 pub(crate) mod token;
 pub(crate) mod user;
 
-extern crate conduwuit_api as api;
 extern crate conduwuit_core as conduwuit;
 extern crate conduwuit_service as service;
 

@@ -1,7 +1,7 @@
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 use conduwuit::{
-	Err, Result, err,
+	Result, err,
 	utils::{MutexMap, ReadyExt, result::LogErr, stream::TryIgnore},
 };
 use database::{Deserialized, Handle, Ignore, Json, Map};
@@ -9,12 +9,12 @@ use futures::{Stream, StreamExt, TryFutureExt};
 use ruma::{
 	OwnedRoomId, OwnedUserId, RoomId, UserId,
 	events::{
-		AnyGlobalAccountDataEvent, AnyRoomAccountDataEvent, GlobalAccountDataEventType,
-		RoomAccountDataEventType,
+		AnyGlobalAccountDataEvent, AnyRoomAccountDataEvent, False, StaticEventContent,
+		tag::{TagEventContent, TagInfo, TagName},
 	},
 	serde::Raw,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::{Dep, globals, sync};
 
@@ -58,32 +58,60 @@ impl crate::Service for Service {
 	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 }
 
-impl Service {
-	/// Places one event in the account data of the user and removes the
-	/// previous entry.
-	#[allow(clippy::needless_pass_by_value)]
-	pub async fn update(
-		&self,
-		room_id: Option<&RoomId>,
-		user_id: &UserId,
-		event_type: RoomAccountDataEventType,
-		data: &serde_json::Value,
-	) -> Result<()> {
-		if data.get("type").is_none() || data.get("content").is_none() {
-			return Err!(Request(InvalidParam("Account data doesn't have all required fields.")));
-		}
+pub trait StorableAccountDataEventContent:
+	Serialize + DeserializeOwned + StaticEventContent<IsPrefix = False>
+{
+}
 
-		// Two updates reading the same previous entry would both remove it,
-		// and the entry of the one that lost the index would stay forever.
+impl<T> StorableAccountDataEventContent for T where
+	T: Serialize + DeserializeOwned + StaticEventContent<IsPrefix = False>
+{
+}
+
+#[derive(Deserialize, Serialize)]
+struct AccountDataSerialized<Content> {
+	#[serde(rename = "type")]
+	event_type: String,
+	content: Content,
+}
+
+impl<'de, Content: Serialize + Deserialize<'de>> AccountDataSerialized<Content> {
+	fn new(event_type: &str, content: Content) -> Self {
+		Self {
+			event_type: event_type.to_owned(),
+			content,
+		}
+	}
+}
+
+impl Service {
+	/// Set a user's account data.
+	pub async fn set<Content: StorableAccountDataEventContent>(
+		&self,
+		user_id: &UserId,
+		room_id: Option<&RoomId>,
+		content: Content,
+	) {
+		self.set_serialize(user_id, room_id, Content::TYPE, content)
+			.await;
+	}
+
+	pub async fn set_serialize<'de, Content: Serialize + Deserialize<'de>>(
+		&self,
+		user_id: &UserId,
+		room_id: Option<&RoomId>,
+		event_type: &str,
+		content: Content,
+	) {
 		let _lock = self.update_mutex.lock(user_id).await;
 
 		let count = self.services.globals.next_count().unwrap();
-		let roomuserdataid = (room_id, user_id, count, &event_type);
+		let roomuserdataid = (room_id, user_id, count, event_type);
 		self.db
 			.roomuserdataid_accountdata
-			.put(roomuserdataid, Json(data));
+			.put(roomuserdataid, Json(AccountDataSerialized::new(event_type, content)));
 
-		let key = (room_id, user_id, &event_type);
+		let key = (room_id, user_id, event_type);
 		let prev = self.db.roomusertype_roomuserdataid.qry(&key).await;
 		self.db.roomusertype_roomuserdataid.put(key, roomuserdataid);
 
@@ -93,46 +121,67 @@ impl Service {
 		}
 
 		self.services.sync.wake(user_id).await;
-
-		Ok(())
 	}
 
-	/// Searches the room account data for a specific kind.
-	pub async fn get_global<T>(
+	/// Update a user's account data, given its current value.
+	pub async fn update<Content: StorableAccountDataEventContent>(
 		&self,
 		user_id: &UserId,
-		kind: GlobalAccountDataEventType,
-	) -> Result<T>
-	where
-		T: for<'de> Deserialize<'de>,
-	{
-		self.get_raw(None, user_id, &kind.to_string())
-			.await
-			.deserialized()
-	}
-
-	/// Searches the global account data for a specific kind.
-	pub async fn get_room<T>(
-		&self,
-		room_id: &RoomId,
-		user_id: &UserId,
-		kind: RoomAccountDataEventType,
-	) -> Result<T>
-	where
-		T: for<'de> Deserialize<'de>,
-	{
-		self.get_raw(Some(room_id), user_id, &kind.to_string())
-			.await
-			.deserialized()
-	}
-
-	pub async fn get_raw(
-		&self,
 		room_id: Option<&RoomId>,
+		update: impl FnOnce(Option<Content>) -> Content,
+	) {
+		let event = update(self.get(user_id, room_id).await);
+
+		self.set(user_id, room_id, event).await;
+	}
+
+	/// Map a user's account data in-place.
+	pub async fn map<Content: StorableAccountDataEventContent>(
+		&self,
 		user_id: &UserId,
-		kind: &str,
+		room_id: Option<&RoomId>,
+		map: impl FnOnce(&mut Content),
+	) {
+		if let Some(mut event) = self.get(user_id, room_id).await {
+			map(&mut event);
+
+			self.set(user_id, room_id, event).await;
+		}
+	}
+
+	/// Look up a user's account data.
+	pub async fn get<Content: StorableAccountDataEventContent>(
+		&self,
+		user_id: &UserId,
+		room_id: Option<&RoomId>,
+	) -> Option<Content> {
+		self.get_raw(user_id, room_id, Content::TYPE)
+			.await
+			.deserialized::<AccountDataSerialized<Content>>()
+			.ok()
+			.map(|event| event.content)
+	}
+
+	/// Look up a user's account data and deserialize into a custom type.
+	pub async fn get_deserialized<Content: DeserializeOwned>(
+		&self,
+		user_id: &UserId,
+		room_id: Option<&RoomId>,
+		event_type: String,
+	) -> Option<Content> {
+		self.get_raw(user_id, room_id, &event_type)
+			.await
+			.deserialized()
+			.ok()
+	}
+
+	async fn get_raw(
+		&self,
+		user_id: &UserId,
+		room_id: Option<&RoomId>,
+		event_type: &str,
 	) -> Result<Handle<'_>> {
-		let key = (room_id, user_id, kind.to_owned());
+		let key = (room_id, user_id, event_type);
 		self.db
 			.roomusertype_roomuserdataid
 			.qry(&key)
@@ -143,8 +192,8 @@ impl Service {
 	/// Returns all changes to the account data that happened after `since`.
 	pub fn changes_since<'a>(
 		&'a self,
-		room_id: Option<&'a RoomId>,
 		user_id: &'a UserId,
+		room_id: Option<&'a RoomId>,
 		since: Option<u64>,
 		to: Option<u64>,
 	) -> impl Stream<Item = AnyRawAccountDataEvent> + Send + 'a {
@@ -174,5 +223,33 @@ impl Service {
 				.log_err()
 			})
 			.ignore_err()
+	}
+
+	/// Get a user's room tags.
+	pub async fn get_room_tags(
+		&self,
+		user_id: &UserId,
+		room_id: &RoomId,
+	) -> BTreeMap<TagName, TagInfo> {
+		self.get::<TagEventContent>(user_id, Some(room_id))
+			.await
+			.map_or_default(|tags| tags.tags)
+	}
+
+	/// Update a user's room tags.
+	pub async fn update_room_tags(
+		&self,
+		user_id: &UserId,
+		room_id: &RoomId,
+		update: impl FnOnce(&mut BTreeMap<TagName, TagInfo>),
+	) {
+		self.update::<TagEventContent>(user_id, Some(room_id), |tags| {
+			let mut tags = tags.unwrap_or_else(|| TagEventContent::new(BTreeMap::new()));
+
+			update(&mut tags.tags);
+
+			tags
+		})
+		.await;
 	}
 }
