@@ -289,4 +289,34 @@ impl Iterator for LayeredStateIter<'_> {
 			},
 		}
 	}
+
+	fn size_hint(&self) -> (usize, Option<usize>) {
+		match self {
+			| Self::Empty => (0, Some(0)),
+			| Self::Single(iter) => iter.size_hint(),
+			| Self::Multi { layers, add_pos, rem_pos } => {
+				let upper =
+					layers
+						.iter()
+						.zip(add_pos.iter())
+						.fold(0_usize, |acc, (layer, &pos)| {
+							acc.saturating_add(layer.added.len().saturating_sub(pos))
+						});
+				let removed =
+					layers
+						.iter()
+						.zip(rem_pos.iter())
+						.fold(0_usize, |acc, (layer, &pos)| {
+							acc.saturating_add(layer.removed.len().saturating_sub(pos))
+						});
+				let base_remaining = layers
+					.first()
+					.zip(add_pos.first())
+					.map_or(0, |(layer, &pos)| layer.added.len().saturating_sub(pos));
+				let lower = base_remaining.saturating_sub(removed);
+
+				(lower, Some(upper))
+			},
+		}
+	}
 }

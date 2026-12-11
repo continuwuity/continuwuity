@@ -86,8 +86,25 @@ fn layered_state_queries_and_iter_match_materialized() {
 
 	for state in [&LayeredState::empty(), &l0, &l1, &l2, &l3] {
 		let expected = materialize(state);
-		let actual: Vec<_> = state.iter().collect();
 		let expected_vec: Vec<_> = expected.iter().copied().collect();
+		let mut iter = state.iter();
+		let mut actual = Vec::new();
+		loop {
+			let remaining = expected_vec.len().saturating_sub(actual.len());
+			let (lower, upper) = iter.size_hint();
+			assert!(
+				lower <= remaining,
+				"size_hint lower bound ({lower}) exceeded remaining ({remaining})"
+			);
+			assert!(
+				upper.is_some_and(|u| remaining <= u),
+				"size_hint upper bound ({upper:?}) below remaining ({remaining})"
+			);
+			let Some(ev) = iter.next() else {
+				break;
+			};
+			actual.push(ev);
+		}
 		assert_eq!(actual, expected_vec, "iter() must match materialized BTreeSet");
 
 		for key in 0..=7_u64 {
