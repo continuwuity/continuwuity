@@ -227,8 +227,8 @@ impl Service {
 	///   shortstatekey+shorteventid
 	/// * `diff_to_sibling` - Approximately how much the diff grows each time
 	///   for this layer
-	/// * `parent_states` - A stack with info on shortstatehash, full state,
-	///   added diff and removed diff for each parent layer
+	/// * `parent_states` - A stack with info on shortstatehash, added diff and
+	///   removed diff for each parent layer
 	pub fn save_state_from_diff(
 		&self,
 		shortstatehash: ShortStateHash,

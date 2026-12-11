@@ -45,6 +45,10 @@ impl LayeredState {
 
 	/// Looks up the active compressed state event for `shortstatekey` by
 	/// walking layers top-down.
+	///
+	/// Assumes well-formed state diffs where each layer has at most one event
+	/// per `shortstatekey` and any removal for `shortstatekey` removes the
+	/// active event from lower layers.
 	#[must_use]
 	pub fn get_by_shortstatekey(
 		&self,
