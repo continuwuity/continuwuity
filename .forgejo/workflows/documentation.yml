@@ -26,6 +26,15 @@ jobs:
         id: runner-env
         uses: https://forgejo.ellis.link/continuwuation/detect-versions@d39555789fed25b8eb8e086d9f199c514dfa311e # v1
 
+      - name: Identify changed files
+        id: changed-files
+        uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
+        with:
+          files: |
+            CONTRIBUTING.md
+            docs/**
+            conduwuit-example.toml
+
       - name: Setup Go
         if: steps.runner-env.outputs.go_minor == '' || steps.runner-env.outputs.go_minor < '27'
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -81,7 +90,7 @@ jobs:
           --verbose
 
       - name: Post comment to PR
-        if: github.ref != 'refs/heads/main' && forgejo.event_name == 'pull_request'
+        if: github.ref != 'refs/heads/main' && forgejo.event_name == 'pull_request' && steps.changed-files.outputs.any_changed == 'true'
         run: |
           if curl -s ${{ forgejo.api_url }}/repos/${{ forgejo.repository }}/issues/${{ forgejo.event.number }}/comments | grep -qv 'PR-PREVIEW-MARKER'; then
             echo -n 'Posting comment: '
