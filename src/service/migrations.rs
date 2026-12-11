@@ -25,7 +25,7 @@ use itertools::Itertools;
 use ruma::{
 	CanonicalJsonValue, MilliSecondsSinceUnixEpoch, OwnedDeviceId, OwnedEventId, OwnedRoomId,
 	OwnedUserId, RoomId, UserId,
-	api::OAuthClientScope,
+	api::{OAuthClientScope, client::backup::BackupAlgorithm},
 	events::{
 		AnyStrippedStateEvent, GlobalAccountDataEventType, StateEventType,
 		push_rules::PushRulesEvent,
@@ -38,7 +38,9 @@ use serde::Deserialize;
 use serde_json::{Value, value::to_raw_value};
 
 use crate::{
-	Services, media, rooms,
+	Services,
+	key_backups::BackupMetadata,
+	media, rooms,
 	rooms::short::{ShortRoomId, ShortStateHash},
 };
 
@@ -261,6 +263,10 @@ migration!(stringify!($name) => $name)
 				Ok(())
 			})
 		}),
+		// v23: `backupid_algorithm` and `backupid_etag` are consolidated into
+		// `backupid_metadata` with a persisted key count, and dropped.
+		VersionBump(23),
+		migration!(migrate_backupid_metadata),
 	]
 };
 
@@ -1494,6 +1500,54 @@ async fn consistency_check_extremity_tracker(services: &Services) -> Result {
 				.await;
 		}
 	}
+
+	Ok(())
+}
+
+async fn migrate_backupid_metadata(services: &Services) -> Result {
+	type BackupKey<'a> = (OwnedUserId, &'a str);
+	type SessionKey<'a> = (OwnedUserId, &'a str, Ignore, Ignore);
+
+	let db = &services.db;
+	let backupid_algorithm = db["backupid_algorithm"].clone();
+	let backupid_etag = db["backupid_etag"].clone();
+	let backupid_metadata = db["backupid_metadata"].clone();
+	let backupkeyid_backup = db["backupkeyid_backup"].clone();
+
+	let mut counts = HashMap::<(OwnedUserId, String), u64>::new();
+	backupkeyid_backup
+		.keys::<SessionKey<'_>>()
+		.ignore_err()
+		.ready_for_each(|(user_id, version, ..)| {
+			*counts.entry((user_id, version.to_owned())).or_default() += 1;
+		})
+		.await;
+
+	let mut migrated = 0_usize;
+	let mut entries = backupid_algorithm
+		.stream::<BackupKey<'_>, Raw<BackupAlgorithm>>()
+		.ignore_err();
+	while let Some(((user_id, version), algorithm)) = entries.next().await {
+		let key = (&user_id, version);
+		let etag = backupid_etag
+			.qry(&key)
+			.await
+			.deserialized::<u64>()
+			.unwrap_or(0);
+		let count = counts
+			.remove(&(user_id.clone(), version.to_owned()))
+			.unwrap_or(0);
+
+		let metadata = BackupMetadata { algorithm, etag, count };
+		backupid_metadata.put(key, Json(metadata));
+		migrated = migrated.saturating_add(1);
+	}
+	drop(entries);
+
+	db.db.drop_column("backupid_algorithm")?;
+	db.db.drop_column("backupid_etag")?;
+
+	info!(?migrated, "Migrated key backup metadata.");
 
 	Ok(())
 }
