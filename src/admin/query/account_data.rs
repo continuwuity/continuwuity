@@ -1,8 +1,7 @@
 use clap::Subcommand;
 use conduwuit::Result;
-use conduwuit_database::Deserialized as _;
 use futures::StreamExt;
-use ruma::{OwnedRoomId, OwnedUserId, exports::serde::Serialize};
+use ruma::{OwnedRoomId, OwnedUserId};
 
 use crate::admin_command_dispatch;
 
@@ -42,7 +41,7 @@ impl crate::Context<'_> {
 		let results: Vec<_> = self
 			.services
 			.account_data
-			.changes_since(room_id.as_deref(), &user_id, Some(since), None)
+			.changes_since(&user_id, room_id.as_deref(), Some(since), None)
 			.collect()
 			.await;
 		let query_time = timer.elapsed();
@@ -61,18 +60,11 @@ impl crate::Context<'_> {
 		let result = self
 			.services
 			.account_data
-			.get_raw(room_id.as_deref(), &user_id, &kind)
+			.get_deserialized::<serde_json::Value>(&user_id, room_id.as_deref(), kind)
 			.await;
 		let query_time = timer.elapsed();
 
-		let json = serde_json::to_string_pretty(&match room_id {
-			| None => result
-				.deserialized::<ruma::serde::Raw<ruma::events::AnyGlobalAccountDataEvent>>()?
-				.serialize(serde_json::value::Serializer)?,
-			| Some(_) => result
-				.deserialized::<ruma::serde::Raw<ruma::events::AnyRoomAccountDataEvent>>()?
-				.serialize(serde_json::value::Serializer)?,
-		})?;
+		let json = serde_json::to_string_pretty(&result)?;
 
 		self.write_str(&format!("Query completed in {query_time:?}:\n\n```rs\n{json}\n```"))
 			.await

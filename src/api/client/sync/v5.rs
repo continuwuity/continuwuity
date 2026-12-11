@@ -39,9 +39,9 @@ use ruma::{
 	assign,
 	directory::RoomTypeFilter,
 	events::{
-		AnyStrippedStateEvent, AnySyncEphemeralRoomEvent, AnySyncStateEvent,
-		GlobalAccountDataEventType, StateEventType, TimelineEventType,
-		direct::DirectEvent,
+		AnyStrippedStateEvent, AnySyncEphemeralRoomEvent, AnySyncStateEvent, StateEventType,
+		TimelineEventType,
+		direct::DirectEventContent,
 		room::{
 			create::RoomCreateEventContent,
 			member::{MembershipState, RoomMemberEventContent},
@@ -299,15 +299,11 @@ async fn collect_sync_response(
 			.as_ref()
 			.is_some_and(|filters| filters.is_dm.is_some())
 	}) {
-		match services
+		services
 			.account_data
-			.get_global::<DirectEvent>(sender_user, GlobalAccountDataEventType::Direct)
+			.get::<DirectEventContent>(sender_user, None)
 			.await
-		{
-			| Ok(event) => event.content.0.into_values().flatten().collect(),
-			| Err(error) if error.is_not_found() => HashSet::new(),
-			| Err(error) => return Err(error),
-		}
+			.map_or_default(|content| content.0.into_values().flatten().collect())
 	} else {
 		HashSet::new()
 	};
@@ -864,7 +860,7 @@ where
 		if body.extensions.account_data.enabled == Some(true) {
 			let room_account_data: Vec<_> = services
 				.account_data
-				.changes_since(Some(room_id), sender_user, Some(*roomsince), Some(next_batch))
+				.changes_since(sender_user, Some(room_id), Some(*roomsince), Some(next_batch))
 				.ready_filter_map(|e| extract_variant!(e, AnyRawAccountDataEvent::Room))
 				.collect()
 				.await;
@@ -1386,7 +1382,7 @@ async fn collect_account_data(
 
 	account_data.global = services
 		.account_data
-		.changes_since(None, sender_user, Some(globalsince), None)
+		.changes_since(sender_user, None, Some(globalsince), None)
 		.ready_filter_map(|e| extract_variant!(e, AnyRawAccountDataEvent::Global))
 		.collect()
 		.await;
@@ -1398,7 +1394,7 @@ async fn collect_account_data(
 					room.clone(),
 					services
 						.account_data
-						.changes_since(Some(room.as_ref()), sender_user, Some(globalsince), None)
+						.changes_since(sender_user, Some(room.as_ref()), Some(globalsince), None)
 						.ready_filter_map(|e| extract_variant!(e, AnyRawAccountDataEvent::Room))
 						.collect()
 						.await,

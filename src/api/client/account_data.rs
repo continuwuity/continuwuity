@@ -10,8 +10,7 @@ use ruma::{
 	events::{AnyGlobalAccountDataEventContent, AnyRoomAccountDataEventContent},
 	serde::Raw,
 };
-use serde::Deserialize;
-use serde_json::{json, value::RawValue as RawJsonValue};
+use serde_json::value::RawValue as RawJsonValue;
 
 use crate::Ruma;
 
@@ -78,13 +77,17 @@ pub(crate) async fn get_global_account_data_route(
 		return Err!(Request(Forbidden("You cannot get account data of other users.")));
 	}
 
-	let account_data: ExtractGlobalEventContent = services
+	let content = services
 		.account_data
-		.get_global(&body.user_id, body.event_type.clone())
+		.get_deserialized::<Raw<AnyGlobalAccountDataEventContent>>(
+			&body.user_id,
+			None,
+			body.event_type.to_string(),
+		)
 		.await
-		.map_err(|_| err!(Request(NotFound("Data not found."))))?;
+		.ok_or_else(|| err!(Request(NotFound("Data not found."))))?;
 
-	Ok(get_global_account_data::v3::Response::new(account_data.content))
+	Ok(get_global_account_data::v3::Response::new(content))
 }
 
 /// # `GET /_matrix/client/r0/user/{userId}/rooms/{roomId}/account_data/{type}`
@@ -100,23 +103,27 @@ pub(crate) async fn get_room_account_data_route(
 		return Err!(Request(Forbidden("You cannot get account data of other users.")));
 	}
 
-	let account_data: ExtractRoomEventContent = services
+	let content = services
 		.account_data
-		.get_room(&body.room_id, &body.user_id, body.event_type.clone())
+		.get_deserialized::<Raw<AnyRoomAccountDataEventContent>>(
+			&body.user_id,
+			Some(&body.room_id),
+			body.event_type.to_string(),
+		)
 		.await
-		.map_err(|_| err!(Request(NotFound("Data not found."))))?;
+		.ok_or_else(|| err!(Request(NotFound("Data not found."))))?;
 
-	Ok(get_room_account_data::v3::Response::new(account_data.content))
+	Ok(get_room_account_data::v3::Response::new(content))
 }
 
 async fn set_account_data(
 	services: &Services,
 	room_id: Option<&RoomId>,
 	sender_user: &UserId,
-	event_type_s: &str,
+	event_type: &str,
 	data: &RawJsonValue,
 ) -> Result {
-	if event_type_s == "m.fully_read" {
+	if event_type == "m.fully_read" {
 		return Err!(Request(
 			BadJson(
 				"This endpoint cannot be used for marking a room as fully read (setting \
@@ -126,29 +133,10 @@ async fn set_account_data(
 		));
 	}
 
-	let data: serde_json::Value = serde_json::from_str(data.get())
-		.map_err(|e| err!(Request(BadJson(warn!("Invalid JSON provided: {e}")))))?;
-
 	services
 		.account_data
-		.update(
-			room_id,
-			sender_user,
-			event_type_s.into(),
-			&json!({
-				"type": event_type_s,
-				"content": data,
-			}),
-		)
-		.await
-}
+		.set_serialize(sender_user, room_id, event_type, data)
+		.await;
 
-#[derive(Deserialize)]
-struct ExtractRoomEventContent {
-	content: Raw<AnyRoomAccountDataEventContent>,
-}
-
-#[derive(Deserialize)]
-struct ExtractGlobalEventContent {
-	content: Raw<AnyGlobalAccountDataEventContent>,
+	Ok(())
 }
