@@ -81,7 +81,7 @@ jobs:
           --verbose
 
       - name: Post comment to PR
-        if: github.ref != 'refs/heads/main' && forgejo.event.name == 'pull_request'
+        if: github.ref != 'refs/heads/main' && forgejo.event_name == 'pull_request'
         run: |
           if curl -s ${{ forgejo.api_url }}/repos/${{ forgejo.repository }}/issues/${{ forgejo.event.number }}/comments | grep -qv 'PR-PREVIEW-MARKER'; then
             echo -n 'Posting comment: '
