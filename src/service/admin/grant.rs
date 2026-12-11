@@ -1,15 +1,13 @@
-use std::collections::BTreeMap;
-
 use conduwuit::{Err, Result, debug_info, debug_warn, error, matrix::pdu::PartialPdu, warn};
 use ruma::{
-	Int, RoomId, UserId,
+	Int, UserId,
 	events::{
-		RoomAccountDataEventType, StateEventType,
+		StateEventType,
 		room::{
 			member::{MembershipState, RoomMemberEventContent},
 			power_levels::RoomPowerLevelsEventContent,
 		},
-		tag::{TagEvent, TagEventContent, TagInfo},
+		tag::TagInfo,
 	},
 	int,
 };
@@ -122,37 +120,17 @@ impl super::Service {
 
 		// Set room tag
 		let room_tag = self.services.server.config.admin_room_tag.as_str();
+
 		if !room_tag.is_empty() {
-			if let Err(e) = self.set_room_tag(&room_id, user_id, room_tag).await {
-				error!(%room_id, %user_id, %room_tag, "Failed to set tag for admin grant: {e}");
-			}
+			self.services
+				.account_data
+				.update_room_tags(user_id, &room_id, |tags| {
+					tags.insert(room_tag.to_owned().into(), TagInfo::new());
+				})
+				.await;
 		}
 
 		Ok(())
-	}
-
-	async fn set_room_tag(&self, room_id: &RoomId, user_id: &UserId, tag: &str) -> Result {
-		let mut event = self
-			.services
-			.account_data
-			.get_room(room_id, user_id, RoomAccountDataEventType::Tag)
-			.await
-			.unwrap_or_else(|_| TagEvent::new(TagEventContent::new(BTreeMap::new())));
-
-		event
-			.content
-			.tags
-			.insert(tag.to_owned().into(), TagInfo::new());
-
-		self.services
-			.account_data
-			.update(
-				Some(room_id),
-				user_id,
-				RoomAccountDataEventType::Tag,
-				&serde_json::to_value(event)?,
-			)
-			.await
 	}
 
 	/// Demote an admin, removing its rights.

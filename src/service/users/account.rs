@@ -21,16 +21,14 @@ use ruma::{
 	api::client::profile::PropagateTo,
 	events::{
 		GlobalAccountDataEventType,
-		ignored_user_list::IgnoredUserListEvent,
+		ignored_user_list::IgnoredUserListEventContent,
 		invite_permission_config::InvitePermissionAction,
-		push_rules::PushRulesEvent,
 		room::{message::RoomMessageEventContent, power_levels::RoomPowerLevelsEventContent},
 	},
 	profile::ProfileFieldValue,
-	push::Ruleset,
 	room::JoinRule,
 };
-use ruminuwuity::invite_permission_config::{FilterLevel, InvitePermissionConfigEvent};
+use ruminuwuity::invite_permission_config::{FilterLevel, InvitePermissionConfigEventContent};
 
 use crate::{
 	appservice::RegistrationInfo,
@@ -81,14 +79,9 @@ impl super::Service {
 	pub async fn ignored_users(&self, user_id: &UserId) -> Vec<OwnedUserId> {
 		self.services
 			.account_data
-			.get_global(user_id, GlobalAccountDataEventType::IgnoredUserList)
+			.get::<IgnoredUserListEventContent>(user_id, None)
 			.await
-			.map_or_else(
-				|_| Vec::new(),
-				|ignored: IgnoredUserListEvent| {
-					ignored.content.ignored_users.into_keys().collect()
-				},
-			)
+			.map_or_default(|ignored| ignored.ignored_users.into_keys().collect())
 	}
 
 	/// Returns the recipient's filter level for an invite from the sender.
@@ -107,58 +100,65 @@ impl super::Service {
 			let (stable, unstable) = tokio::join!(
 				self.services
 					.account_data
-					.get_global::<InvitePermissionConfigEvent>(
+					.get_deserialized::<InvitePermissionConfigEventContent>(
 						recipient_user,
-						GlobalAccountDataEventType::InvitePermissionConfig
+						None,
+						GlobalAccountDataEventType::InvitePermissionConfig.to_string(),
 					),
 				self.services
 					.account_data
-					.get_global::<InvitePermissionConfigEvent>(
+					.get_deserialized::<InvitePermissionConfigEventContent>(
 						recipient_user,
-						"org.matrix.msc4155.invite_permission_config".into()
+						None,
+						"org.matrix.msc4155.invite_permission_config".into(),
 					) // TODO: MSC4155 probably needs upstreaming to ruma at some point
 			);
-			if stable.is_err() && unstable.is_err() {
-				return FilterLevel::Default;
-			}
-			let msc4494_enabled = self.services.config.experiments.msc4494.is_enabled();
-			if !self.services.config.experiments.msc4155.is_enabled() {
-				// Only MSC4380 should be checked here, since it's in spec.
-				let Some(action) = stable.ok().and_then(|c| c.content.default_action) else {
-					return FilterLevel::Default;
-				};
-				return match action {
-					| InvitePermissionAction::Block => FilterLevel::Block,
-					| InvitePermissionAction::DenyPublic if msc4494_enabled => {
-						if !self
-							.check_msc4494_mutual_room(sender_user, recipient_user)
-							.await
-						{
-							FilterLevel::Block
-						} else {
-							FilterLevel::Default
-						}
-					},
-					| _ => FilterLevel::Allow,
-				};
-			}
-			let content = stable.unwrap_or_else(|_| unstable.unwrap()).content;
-			let verdict = content.user_filter_level(sender_user);
-			if verdict != FilterLevel::Default {
-				return verdict;
-			}
-			// Apply other layers of invite blocking first, so that user/server
-			// denies take priority over implicit allows.
-			if msc4494_enabled
-				&& content.default_action == Some(InvitePermissionAction::DenyPublic)
-				&& !self
-					.check_msc4494_mutual_room(sender_user, recipient_user)
-					.await
-			{
-				return FilterLevel::Block;
+
+			let public_invite_blocking_enabled =
+				self.services.config.experiments.msc4494.is_enabled();
+			let advanced_invite_filtering_enabled =
+				self.services.config.experiments.msc4155.is_enabled();
+
+			// First we have to decide which config we want to use. If advanced
+			// filtering is disabled we'll only use the stable config, otherwise
+			// we'll check for the unstable config first and then the stable
+			// config. If neither are present we return Allow early.
+			let active_config = match (stable, unstable) {
+				| (Some(stable), _) if !advanced_invite_filtering_enabled => stable,
+				| (None, Some(config)) | (Some(config), None)
+					if advanced_invite_filtering_enabled =>
+					config,
+				| _ => return FilterLevel::Allow,
+			};
+
+			// Now we decide on the user-specific filter level. If advanced
+			// filtering is enabled we have to check the filters, otherwise it's
+			// always Default.
+			let user_filter_level = if advanced_invite_filtering_enabled {
+				active_config.user_filter_level(sender_user)
+			} else {
+				FilterLevel::Default
+			};
+
+			if user_filter_level != FilterLevel::Default {
+				return user_filter_level;
 			}
 
-			FilterLevel::Default
+			// Finally, if the user-specific filter level is Default, we check
+			// the default action.
+			match active_config.default_action {
+				| Some(InvitePermissionAction::Block) => FilterLevel::Block,
+				| Some(InvitePermissionAction::DenyPublic) if public_invite_blocking_enabled =>
+					if self
+						.check_msc4494_mutual_room(sender_user, recipient_user)
+						.await
+					{
+						FilterLevel::Allow
+					} else {
+						FilterLevel::Block
+					},
+				| _ => FilterLevel::Allow,
+			}
 		}
 	}
 
@@ -255,20 +255,8 @@ impl super::Service {
 			.expect("should be able to set display name");
 		};
 
-		// Set default push rules
-		self.services
-			.account_data
-			.update(
-				None,
-				user_id,
-				GlobalAccountDataEventType::PushRules.to_string().into(),
-				&serde_json::to_value(PushRulesEvent::new(
-					Ruleset::server_default(user_id).into(),
-				))
-				.expect("should be able to serialize push rules"),
-			)
-			.await
-			.expect("should be able to update account data");
+		// Set default push rules.
+		self.services.pusher.reset_push_rules(user_id).await;
 
 		// If the user registered with an email, associate it with their
 		// account.

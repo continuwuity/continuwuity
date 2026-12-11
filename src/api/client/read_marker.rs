@@ -6,8 +6,7 @@ use ruma::{
 	MilliSecondsSinceUnixEpoch,
 	api::client::{read_marker::set_read_marker, receipt::create_receipt},
 	events::{
-		RoomAccountDataEventType,
-		fully_read::{FullyReadEvent, FullyReadEventContent},
+		fully_read::FullyReadEventContent,
 		receipt::{Receipt, ReceiptEvent, ReceiptEventContent, ReceiptThread, ReceiptType},
 	},
 };
@@ -36,18 +35,15 @@ pub(crate) async fn set_read_marker_route(
 		return Err!(Request(Forbidden("You are not in this room.")));
 	}
 
-	if let Some(event) = &body.fully_read {
-		let fully_read_event = FullyReadEvent::new(FullyReadEventContent::new(event.to_owned()));
-
+	if let Some(fully_read_event) = &body.fully_read {
 		services
 			.account_data
-			.update(
-				Some(&body.room_id),
+			.set(
 				sender_user,
-				RoomAccountDataEventType::FullyRead,
-				&serde_json::to_value(fully_read_event)?,
+				Some(&body.room_id),
+				FullyReadEventContent::new(fully_read_event.clone()),
 			)
-			.await?;
+			.await;
 	}
 
 	if body.private_read_receipt.is_some() || body.read_receipt.is_some() {
@@ -166,17 +162,14 @@ pub(crate) async fn create_receipt_route(
 
 	match body.receipt_type {
 		| create_receipt::v3::ReceiptType::FullyRead => {
-			let fully_read_event =
-				FullyReadEvent::new(FullyReadEventContent::new(body.event_id.clone()));
 			services
 				.account_data
-				.update(
-					Some(&body.room_id),
+				.set(
 					sender_user,
-					RoomAccountDataEventType::FullyRead,
-					&serde_json::to_value(fully_read_event)?,
+					Some(&body.room_id),
+					FullyReadEventContent::new(body.event_id.clone()),
 				)
-				.await?;
+				.await;
 		},
 		| create_receipt::v3::ReceiptType::Read =>
 			if services.config.allow_local_read_receipts
