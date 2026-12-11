@@ -5,6 +5,7 @@ set -euo pipefail
 toplevel="$(git rev-parse --show-toplevel)"
 DEFAULT_COMPLEMENT_SRC="$toplevel/target/complement"
 DEFAULT_COMPLEMENT_REVISION="6d2fdc286c2b44faaddd1037205869b2242a4005"
+DOCKER="${DOCKER:=docker}"
 
 MSC="${COMPLEMENT_MSC:-}"
 IMAGE_ARCHIVE=""
@@ -78,7 +79,7 @@ fi
 
 pushd "$toplevel" > /dev/null
 
-for command in docker go jq; do
+for command in $DOCKER go jq; do
     if ! command -v "$command" > /dev/null; then
         echo "missing required command: $command"
         exit 1
@@ -86,7 +87,7 @@ for command in docker go jq; do
 done
 
 if [ -z "${DOCKER_HOST:-}" ]; then
-    DOCKER_HOST="$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null || true)"
+    DOCKER_HOST="$($DOCKER context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null || true)"
     if [ -n "$DOCKER_HOST" ]; then
         export DOCKER_HOST
     fi
@@ -97,7 +98,7 @@ if [ -n "$IMAGE_ARCHIVE" ]; then
         echo "Docker image archive not found: $IMAGE_ARCHIVE"
         exit 1
     fi
-    load_output="$(docker load --input "$IMAGE_ARCHIVE" 2>&1)"
+    load_output="$($DOCKER load --input "$IMAGE_ARCHIVE" 2>&1)"
     printf '%s\n' "$load_output"
     COMPLEMENT_BASE_IMAGE="$(printf '%s\n' "$load_output" | sed -n 's/^Loaded image: //p; s/^Loaded image ID: //p' | tail -n1)"
     if [ -z "$COMPLEMENT_BASE_IMAGE" ]; then
@@ -106,13 +107,13 @@ if [ -n "$IMAGE_ARCHIVE" ]; then
     fi
 fi
 
-if ! docker image inspect "$COMPLEMENT_BASE_IMAGE" > /dev/null 2>&1; then
+if ! $DOCKER image inspect "$COMPLEMENT_BASE_IMAGE" > /dev/null 2>&1; then
     echo "Complement base image not found: $COMPLEMENT_BASE_IMAGE"
     if [ "$(uname -s)" != "Linux" ]; then
-        echo "Build it with: docker buildx build --load -t continuwuity:latest-openreg --build-arg RUST_PROFILE=dev --build-arg CARGO_FEATURES=default,openreg -f docker/Dockerfile . && docker build -t $COMPLEMENT_BASE_IMAGE --target container -f docker/complement.Dockerfile ."
+        echo "Build it with: $DOCKER buildx build --load -t continuwuity:latest-openreg --build-arg RUST_PROFILE=dev --build-arg CARGO_FEATURES=default,openreg -f docker/Dockerfile . && $DOCKER build -t $COMPLEMENT_BASE_IMAGE --target container -f docker/complement.Dockerfile ."
     else
-        echo "Build it with: cargo build -p conduwuit --features openreg && docker build -t $COMPLEMENT_BASE_IMAGE -f docker/complement.Dockerfile ."
-        echo "Or from a container build: docker buildx build --load -t continuwuity:latest-openreg --build-arg RUST_PROFILE=dev --build-arg CARGO_FEATURES=default,openreg -f docker/Dockerfile . && docker build -t $COMPLEMENT_BASE_IMAGE --target container -f docker/complement.Dockerfile ."
+        echo "Build it with: cargo build -p conduwuit --features openreg && $DOCKER build -t $COMPLEMENT_BASE_IMAGE -f docker/complement.Dockerfile ."
+        echo "Or from a container build: $DOCKER buildx build --load -t continuwuity:latest-openreg --build-arg RUST_PROFILE=dev --build-arg CARGO_FEATURES=default,openreg -f docker/Dockerfile . && $DOCKER build -t $COMPLEMENT_BASE_IMAGE --target container -f docker/complement.Dockerfile ."
     fi
     exit 1
 fi
