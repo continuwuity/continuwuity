@@ -18,7 +18,10 @@ use futures::{FutureExt, Stream, StreamExt};
 use lettre::Address;
 use ruma::{
 	MilliSecondsSinceUnixEpoch, OwnedDeviceId, OwnedUserId, UserId,
-	api::client::profile::PropagateTo,
+	api::client::{
+		profile::PropagateTo,
+		uiaa::{EmailUserIdentifier, MatrixUserIdentifier, UserIdentifier},
+	},
 	events::{
 		GlobalAccountDataEventType,
 		ignored_user_list::IgnoredUserListEventContent,
@@ -785,6 +788,52 @@ impl super::Service {
 			.map_err(|_| err!(Request(Forbidden("Invalid identifier or password."))))?;
 
 		Ok(user_id)
+	}
+
+	/// Try to log a user in, given their user ID and password.
+	pub async fn handle_login(
+		&self,
+		identifier: Option<&UserIdentifier>,
+		password: &str,
+		user: Option<&String>,
+	) -> Result<OwnedUserId> {
+		debug!("Got password login type");
+
+		let user_id_or_localpart = match (identifier, user) {
+			| (Some(UserIdentifier::Matrix(MatrixUserIdentifier { user, .. })), _)
+			| (None, Some(user)) => user,
+			| (Some(UserIdentifier::Email(EmailUserIdentifier { address, .. })), _) => {
+				let email = Address::try_from(address.to_owned())
+					.map_err(|_| err!(Request(InvalidParam("Email is malformed"))))?;
+
+				&self
+					.services
+					.threepid
+					.get_localpart_for_email(&email)
+					.await
+					.ok_or_else(|| err!(Request(Forbidden("Invalid identifier or password"))))?
+			},
+			| _ => {
+				return Err!(Request(InvalidParam("Identifier type not recognized")));
+			},
+		};
+
+		let user_id = UserId::parse_with_server_name(
+			user_id_or_localpart,
+			self.services.globals.server_name(),
+		)
+		.map_err(|_| err!(Request(InvalidUsername("User ID is malformed"))))?;
+
+		if self.is_locked(&user_id).await? {
+			return Err!(Request(UserLocked("This account has been locked.")));
+		}
+
+		if self.is_login_disabled(&user_id).await {
+			warn!(%user_id, "user attempted to log in with a login-disabled account");
+			return Err!(Request(Forbidden("This account is not permitted to log in.")));
+		}
+
+		self.check_password(&user_id, password).await
 	}
 
 	/// Creates an OpenID token, which can be used to prove that a user has
