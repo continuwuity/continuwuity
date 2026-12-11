@@ -205,7 +205,11 @@ impl Service {
 			.sending
 			.send_federation_request_candidates_mapped(
 				destinations,
-				Route::create_request(room_id.to_owned(), sender_user.to_owned()),
+				Route::create_request(
+					room_id.to_owned(),
+					sender_user.to_owned(),
+					self.services.server.supported_room_versions().collect(),
+				),
 				|remote, response| {
 					let (room_version, event) = response.decompose_response();
 
@@ -478,43 +482,17 @@ struct RemoteMembershipEvent {
 trait MembershipEventTemplateRequest:
 	OutgoingRequest<IncomingResponse: MembershipEventTemplateResponse>
 {
-	fn create_request(room_id: OwnedRoomId, user_id: OwnedUserId) -> Self;
+	fn create_request(
+		room_id: OwnedRoomId,
+		user_id: OwnedUserId,
+		supported_room_versions: Vec<RoomVersionId>,
+	) -> Self;
 }
 
 trait MembershipEventTemplateResponse: IncomingResponse {
 	fn decompose_response(self) -> (Option<RoomVersionId>, Box<RawValue>);
 }
 
-#[macro_export]
-macro_rules! impl_membership_event_template_route {
-	(legacy $($module:tt)+) => {
-		impl $crate::rooms::membership::MembershipEventTemplateRequest for $($module)+::Request {
-			fn create_request(room_id: ruma::OwnedRoomId, user_id: ruma::OwnedUserId) -> Self {
-				Self::new(room_id, user_id)
-			}
-		}
-
-		impl $crate::rooms::membership::MembershipEventTemplateResponse for $($module)+::Response {
-			fn decompose_response(self) -> (Option<ruma::RoomVersionId>, Box<serde_json::value::RawValue>) {
-				(self.room_version, self.event)
-			}
-		}
-	};
-
-	($($module:tt)+) => {
-		impl $crate::rooms::membership::MembershipEventTemplateRequest for $($module)+::Request {
-			fn create_request(room_id: ruma::OwnedRoomId, user_id: ruma::OwnedUserId) -> Self {
-				Self::new(room_id, user_id)
-			}
-		}
-
-		impl $crate::rooms::membership::MembershipEventTemplateResponse for $($module)+::Response {
-			fn decompose_response(self) -> (Option<ruma::RoomVersionId>, Box<serde_json::value::RawValue>) {
-				(Some(self.room_version), self.event)
-			}
-		}
-	};
-}
 pub struct RemoteMembershipState {
 	pub create_event_id: OwnedEventId,
 	pub create_event: CanonicalJsonObject,

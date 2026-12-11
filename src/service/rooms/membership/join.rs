@@ -21,14 +21,14 @@ use ruma::{
 	room::{AllowRule, JoinRule, Restricted, RoomMembership},
 };
 
-use crate::{
-	impl_membership_event_template_route,
-	rooms::{
-		membership::{RemoteMembershipEvent, RemoteSelfSignedEvent},
-		state::RoomMutexGuard,
-		state_compressor::{CompressedState, HashSetCompressStateEvent},
-		timeline::pdu_fits,
+use crate::rooms::{
+	membership::{
+		MembershipEventTemplateRequest, MembershipEventTemplateResponse, RemoteMembershipEvent,
+		RemoteSelfSignedEvent,
 	},
+	state::RoomMutexGuard,
+	state_compressor::{CompressedState, HashSetCompressStateEvent},
+	timeline::pdu_fits,
 };
 
 #[derive(PartialEq, Eq)]
@@ -740,4 +740,20 @@ impl super::Service {
 	}
 }
 
-impl_membership_event_template_route!(legacy prepare_join_event::v1);
+impl MembershipEventTemplateRequest for prepare_join_event::v1::Request {
+	fn create_request(
+		room_id: OwnedRoomId,
+		user_id: OwnedUserId,
+		supported_room_versions: Vec<ruma::RoomVersionId>,
+	) -> Self {
+		assign!(Self::new(room_id, user_id), { ver: supported_room_versions })
+	}
+}
+
+impl MembershipEventTemplateResponse for prepare_join_event::v1::Response {
+	fn decompose_response(
+		self,
+	) -> (Option<ruma::RoomVersionId>, Box<serde_json::value::RawValue>) {
+		(self.room_version, self.event)
+	}
+}
