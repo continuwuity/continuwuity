@@ -8,14 +8,14 @@ use axum::{
 	body::Body,
 	extract::{FromRequest, Path, Query},
 };
-use conduwuit::{Error, Result, err, error};
+use conduwuit::{Error, Result, client_ip::ClientIp, err, error};
 use ruma::{
 	CanonicalJsonObject,
 	api::{IncomingRequest, IncomingRequestExt, auth_scheme::AuthScheme},
 };
 use serde::Deserialize;
 
-use crate::{State, client_ip::ClientIp, router::auth::CheckAuth};
+use crate::{State, router::auth::CheckAuth};
 
 /// Query parameters needed to authenticate requests
 #[derive(Deserialize)]

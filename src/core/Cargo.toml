@@ -67,6 +67,7 @@ cargo_toml.workspace = true
 checked_ops.workspace = true
 jiff.workspace = true
 clap.workspace = true
+client-ip.workspace = true
 conduwuit-macros.workspace = true
 conduwuit-build-metadata.workspace = true
 const-str.workspace = true

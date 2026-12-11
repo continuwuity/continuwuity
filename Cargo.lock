@@ -984,6 +984,7 @@ dependencies = [
  "cargo_toml",
  "checked_ops",
  "clap",
+ "client-ip",
  "conduwuit_build_metadata",
  "conduwuit_macros",
  "const-str",

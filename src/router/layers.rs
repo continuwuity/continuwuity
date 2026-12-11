@@ -5,7 +5,7 @@ use axum::{
 	extract::{self, DefaultBodyLimit, FromRequestParts, MatchedPath, State},
 };
 use conduwuit::{Result, Server, debug, error};
-use conduwuit_api::client_ip::ClientIp;
+use conduwuit_core::client_ip::ClientIp;
 use conduwuit_service::{Services, state::Guard};
 use http::{
 	HeaderValue, Method, StatusCode,

@@ -6,8 +6,7 @@ use axum::{
 	response::{Redirect, Response},
 	routing::{get, on},
 };
-use conduwuit_api::client_ip::ClientIp;
-use conduwuit_core::{config::TermsDocument, warn};
+use conduwuit_core::{client_ip::ClientIp, config::TermsDocument, warn};
 use conduwuit_service::{
 	mailer::messages,
 	registration_tokens::ValidToken,

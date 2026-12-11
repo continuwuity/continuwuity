@@ -1,5 +1,5 @@
 use axum::extract::State;
-use conduwuit::{Err, Result};
+use conduwuit::{Err, Result, client_ip::ClientIp};
 use ruma::{
 	api::client::delayed_events::{
 		get_delayed_event, schedule_delayed_event,
@@ -11,7 +11,7 @@ use ruma::{
 use serde_json::{Map as JsonMap, Value as JsonValue};
 use service::rooms::delayed_events::NewDelayedEvent;
 
-use crate::{Ruma, client_ip::ClientIp};
+use crate::Ruma;
 
 /// The largest content we accept for a delayed event, leaving 4 KiB of the PDU
 /// size limit for the rest of the event (IDs, hashes, signatures, etc).

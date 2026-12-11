@@ -1,5 +1,5 @@
 use axum::extract::State;
-use conduwuit::{Err, Result, debug, err};
+use conduwuit::{Err, Result, client_ip::ClientIp, debug, err};
 use futures::StreamExt;
 use ruma::{
 	MilliSecondsSinceUnixEpoch,
@@ -8,7 +8,7 @@ use ruma::{
 	},
 };
 
-use crate::{Ruma, client_ip::ClientIp};
+use crate::Ruma;
 
 /// # `GET /_matrix/client/r0/devices`
 ///
