@@ -140,34 +140,20 @@ pub(crate) async fn add_backup_keys_route(
 		)));
 	}
 
-	let mut result = None;
-	for (room_id, room) in &body.rooms {
-		for (session_id, key_data) in &room.sessions {
-			result = Some(
-				services
-					.key_backups
-					.add_key(sender_user, &body.version, room_id, session_id, key_data)
-					.await?,
-			);
-		}
-	}
+	let keys: Vec<_> = body
+		.rooms
+		.iter()
+		.flat_map(|(room_id, room)| {
+			room.sessions.iter().map(move |(session_id, key_data)| {
+				(room_id.as_ref(), session_id.as_str(), key_data)
+			})
+		})
+		.collect();
 
-	let (count, etag) = match result {
-		| Some((count, etag)) => (count, etag),
-		| None => {
-			let metadata = services
-				.key_backups
-				.get_backup(sender_user, &body.version)
-				.await
-				.map_err(|_| {
-					err!(Request(NotFound(
-						"Key backup does not exist at version {:?}",
-						body.version
-					)))
-				})?;
-			(metadata.count, metadata.etag)
-		},
-	};
+	let (count, etag) = services
+		.key_backups
+		.add_keys(sender_user, &body.version, keys)
+		.await?;
 	let (count, etag) = format_count_etag(count, etag);
 
 	Ok(add_backup_keys::v3::Response::new(etag, count))
@@ -198,32 +184,16 @@ pub(crate) async fn add_backup_keys_for_room_route(
 		)));
 	}
 
-	let mut result = None;
-	for (session_id, key_data) in &body.sessions {
-		result = Some(
-			services
-				.key_backups
-				.add_key(sender_user, &body.version, &body.room_id, session_id, key_data)
-				.await?,
-		);
-	}
+	let keys: Vec<_> = body
+		.sessions
+		.iter()
+		.map(|(session_id, key_data)| (body.room_id.as_ref(), session_id.as_str(), key_data))
+		.collect();
 
-	let (count, etag) = match result {
-		| Some((count, etag)) => (count, etag),
-		| None => {
-			let metadata = services
-				.key_backups
-				.get_backup(sender_user, &body.version)
-				.await
-				.map_err(|_| {
-					err!(Request(NotFound(
-						"Key backup does not exist at version {:?}",
-						body.version
-					)))
-				})?;
-			(metadata.count, metadata.etag)
-		},
-	};
+	let (count, etag) = services
+		.key_backups
+		.add_keys(sender_user, &body.version, keys)
+		.await?;
 	let (count, etag) = format_count_etag(count, etag);
 
 	Ok(add_backup_keys_for_room::v3::Response::new(etag, count))
