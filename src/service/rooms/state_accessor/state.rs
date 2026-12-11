@@ -22,7 +22,7 @@ use serde::Deserialize;
 
 use crate::rooms::{
 	short::{ShortEventId, ShortStateHash, ShortStateKey},
-	state_compressor::{CompressedState, parse_compressed_state_event},
+	state_compressor::{LayeredState, parse_compressed_state_event},
 };
 
 impl super::Service {
@@ -117,7 +117,7 @@ impl super::Service {
 		shortstatehash: ShortStateHash,
 		shortstatekey: ShortStateKey,
 	) -> bool {
-		self.load_full_state(shortstatehash)
+		self.load_layered_state(shortstatehash)
 			.map_ok(|full_state| full_state.get_by_shortstatekey(shortstatekey))
 			.await
 			.flat_ok()
@@ -175,7 +175,7 @@ impl super::Service {
 			.get_shortstatekey(event_type, state_key)
 			.await?;
 
-		self.load_full_state(shortstatehash)
+		self.load_layered_state(shortstatehash)
 			.map_ok(|full_state| {
 				full_state
 					.get_by_shortstatekey(shortstatekey)
@@ -296,11 +296,11 @@ impl super::Service {
 		&self,
 		shortstatehash: pair_of!(ShortStateHash),
 	) -> Result<Vec<(ShortStateKey, ShortEventId)>> {
-		let full_state_a = self.load_full_state(shortstatehash.0).await?;
-		let full_state_b = self.load_full_state(shortstatehash.1).await?;
+		let full_state_a = self.load_layered_state(shortstatehash.0).await?;
+		let full_state_b = self.load_layered_state(shortstatehash.1).await?;
 
-		Ok(full_state_b
-			.difference(&full_state_a)
+		Ok(full_state_a
+			.diff_added(&full_state_b)
 			.into_iter()
 			.map(parse_compressed_state_event)
 			.collect())
@@ -377,11 +377,10 @@ impl super::Service {
 		&self,
 		shortstatehash: ShortStateHash,
 	) -> impl Stream<Item = Result<(ShortStateKey, ShortEventId)>> + Send + '_ {
-		self.load_full_state(shortstatehash)
+		self.load_layered_state(shortstatehash)
 			.map_ok(|full_state| {
 				full_state
 					.iter()
-					.copied()
 					.map(parse_compressed_state_event)
 					.collect()
 			})
@@ -391,13 +390,12 @@ impl super::Service {
 			.boxed()
 	}
 
-	/// Loads the full state for a state snapshot
-	async fn load_full_state(&self, shortstatehash: ShortStateHash) -> Result<CompressedState> {
+	/// Loads the layered state for a state snapshot
+	async fn load_layered_state(&self, shortstatehash: ShortStateHash) -> Result<LayeredState> {
 		self.services
 			.state_compressor
 			.load_shortstatehash_info(shortstatehash)
 			.map_err(|e| err!(Database("Missing state IDs: {e}")))
-			.map_ok(|vec| vec.last().expect("at least one layer").full_state.clone())
 			.await
 	}
 

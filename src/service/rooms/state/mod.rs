@@ -28,7 +28,7 @@ use crate::{
 	rooms::{
 		self,
 		short::{ShortEventId, ShortStateHash},
-		state_compressor::{CompressedState, parse_compressed_state_event},
+		state_compressor::{CompressedState, LayeredState, parse_compressed_state_event},
 	},
 	sending, sync,
 };
@@ -170,41 +170,35 @@ impl Service {
 
 		let state_hash = calculate_hash(state_ids_compressed.iter().map(|s| &s[..]));
 
-		let shortstatehash = if let Ok(existing) =
-			self.services.short.get_shortstatehash(&state_hash).await
-		{
-			existing
-		} else {
-			let states_parents = match previous_shortstatehash {
-				| Ok(p) =>
-					self.services
-						.state_compressor
-						.load_shortstatehash_info(p)
-						.await?,
-				| _ => Vec::new(),
-			};
-
-			let (statediffnew, statediffremoved) = if let Some(parent_stateinfo) =
-				states_parents.last()
-			{
-				CompressedState::diff_pair(&parent_stateinfo.full_state, &state_ids_compressed)
+		let shortstatehash =
+			if let Ok(existing) = self.services.short.get_shortstatehash(&state_hash).await {
+				existing
 			} else {
-				(state_ids_compressed, CompressedState::empty())
-			};
+				let states_parents = match previous_shortstatehash {
+					| Ok(p) =>
+						self.services
+							.state_compressor
+							.load_shortstatehash_info(p)
+							.await?,
+					| _ => LayeredState::empty(),
+				};
 
-			let new_shortstatehash = self.services.globals.next_count()?;
-			self.services.state_compressor.save_state_from_diff(
-				new_shortstatehash,
-				statediffnew,
-				statediffremoved,
-				1_000_000, // high number because no state will be based on this one
-				states_parents,
-			)?;
-			self.services
-				.short
-				.set_shortstatehash(&state_hash, new_shortstatehash);
-			new_shortstatehash
-		};
+				let (statediffnew, statediffremoved) =
+					states_parents.diff_from_full(&state_ids_compressed);
+
+				let new_shortstatehash = self.services.globals.next_count()?;
+				self.services.state_compressor.save_state_from_diff(
+					new_shortstatehash,
+					statediffnew,
+					statediffremoved,
+					1_000_000, // high number because no state will be based on this one
+					states_parents.layers(),
+				)?;
+				self.services
+					.short
+					.set_shortstatehash(&state_hash, new_shortstatehash);
+				new_shortstatehash
+			};
 
 		self.db
 			.shorteventid_shortstatehash
@@ -243,7 +237,7 @@ impl Service {
 							.state_compressor
 							.load_shortstatehash_info(p)
 							.await?,
-					| _ => Vec::new(),
+					| _ => LayeredState::empty(),
 				};
 
 				let shortstatekey = self
@@ -258,9 +252,7 @@ impl Service {
 					.compress_state_event(shortstatekey, &new_pdu.event_id)
 					.await;
 
-				let replaces = states_parents
-					.last()
-					.and_then(|info| info.full_state.get_by_shortstatekey(shortstatekey));
+				let replaces = states_parents.get_by_shortstatekey(shortstatekey);
 
 				if Some(new) == replaces {
 					return Ok(previous_shortstatehash.expect("must exist"));
@@ -277,7 +269,7 @@ impl Service {
 					statediffnew,
 					statediffremoved,
 					2,
-					states_parents,
+					states_parents.layers(),
 				)?;
 
 				Ok(shortstatehash)

@@ -70,43 +70,6 @@ impl CompressedState {
 		found
 	}
 
-	/// Returns elements present in `self` that are not present in `other`.
-	#[must_use]
-	pub fn difference(&self, other: &Self) -> Vec<CompressedStateEvent> {
-		sorted_difference(&self.0, &other.0)
-	}
-
-	/// Computes `(new \ old, old \ new)` in a single linear pass.
-	#[must_use]
-	pub fn diff_pair(old: &Self, new: &Self) -> (Self, Self) {
-		let mut added = Vec::new();
-		let mut removed = Vec::new();
-		let mut old_iter = old.iter().copied().peekable();
-		let mut new_iter = new.iter().copied().peekable();
-
-		while let (Some(&o), Some(&n)) = (old_iter.peek(), new_iter.peek()) {
-			match n.cmp(&o) {
-				| Ordering::Less => {
-					added.push(n);
-					new_iter.next();
-				},
-				| Ordering::Greater => {
-					removed.push(o);
-					old_iter.next();
-				},
-				| Ordering::Equal => {
-					old_iter.next();
-					new_iter.next();
-				},
-			}
-		}
-
-		added.extend(new_iter);
-		removed.extend(old_iter);
-
-		(Self::from_sorted_vec(added), Self::from_sorted_vec(removed))
-	}
-
 	#[inline]
 	#[must_use]
 	pub(super) fn alloc_ptr(&self) -> *const CompressedStateEvent { self.0.as_ptr() }
@@ -175,18 +138,6 @@ pub(super) fn sorted_union(
 	out.extend(a);
 	out.extend(b);
 	out
-}
-
-/// Applies `(added, removed)` to `base`, returning `(base ∪ added) \ removed`.
-pub(super) fn apply_diff(
-	base: &CompressedState,
-	added: &CompressedState,
-	removed: &CompressedState,
-) -> CompressedState {
-	let merged = sorted_union(base, added);
-	let result = sorted_difference(&merged, removed);
-
-	CompressedState::from_sorted_vec(result)
 }
 
 /// Collapses a child diff `(child_added, child_removed)` onto a parent diff
