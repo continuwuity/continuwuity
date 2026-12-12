@@ -11,7 +11,7 @@ Generally, your mobile device is preconfigured for push notifications out of the
 
 ## Overview
 
-Continuwuity supports two push methods: the legacy **Matrix Push Gateway** and the new **Web Push** protocol. The former is currently supported by more clients, but the latter enables end-to-end-encrypted push notifications. They work as follows:
+Continuwuity supports two push methods: the legacy **Matrix Push Gateway** and the new, experimental **Web Push** protocol. The former is currently supported by more clients, but the latter enables end-to-end-encrypted push notifications. They work as follows:
 
 <Tabs groupId="push-ops">
 <Tab label="Registration">
@@ -41,7 +41,7 @@ Continuwuity supports two push methods: the legacy **Matrix Push Gateway** and t
 
 </Tab>
 
-<Tab label="Operation (Web Push)">
+<Tab label="Operation (Web Push, experimental)">
 <img src="./push-operation-webpush.webp"
     alt="Diagram showing the push operation with the Web Push method, described in the text below."
     style={{"max-height":300,display:"flex",margin:"1rem auto","border-radius":"5px"}}
@@ -52,7 +52,18 @@ Continuwuity supports two push methods: the legacy **Matrix Push Gateway** and t
 3. The push app wakes the client, which decrypts the payload, and if needed, fetches new messages from Continuwuity.
 4. Finally, the client calculates against a set of _push rules_ to determine whether the pushed message(s) should be notified to users.
 
-Note that this mechanism does not require a push gateway component.
+This method does not require the involvement of a push gateway.
+	
+:::info Note: Experimental feature
+	
+Web Push support is marked as experimental and disabled by default. To enable it, toggle on the option:
+	
+```toml title=continuwuity.toml
+[global.experiments]
+msc4174 = true
+```
+	
+:::
 
 [MSC4174]: https://github.com/matrix-org/matrix-spec-proposals/pull/4174
 
