@@ -53,16 +53,16 @@ Continuwuity supports two push methods: the legacy **Matrix Push Gateway** and t
 4. Finally, the client calculates against a set of _push rules_ to determine whether the pushed message(s) should be notified to users.
 
 This method does not require the involvement of a push gateway.
-	
+
 :::info Note: Experimental feature
-	
+
 Web Push support is marked as experimental and disabled by default. To enable it, toggle on the option:
-	
+
 ```toml title=continuwuity.toml
 [global.experiments]
 msc4174 = true
 ```
-	
+
 :::
 
 [MSC4174]: https://github.com/matrix-org/matrix-spec-proposals/pull/4174
