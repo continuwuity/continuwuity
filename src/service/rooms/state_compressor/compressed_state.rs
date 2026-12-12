@@ -6,48 +6,58 @@ use crate::rooms::{
 };
 
 /// Immutable, sorted, deduplicated set of compressed state events stored in a
-/// single contiguous allocation behind an `Arc`.
+/// single contiguous allocation behind an `Arc` when non-empty.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct CompressedState(Arc<[CompressedStateEvent]>);
+pub struct CompressedState(Option<Arc<[CompressedStateEvent]>>);
 
 impl Deref for CompressedState {
 	type Target = [CompressedStateEvent];
 
 	#[inline]
-	fn deref(&self) -> &Self::Target { &self.0 }
+	fn deref(&self) -> &Self::Target { self.0.as_deref().unwrap_or(&[]) }
 }
 
 impl CompressedState {
 	#[inline]
 	#[must_use]
-	pub fn empty() -> Self { Self::default() }
+	pub const fn empty() -> Self { Self(None) }
 
 	#[inline]
 	#[must_use]
-	pub fn from_single(event: CompressedStateEvent) -> Self { Self(Arc::from([event])) }
+	pub fn from_single(event: CompressedStateEvent) -> Self { Self(Some(Arc::from([event]))) }
 
 	#[must_use]
 	pub(super) fn from_sorted_vec(events: Vec<CompressedStateEvent>) -> Self {
+		if events.is_empty() {
+			return Self(None);
+		}
+
 		debug_assert!(
 			events.windows(2).all(|w| w[0] < w[1]),
 			"CompressedState events must be strictly sorted and deduplicated"
 		);
 
-		Self(Arc::from(events))
+		Self(Some(Arc::from(events)))
 	}
 
 	#[must_use]
 	pub fn from_unsorted(mut events: Vec<CompressedStateEvent>) -> Self {
+		if events.is_empty() {
+			return Self(None);
+		}
+
 		events.sort_unstable();
 		events.dedup();
 
-		Self(Arc::from(events))
+		Self(Some(Arc::from(events)))
 	}
 
 	#[inline]
 	#[must_use]
 	pub fn contains(&self, event: &CompressedStateEvent) -> bool {
-		self.0.binary_search(event).is_ok()
+		self.0
+			.as_deref()
+			.is_some_and(|s| s.binary_search(event).is_ok())
 	}
 
 	/// Looks up the compressed state event for `shortstatekey` in O(log N).
@@ -57,13 +67,14 @@ impl CompressedState {
 		&self,
 		shortstatekey: ShortStateKey,
 	) -> Option<CompressedStateEvent> {
+		let slice = self.0.as_deref()?;
 		let start = compress_state_event(shortstatekey, 0);
 		let end = compress_state_event(shortstatekey, u64::MAX);
-		let idx = self.0.partition_point(|ev| *ev < start);
+		let idx = slice.partition_point(|ev| *ev < start);
 
-		let found = self.0.get(idx).copied().filter(|ev| *ev <= end);
+		let found = slice.get(idx).copied().filter(|ev| *ev <= end);
 		debug_assert!(
-			found.is_none() || self.0.get(idx.saturating_add(1)).is_none_or(|ev| *ev > end),
+			found.is_none() || slice.get(idx.saturating_add(1)).is_none_or(|ev| *ev > end),
 			"CompressedState must contain at most one event per shortstatekey"
 		);
 
@@ -72,11 +83,13 @@ impl CompressedState {
 
 	#[inline]
 	#[must_use]
-	pub(super) fn alloc_ptr(&self) -> *const CompressedStateEvent { self.0.as_ptr() }
+	pub(super) fn alloc_ptr(&self) -> Option<*const CompressedStateEvent> {
+		self.0.as_deref().map(<[_]>::as_ptr)
+	}
 
 	#[inline]
 	#[must_use]
-	pub(super) fn byte_size(&self) -> usize { size_of_val(&*self.0) }
+	pub(super) fn byte_size(&self) -> usize { self.0.as_deref().map_or(0, size_of_val) }
 }
 
 /// Returns elements in `lhs` that are not in `rhs`, preserving sorted order.

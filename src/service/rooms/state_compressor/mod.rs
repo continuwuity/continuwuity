@@ -101,7 +101,9 @@ impl crate::Service for Service {
 				.flat_map(|layered| layered.layers().iter())
 				.fold(HashMap::new(), |mut ents, ssi| {
 					for cs in &[&ssi.added, &ssi.removed] {
-						ents.insert(cs.alloc_ptr(), cs.byte_size());
+						if let Some(ptr) = cs.alloc_ptr() {
+							ents.insert(ptr, cs.byte_size());
+						}
 					}
 
 					ents
