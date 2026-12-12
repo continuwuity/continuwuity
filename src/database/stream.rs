@@ -38,6 +38,10 @@ pub(crate) trait Cursor<'a, T> {
 
 	#[inline]
 	fn seek_and_get(&mut self) -> Option<Result<T>> {
+		if self.state().is_terminated() {
+			return None;
+		}
+
 		self.seek();
 		self.get()
 	}
@@ -126,6 +130,9 @@ impl<'a> State<'a> {
 
 	#[inline]
 	pub(super) fn valid(&self) -> bool { self.inner.valid() }
+
+	#[inline]
+	pub(super) fn is_terminated(&self) -> bool { !self.init && !self.valid() }
 }
 
 fn keyval_longevity<'a, 'b: 'a>(item: KeyVal<'a>) -> KeyVal<'b> {
