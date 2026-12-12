@@ -1,7 +1,6 @@
 use std::{
 	borrow::Borrow,
 	collections::{HashMap, HashSet},
-	sync::Arc,
 };
 
 use conduwuit::{
@@ -21,7 +20,7 @@ impl super::Service {
 		room_id: &RoomId,
 		room_version_rules: &RoomVersionRules,
 		incoming_state: HashMap<u64, OwnedEventId>,
-	) -> Result<Arc<CompressedState>> {
+	) -> Result<CompressedState> {
 		trace!("Loading current room state ids");
 		let current_sstatehash = self
 			.services
@@ -88,14 +87,14 @@ impl super::Service {
 			.await;
 
 		trace!("Compressing state...");
-		let new_room_state: CompressedState = self
+		let new_room_state: Vec<_> = self
 			.services
 			.state_compressor
 			.compress_state_events(state_events.iter().map(|(ssk, eid)| (ssk, (*eid).borrow())))
 			.collect()
 			.await;
 
-		Ok(Arc::new(new_room_state))
+		Ok(CompressedState::from_unsorted(new_room_state))
 	}
 
 	pub async fn state_resolution<'a, StateSets>(
