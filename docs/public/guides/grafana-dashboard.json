@@ -120,7 +120,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "count by (service_version) (target_info{${instance_label}=~\"$instance\"}) or count by (service_version) (process_uptime_seconds{${instance_label}=~\"$instance\"})",
+          "expr": "count by (service_version) (target_info{${instance_label}=~\"$instance\",service_version!=\"\"}) or count by (service_version) (process_uptime_seconds{${instance_label}=~\"$instance\",service_version!=\"\"})",
           "legendFormat": "{{service_version}}",
           "range": true,
           "refId": "A"
