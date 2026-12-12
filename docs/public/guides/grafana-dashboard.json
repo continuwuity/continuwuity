@@ -11,11 +11,11 @@
         "iconColor": "#4ff5d2",
         "name": "New version deployed",
         "target": {
-          "expr": "process_uptime_seconds{${instance_label}=~\"$instance\"}\n  unless\n(process_uptime_seconds{${instance_label}=~\"$instance\"} offset $__interval)",
+          "expr": "label_replace(label_replace(\n  group by (instance, service_instance_id, service_version) (target_info{${instance_label}=~\"$instance\",service_version!=\"\"} or process_uptime_seconds{${instance_label}=~\"$instance\",service_version!=\"\"})\n  unless\n  group by (instance, service_instance_id, service_version) (target_info{${instance_label}=~\"$instance\",service_version!=\"\"} offset $__interval or process_uptime_seconds{${instance_label}=~\"$instance\",service_version!=\"\"} offset $__interval),\n\"server\", \"$1\", \"instance\", \"(.+)\"), \"server\", \"$1\", \"service_instance_id\", \"(.+)\")",
           "interval": "",
           "refId": "Anno"
         },
-        "titleFormat": "Version {{service_version}} deployed on {{service_instance_id}}"
+        "titleFormat": "Version {{service_version}} deployed on {{server}}"
       },
       {
         "datasource": {
@@ -27,11 +27,11 @@
         "iconColor": "dark-purple",
         "name": "Service restart",
         "target": {
-          "expr": "resets(process_uptime_seconds{${instance_label}=~\"$instance\"}[$__interval]) > 0",
+          "expr": "label_replace(label_replace(\n  resets(process_uptime_seconds{${instance_label}=~\"$instance\"}[$__interval]) > 0,\n\"server\", \"$1\", \"instance\", \"(.+)\"), \"server\", \"$1\", \"service_instance_id\", \"(.+)\")",
           "interval": "",
           "refId": "Anno"
         },
-        "titleFormat": "{{service_instance_id}} restarted",
+        "titleFormat": "{{server}} restarted",
         "useValueForTime": false
       },
       {
