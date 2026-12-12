@@ -17,6 +17,7 @@ on:
       - "renovate.json"
       - "pkg/**"
       - "docs/**"
+      - "rspress.config.ts"
     tags:
       - "v*.*.*"
   # Allows you to run this workflow manually from the Actions tab
