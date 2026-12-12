@@ -81,6 +81,9 @@ pub(crate) fn init(
 	// each, so nothing is recorded.
 	let meter = if readers {
 		global::set_meter_provider(provider.clone());
+		if let Some(runtime) = runtime {
+			opentelemetry_instrumentation_tokio::observe_runtime(runtime);
+		}
 		provider.meter_with_scope(scope)
 	} else {
 		NoopMeterProvider::new().meter_with_scope(scope)

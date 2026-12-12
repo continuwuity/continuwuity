@@ -434,6 +434,9 @@ rev = "0b870150d9750e773ac805df0f08509d6b8d8502"
 default-features = false
 features = ["axum"]
 
+[workspace.dependencies.opentelemetry-instrumentation-tokio]
+version = "0.3.0"
+
 [workspace.dependencies.opentelemetry-semantic-conventions]
 version = "0.33.1"
 features = ["semconv_experimental"]

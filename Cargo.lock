@@ -885,6 +885,7 @@ dependencies = [
  "ctor",
  "dtor",
  "opentelemetry",
+ "opentelemetry-instrumentation-tokio",
  "opentelemetry-otlp",
  "opentelemetry-prometheus",
  "opentelemetry-semantic-conventions",
@@ -3961,6 +3962,16 @@ dependencies = [
  "http",
  "opentelemetry",
  "reqwest 0.13.5",
+]
+
+[[package]]
+name = "opentelemetry-instrumentation-tokio"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32707b35a8ea8950e732ac39ca4a9c73690c9d940c8ea51a27ed2a04cf5d3332"
+dependencies = [
+ "opentelemetry",
+ "tokio",
 ]
 
 [[package]]
