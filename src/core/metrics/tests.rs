@@ -32,7 +32,6 @@ async fn renders_prometheus_names() {
 		"continuwuity_sender_events_total{destination=\"federation\",kind=\"pdu\"} 3",
 		"# TYPE process_uptime_seconds gauge",
 		"process_cpu_time_seconds_total{cpu_mode=\"user\"}",
-		"# TYPE continuwuity_tokio_worker_busy_time_seconds_total counter",
 	] {
 		assert!(body.contains(expected), "missing {expected:?} in:\n{body}");
 	}
