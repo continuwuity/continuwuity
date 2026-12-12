@@ -2708,6 +2708,7 @@
 # an access token with the OAuth 2.0 token endpoint. Continuwuity does
 # not check the `Authorization` header for requests to this endpoint.
 #
+# env: CONTINUWUITY_OAUTH__CLIENTS__"$ID"__CLIENT_SECRET
 #client_secret =
 
 # A list of scopes that the client may request. Continuwuity allows static
@@ -2728,6 +2729,7 @@
 # explicitly include them in the `scope` parameter of its access token
 # request.
 #
+# env: CONTINUWUITY_OAUTH__CLIENTS__"$ID"__SCOPES
 #scopes = []
 
 [global.experiments]
