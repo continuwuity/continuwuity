@@ -430,7 +430,7 @@ version = "0.33.1"
 
 [workspace.dependencies.opentelemetry-instrumentation-tower]
 git = "https://github.com/open-telemetry/opentelemetry-rust-contrib"
-rev = "08495866132a3fafbb62158b8eafbd42983e5a0b"
+rev = "0b870150d9750e773ac805df0f08509d6b8d8502"
 default-features = false
 features = ["axum"]
 
