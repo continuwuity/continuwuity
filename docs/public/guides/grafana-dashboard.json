@@ -5414,7 +5414,7 @@
       },
       {
         "current": {},
-        "hide": 0,
+        "hide": 3,
         "label": "Traces data source",
         "name": "traces",
         "options": [],
