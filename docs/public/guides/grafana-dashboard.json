@@ -4964,7 +4964,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(rate(continuwuity_tokio_worker_busy_time_seconds_total{${instance_label}=~\"$instance\"}[$__rate_interval])) / sum(continuwuity_tokio_workers{${instance_label}=~\"$instance\"})",
+          "expr": "sum(rate(tokio_worker_busy_duration_milliseconds_total{${instance_label}=~\"$instance\"}[$__rate_interval])) / 1000 / sum(tokio_workers{${instance_label}=~\"$instance\"})",
           "legendFormat": "busy",
           "range": true,
           "refId": "A"
@@ -5061,7 +5061,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(continuwuity_tokio_alive_tasks{${instance_label}=~\"$instance\"})",
+          "expr": "sum(tokio_alive_tasks{${instance_label}=~\"$instance\"})",
           "legendFormat": "alive",
           "range": true,
           "refId": "A"
@@ -5071,7 +5071,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(continuwuity_tokio_global_queue_depth{${instance_label}=~\"$instance\"})",
+          "expr": "sum(tokio_global_queue_depth{${instance_label}=~\"$instance\"})",
           "legendFormat": "global queue",
           "range": true,
           "refId": "B"
@@ -5168,7 +5168,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(rate(continuwuity_tokio_worker_parks_total{${instance_label}=~\"$instance\"}[$__rate_interval]))",
+          "expr": "sum(rate(tokio_worker_park_count_total{${instance_label}=~\"$instance\"}[$__rate_interval]))",
           "legendFormat": "parks",
           "range": true,
           "refId": "A"

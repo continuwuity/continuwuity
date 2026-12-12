@@ -59,7 +59,7 @@ impl Metrics {
 		Self {
 			_runtime: runtime.clone(),
 
-			instruments: Instruments::new(&meter, runtime_metrics.clone()),
+			instruments: Instruments::new(&meter),
 			meter,
 			registry,
 

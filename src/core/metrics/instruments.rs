@@ -1,11 +1,10 @@
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use opentelemetry::{
 	KeyValue,
 	metrics::{Counter, Histogram, Meter},
 };
 use opentelemetry_semantic_conventions::{attribute, metric};
-use tokio::runtime;
 
 use super::process;
 
@@ -31,12 +30,9 @@ pub struct Instruments {
 }
 
 impl Instruments {
-	pub(super) fn new(meter: &Meter, runtime_metrics: Option<runtime::RuntimeMetrics>) -> Self {
+	pub(super) fn new(meter: &Meter) -> Self {
 		register_process(meter);
 		register_allocator(meter);
-		if let Some(runtime_metrics) = runtime_metrics {
-			register_runtime(meter, runtime_metrics);
-		}
 
 		let duration = |name: &'static str, description: &'static str| {
 			meter
@@ -232,64 +228,6 @@ fn register_allocator(meter: &Meter) {
 					observer.observe(bytes, &[KeyValue::new("kind", kind)]);
 				}
 			}
-		})
-		.build();
-}
-
-fn register_runtime(meter: &Meter, metrics: runtime::RuntimeMetrics) {
-	let gauge = |name: &'static str,
-	             description: &'static str,
-	             read: fn(&runtime::RuntimeMetrics) -> usize| {
-		let metrics = metrics.clone();
-		meter
-			.u64_observable_gauge(name)
-			.with_description(description)
-			.with_callback(move |observer| {
-				if let Ok(value) = read(&metrics).try_into() {
-					observer.observe(value, &[]);
-				}
-			})
-			.build();
-	};
-
-	gauge(
-		"continuwuity.tokio.workers",
-		"Number of tokio runtime worker threads",
-		runtime::RuntimeMetrics::num_workers,
-	);
-	gauge(
-		"continuwuity.tokio.alive_tasks",
-		"Number of alive tasks in the tokio runtime",
-		runtime::RuntimeMetrics::num_alive_tasks,
-	);
-	gauge(
-		"continuwuity.tokio.global_queue_depth",
-		"Number of tasks in the tokio runtime global queue",
-		runtime::RuntimeMetrics::global_queue_depth,
-	);
-
-	let busy_metrics = metrics.clone();
-	meter
-		.f64_observable_counter("continuwuity.tokio.worker.busy_time")
-		.with_description("Total time tokio worker threads spent busy")
-		.with_unit("s")
-		.with_callback(move |observer| {
-			let busy: Duration = (0..busy_metrics.num_workers())
-				.map(|worker| busy_metrics.worker_total_busy_duration(worker))
-				.sum();
-			observer.observe(busy.as_secs_f64(), &[]);
-		})
-		.build();
-
-	meter
-		.u64_observable_counter("continuwuity.tokio.worker.parks")
-		.with_description("Total number of times tokio worker threads parked")
-		.with_unit("{park}")
-		.with_callback(move |observer| {
-			let parks = (0..metrics.num_workers())
-				.map(|worker| metrics.worker_park_count(worker))
-				.sum();
-			observer.observe(parks, &[]);
 		})
 		.build();
 }

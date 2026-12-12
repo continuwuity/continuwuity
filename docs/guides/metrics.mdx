@@ -91,11 +91,13 @@ Names below are as they appear in Prometheus. OTLP uses the dotted OpenTelemetry
 | `process_memory_usage_bytes` | gauge | | Resident memory (Linux) |
 | `process_memory_virtual_bytes` | gauge | | Virtual memory (Linux) |
 | `process_unix_file_descriptor_count` | gauge | | Open file descriptors (Linux) |
-| `continuwuity_tokio_workers` | gauge | | Tokio runtime worker threads |
-| `continuwuity_tokio_alive_tasks` | gauge | | Alive tokio tasks |
-| `continuwuity_tokio_global_queue_depth` | gauge | | Tasks in the tokio global queue |
-| `continuwuity_tokio_worker_busy_time_seconds_total` | counter | | Time worker threads spent busy |
-| `continuwuity_tokio_worker_parks_total` | counter | | Number of times worker threads parked |
+| `tokio_workers` | gauge | | Tokio runtime worker threads |
+| `tokio_alive_tasks` | gauge | | Alive tokio tasks |
+| `tokio_global_queue_depth` | gauge | | Tasks in the tokio global queue |
+| `tokio_worker_busy_duration_milliseconds_total` | counter | `tokio_worker_index` | Time worker threads spent busy |
+| `tokio_worker_park_count_total` | counter | `tokio_worker_index` | Number of times worker threads parked |
+
+Builds compiled with `--cfg tokio_unstable` also export additional `tokio_*` runtime, I/O driver, and per-worker metrics (labeled with `tokio_runtime_id`).
 
 User and media file counts are estimates taken from RocksDB (`rocksdb.estimate-num-keys`), so they may lag slightly or drift after deletions.
 
