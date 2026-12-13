@@ -38,10 +38,10 @@ Configure the redirect URL that Continuwuity uses.
 kanidm system oauth2 add-redirect-url c10y https://matrix.example.com/_continuwuity/oidc/complete
 ```
 
-Allow Continuwuity to request the `openid` scope.
+Allow Continuwuity to request the `openid` and `profile` scopes.
 
 ```sh
-kanidm system oauth2 update-scope-map c10y idm_all_persons openid
+kanidm system oauth2 update-scope-map c10y idm_all_persons openid profile
 ```
 
 Find the client secret that was generated.
@@ -93,7 +93,7 @@ identity_providers:
         # Use the client secret's DIGEST, not the client secret itself
         client_secret: "client-secret-DIGEST-goes-here"
         redirect_uris: ["https://matrix.example.com/_continuwuity/oidc/complete"]
-        scopes: [openid]
+        scopes: [openid, profile]
 ```
 Then restart Authelia to load the new configuration.
 
