@@ -11,6 +11,7 @@ use conduwuit::{
 	utils::{self, ReadyExt, TryFutureExtExt, to_canonical_object},
 };
 use database::Database;
+use itertools::Itertools;
 use ruma::{
 	CanonicalJsonObject, OwnedEventId, OwnedRoomId, OwnedServerName, OwnedUserId, RoomId,
 	RoomVersionId, ServerSignatures, UserId,
@@ -232,7 +233,14 @@ impl Service {
 		let (assisting_server, (room_version, template)) = match response {
 			| Ok(response) => response,
 			| Err(errors) => {
-				return Err!(Request(Forbidden(error!("No server could assist: {errors:#?}"))));
+				let error_list = errors
+					.iter()
+					.map(|(server_name, error)| format!("- {server_name}: {error}"))
+					.join("\n");
+
+				return Err!(Request(Forbidden(error!(
+					"No server could assist with this membership change:\n{error_list}"
+				))));
 			},
 		};
 
