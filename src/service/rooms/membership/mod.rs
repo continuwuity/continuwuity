@@ -315,6 +315,8 @@ impl Service {
 		let event_id = gen_event_id(&event_object, room_version_rules)
 			.expect("should be able to generate event id");
 
+		event_object.insert("event_id".to_owned(), event_id.to_string().into());
+
 		(event_id, event_object)
 	}
 
