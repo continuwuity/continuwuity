@@ -155,11 +155,8 @@ impl Service {
 		user_id: &UserId,
 		room_id: Option<&RoomId>,
 	) -> Option<Content> {
-		self.get_raw(user_id, room_id, Content::TYPE)
+		self.get_deserialized::<Content>(user_id, room_id, Content::TYPE.to_owned())
 			.await
-			.deserialized::<AccountDataSerialized<Content>>()
-			.ok()
-			.map(|event| event.content)
 	}
 
 	/// Look up a user's account data and deserialize into a custom type.
@@ -171,7 +168,8 @@ impl Service {
 	) -> Option<Content> {
 		self.get_raw(user_id, room_id, &event_type)
 			.await
-			.deserialized()
+			.deserialized::<AccountDataSerialized<Content>>()
+			.map(|data| data.content)
 			.ok()
 	}
 
