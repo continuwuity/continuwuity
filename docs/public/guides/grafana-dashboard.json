@@ -27,7 +27,7 @@
         "iconColor": "dark-purple",
         "name": "Service restart",
         "target": {
-          "expr": "label_replace(label_replace(\n  resets(process_uptime_seconds{${instance_label}=~\"$instance\"}[$__interval]) > 0,\n\"server\", \"$1\", \"instance\", \"(.+)\"), \"server\", \"$1\", \"service_instance_id\", \"(.+)\")",
+          "expr": "label_replace(label_replace(\n  (process_uptime_seconds{${instance_label}=~\"$instance\"})\n  <\n  (last_over_time(process_uptime_seconds{${instance_label}=~\"$instance\"}[$__range] offset $__interval)),\n\"server\", \"$1\", \"instance\", \"(.+)\"), \"server\", \"$1\", \"service_instance_id\", \"(.+)\")",
           "interval": "",
           "refId": "Anno"
         },
@@ -148,7 +148,7 @@
               }
             ]
           },
-          "unit": "s"
+          "unit": "dtdurations"
         }
       },
       "gridPos": {
@@ -738,16 +738,16 @@
               }
             ]
           },
-          "unit": "s"
+          "unit": "reqps"
         }
       },
       "gridPos": {
         "h": 10,
         "w": 12,
-        "x": 12,
+        "x": 0,
         "y": 14
       },
-      "id": 12,
+      "id": 11,
       "options": {
         "legend": {
           "calcs": [
@@ -771,14 +771,13 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "editorMode": "code",
-          "expr": "topk(10, histogram_quantile(0.95, sum by (le, http_request_method, http_route) (rate(http_server_request_duration_seconds_bucket{${instance_label}=~\"$instance\"}[$__rate_interval]))))",
+          "expr": "topk(10, sum by (http_request_method, http_route) (rate(http_server_request_duration_seconds_count{${instance_label}=~\"$instance\"}[$__rate_interval])))",
           "legendFormat": "{{http_request_method}} {{http_route}}",
           "range": true,
           "refId": "A"
         }
       ],
-      "title": "Top routes by p95 latency",
+      "title": "Top routes by request rate",
       "type": "timeseries"
     },
     {
@@ -839,16 +838,16 @@
               }
             ]
           },
-          "unit": "reqps"
+          "unit": "s"
         }
       },
       "gridPos": {
         "h": 10,
         "w": 12,
-        "x": 0,
+        "x": 12,
         "y": 14
       },
-      "id": 11,
+      "id": 12,
       "options": {
         "legend": {
           "calcs": [
@@ -872,13 +871,14 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "topk(10, sum by (http_request_method, http_route) (rate(http_server_request_duration_seconds_count{${instance_label}=~\"$instance\"}[$__rate_interval])))",
+          "editorMode": "code",
+          "expr": "topk(10, histogram_quantile(0.95, sum by (le, http_request_method, http_route) (rate(http_server_request_duration_seconds_bucket{${instance_label}=~\"$instance\"}[$__rate_interval]))))",
           "legendFormat": "{{http_request_method}} {{http_route}}",
           "range": true,
           "refId": "A"
         }
       ],
-      "title": "Top routes by request rate",
+      "title": "Top routes by p95 latency",
       "type": "timeseries"
     },
     {
@@ -1134,7 +1134,7 @@
               }
             ]
           },
-          "unit": "Bps"
+          "unit": "binBps"
         }
       },
       "gridPos": {
@@ -1417,23 +1417,62 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "palette-classic"
+            "mode": "palette-classic",
+            "seriesBy": "max"
           },
           "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.9,
             "drawStyle": "line",
-            "fillOpacity": 10,
-            "lineWidth": 1,
-            "showPoints": "never",
+            "fillOpacity": 50,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineStyle": {
+              "fill": "solid"
+            },
+            "lineWidth": 0,
+            "pointSize": 1,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "always",
+            "showValues": false,
             "spanNulls": false,
             "stacking": {
               "group": "A",
-              "mode": "none"
+              "mode": "normal"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
             }
           },
           "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          },
           "unit": "s"
-        },
-        "overrides": []
+        }
       },
       "gridPos": {
         "h": 10,
@@ -1453,10 +1492,12 @@
           "showLegend": true
         },
         "tooltip": {
+          "hideZeros": false,
           "mode": "multi",
           "sort": "desc"
         }
       },
+      "pluginVersion": "13.4.0",
       "targets": [
         {
           "datasource": {
@@ -3391,7 +3432,9 @@
         "calculate": false,
         "calculation": {},
         "cellGap": 1,
-        "cellValues": {},
+        "cellValues": {
+          "unit": "short"
+        },
         "color": {
           "exponent": 0.5,
           "fill": "#b4ff00",
@@ -3807,7 +3850,7 @@
               }
             ]
           },
-          "unit": "Bps"
+          "unit": "binBps"
         }
       },
       "gridPos": {
@@ -5249,7 +5292,7 @@
         "x": 0,
         "y": 159
       },
-      "id": 56,
+      "id": 76,
       "panels": [
         {
           "datasource": {
@@ -5257,10 +5300,6 @@
             "uid": "${traces}"
           },
           "description": "Requests slower than 2 seconds, excluding sync.",
-          "fieldConfig": {
-            "defaults": {},
-            "overrides": []
-          },
           "gridPos": {
             "h": 10,
             "w": 12,
@@ -5271,6 +5310,7 @@
           "options": {
             "showHeader": true
           },
+          "pluginVersion": "",
           "targets": [
             {
               "datasource": {
@@ -5293,10 +5333,6 @@
             "uid": "${traces}"
           },
           "description": "Outgoing federation requests that failed.",
-          "fieldConfig": {
-            "defaults": {},
-            "overrides": []
-          },
           "gridPos": {
             "h": 10,
             "w": 12,
@@ -5307,6 +5343,7 @@
           "options": {
             "showHeader": true
           },
+          "pluginVersion": "",
           "targets": [
             {
               "datasource": {
@@ -5413,14 +5450,21 @@
         "valuesFormat": "csv"
       },
       {
-        "current": {},
+        "allowCustomValue": true,
+        "current": {
+          "text": "",
+          "value": ""
+        },
         "hide": 3,
+        "includeAll": false,
         "label": "Traces data source",
+        "multi": false,
         "name": "traces",
         "options": [],
         "query": "tempo",
         "refresh": 1,
         "regex": "",
+        "skipUrlSync": false,
         "type": "datasource"
       }
     ]
