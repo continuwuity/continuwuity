@@ -1,6 +1,7 @@
-use conduwuit::utils::{StreamTools, stream::TryIgnore};
-use database::Ignore;
-use futures::{Stream, StreamExt, stream::iter};
+use std::collections::HashSet;
+
+use conduwuit::utils::StreamTools;
+use database::Deserialized;
 use itertools::Itertools;
 use ruma::{
 	OwnedServerName, RoomId,
@@ -10,25 +11,16 @@ use ruma::{
 
 impl super::Service {
 	/// Adds N servers that are likely to be in the room in the future.
-	pub async fn add_servers_invite_via(&self, room_id: &RoomId, servers: Vec<OwnedServerName>) {
-		let mut servers: Vec<_> = self
-			.servers_invite_via(room_id)
-			.chain(iter(servers))
-			.collect()
-			.await;
+	pub async fn add_servers_invite_via(
+		&self,
+		room_id: &RoomId,
+		new_servers: HashSet<OwnedServerName>,
+	) {
+		let mut servers = self.servers_invite_via(room_id).await;
 
-		servers.sort_unstable();
-		servers.dedup();
+		servers.extend(new_servers);
 
-		let servers = servers
-			.iter()
-			.map(|server| server.as_bytes())
-			.collect_vec()
-			.join(&[0xFF][..]);
-
-		self.db
-			.roomid_inviteviaservers
-			.insert(room_id.as_bytes(), &servers);
+		self.db.roomid_inviteviaservers.raw_put(room_id, servers);
 	}
 
 	/// Gets up to five servers that are likely to be in the room in the
@@ -70,16 +62,15 @@ impl super::Service {
 	}
 
 	/// Fetches a list of servers that may be in the room as of an invite.
-	pub fn servers_invite_via<'a>(
+	pub async fn servers_invite_via<'a>(
 		&'a self,
 		room_id: &'a RoomId,
-	) -> impl Stream<Item = OwnedServerName> + Send + 'a {
-		type KeyVal = (Ignore, Vec<OwnedServerName>);
-
+	) -> HashSet<OwnedServerName> {
 		self.db
 			.roomid_inviteviaservers
-			.stream_raw_prefix(room_id)
-			.ignore_err()
-			.map(|(_, mut servers): KeyVal| servers.pop().expect("at least one server"))
+			.get(room_id)
+			.await
+			.deserialized()
+			.unwrap_or_default()
 	}
 }

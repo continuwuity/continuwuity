@@ -261,6 +261,10 @@ migration!(stringify!($name) => $name)
 				Ok(())
 			})
 		}),
+		// v23: Old versions may fail to deserialize the new format used for
+		// entries in `roomid_inviteviaservers`.
+		VersionBump(23),
+		migration!(clear_invite_vias),
 	]
 };
 
@@ -1475,6 +1479,16 @@ async fn consistency_check_extremity_tracker(services: &Services) -> Result {
 				.await;
 		}
 	}
+
+	Ok(())
+}
+
+async fn clear_invite_vias(services: &Services) -> Result {
+	// Clear the roomid_inviteviaservers table, which previously
+	// stored invite via servers in a very unhelpful format.
+
+	services.db["roomid_inviteviaservers"].clear().await;
+	info!("Cleared roomid_inviteviaservers.");
 
 	Ok(())
 }

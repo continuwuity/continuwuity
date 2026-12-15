@@ -8,7 +8,7 @@ use conduwuit::{
 	Err, Event, Pdu, Result, Server, err,
 	matrix::event::gen_event_id,
 	state_res,
-	utils::{self, ReadyExt, TryFutureExtExt, to_canonical_object},
+	utils::{self, TryFutureExtExt, to_canonical_object},
 };
 use database::Database;
 use itertools::Itertools;
@@ -155,13 +155,7 @@ impl Service {
 		}
 
 		// Add invite vias if we have them.
-		self.services
-			.state_cache
-			.servers_invite_via(room_id)
-			.ready_for_each(|server| {
-				candidate_servers.insert(server);
-			})
-			.await;
+		candidate_servers.extend(self.services.state_cache.servers_invite_via(room_id).await);
 
 		// Prevent funny business by removing our own name from the candidates.
 		candidate_servers.remove(self.services.globals.server_name());

@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use axum::extract::State;
 use base64::{Engine as _, engine::general_purpose};
 use conduwuit::{
@@ -192,18 +194,16 @@ async fn create_invite(
 		.expect("must be able to create PDU object");
 	invite_state.push(RawStrippedState::Pdu(serde_json::value::to_raw_value(&signed_event)?));
 
+	let mut invite_via = body.via.iter().flatten().cloned().collect::<HashSet<_>>();
+
+	invite_via.insert(body.identity.clone());
+
 	// We always mark the room as invited, because we don't act on invites
 	// through /send
 	services
 		.rooms
 		.state_cache
-		.mark_as_invited(
-			&recipient_user,
-			&body.room_id,
-			&sender_user,
-			invite_state,
-			body.via.clone(),
-		)
+		.mark_as_invited(&recipient_user, &body.room_id, &sender_user, invite_state, invite_via)
 		.await?;
 
 	services
