@@ -111,7 +111,9 @@ impl super::Service {
 			.state
 			.get_room_version(room_id)
 			.await
-			.expect("room should exist and have a version");
+			.map_err(|_| {
+				err!(Request(NotFound("Room {room_id} is not known to this server.")))
+			})?;
 
 		let state_lock = self.services.state.mutex.lock(room_id).await;
 
