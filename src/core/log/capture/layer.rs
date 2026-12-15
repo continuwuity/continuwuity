@@ -2,7 +2,7 @@ use std::{fmt, sync::Arc};
 
 use arrayvec::ArrayVec;
 use tracing::field::{Field, Visit};
-use tracing_core::{Event, Subscriber};
+use tracing_core::{Event, Interest, Metadata, Subscriber};
 use tracing_subscriber::{layer::Context, registry::LookupSpan};
 
 use super::{Capture, Data, State};
@@ -36,7 +36,23 @@ impl<S> tracing_subscriber::Layer<S> for Layer
 where
 	S: Subscriber + for<'a> LookupSpan<'a>,
 {
+	fn register_callsite(&self, _metadata: &'static Metadata<'static>) -> Interest {
+		if self.state.is_active() {
+			Interest::always()
+		} else {
+			Interest::never()
+		}
+	}
+
+	fn enabled(&self, _metadata: &Metadata<'_>, _ctx: Context<'_, S>) -> bool {
+		self.state.is_active()
+	}
+
 	fn on_event(&self, event: &Event<'_>, ctx: Context<'_, S>) {
+		if !self.state.is_active() {
+			return;
+		}
+
 		self.state
 			.active
 			.read()
