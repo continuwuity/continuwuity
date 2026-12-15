@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use conduwuit::{Err, Pdu, Result, err, error, info, pdu::PartialPdu, warn};
+use conduwuit::{Pdu, Result, err, error, info, pdu::PartialPdu, warn};
 use futures::{StreamExt, join};
 use ruma::{
 	OwnedRoomId, OwnedServerName, OwnedUserId, RoomId, UserId,
@@ -106,16 +106,23 @@ impl super::Service {
 				.await;
 
 			if servers.is_empty() {
-				return Err!(BadServerResponse(error!(
-					"No servers could assist with leaving the room"
-				)));
+				error!("No servers could assist with leaving the room");
+				None
+			} else {
+				match self
+					.leave_remote_room(sender_user, room_id, reason, servers)
+					.await
+				{
+					| Ok(leave_pdu) => Some(leave_pdu),
+					| Err(err) => {
+						// We failed to leave remotely. We still need to mark
+						// the room as left locally, but we don't have a leave
+						// event to use for it.
+						error!("Failed to leave room remotely: {err}");
+						None
+					},
+				}
 			}
-
-			let remote_leave_pdu = self
-				.leave_remote_room(sender_user, room_id, reason, servers)
-				.await?;
-
-			Some(remote_leave_pdu)
 		};
 
 		self.services
