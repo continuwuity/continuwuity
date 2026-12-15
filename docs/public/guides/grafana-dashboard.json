@@ -11,7 +11,7 @@
         "iconColor": "#4ff5d2",
         "name": "New version deployed",
         "target": {
-          "expr": "label_replace(label_replace(\n  group by (instance, service_instance_id, service_version) (target_info{${instance_label}=~\"$instance\",service_version!=\"\"} or process_uptime_seconds{${instance_label}=~\"$instance\",service_version!=\"\"})\n  unless\n  group by (instance, service_instance_id, service_version) (target_info{${instance_label}=~\"$instance\",service_version!=\"\"} offset $__interval or process_uptime_seconds{${instance_label}=~\"$instance\",service_version!=\"\"} offset $__interval),\n\"server\", \"$1\", \"instance\", \"(.+)\"), \"server\", \"$1\", \"service_instance_id\", \"(.+)\")",
+          "expr": "label_replace(label_replace(\n  group by (instance, service_instance_id, service_version) (target_info{service_name=\"continuwuity\",${instance_label}=~\"$instance\",service_version!=\"\"} or process_uptime_seconds{service_name=\"continuwuity\",${instance_label}=~\"$instance\",service_version!=\"\"})\n  unless\n  group by (instance, service_instance_id, service_version) (target_info{service_name=\"continuwuity\",${instance_label}=~\"$instance\",service_version!=\"\"} offset $__interval or process_uptime_seconds{service_name=\"continuwuity\",${instance_label}=~\"$instance\",service_version!=\"\"} offset $__interval),\n\"server\", \"$1\", \"instance\", \"(.+)\"), \"server\", \"$1\", \"service_instance_id\", \"(.+)\")",
           "interval": "",
           "refId": "Anno"
         },
@@ -27,7 +27,7 @@
         "iconColor": "dark-purple",
         "name": "Service restart",
         "target": {
-          "expr": "label_replace(label_replace(\n  (process_uptime_seconds{${instance_label}=~\"$instance\"})\n  <\n  (last_over_time(process_uptime_seconds{${instance_label}=~\"$instance\"}[$__range] offset $__interval)),\n\"server\", \"$1\", \"instance\", \"(.+)\"), \"server\", \"$1\", \"service_instance_id\", \"(.+)\")",
+          "expr": "label_replace(label_replace(\n  (process_uptime_seconds{service_name=\"continuwuity\",${instance_label}=~\"$instance\"})\n  <\n  (last_over_time(process_uptime_seconds{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__range] offset $__interval)),\n\"server\", \"$1\", \"instance\", \"(.+)\"), \"server\", \"$1\", \"service_instance_id\", \"(.+)\")",
           "interval": "",
           "refId": "Anno"
         },
@@ -120,7 +120,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "count by (service_version) (target_info{${instance_label}=~\"$instance\",service_version!=\"\"}) or count by (service_version) (process_uptime_seconds{${instance_label}=~\"$instance\",service_version!=\"\"})",
+          "expr": "count by (service_version) (target_info{service_name=\"continuwuity\",${instance_label}=~\"$instance\",service_version!=\"\"}) or count by (service_version) (process_uptime_seconds{service_name=\"continuwuity\",${instance_label}=~\"$instance\",service_version!=\"\"})",
           "legendFormat": "{{service_version}}",
           "range": true,
           "refId": "A"
@@ -182,7 +182,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max(process_uptime_seconds{${instance_label}=~\"$instance\"})",
+          "expr": "max(process_uptime_seconds{service_name=\"continuwuity\",${instance_label}=~\"$instance\"})",
           "legendFormat": "",
           "range": true,
           "refId": "A"
@@ -244,7 +244,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(rate(http_server_request_duration_seconds_count{${instance_label}=~\"$instance\"}[$__rate_interval]))",
+          "expr": "sum(rate(http_server_request_duration_seconds_count{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval]))",
           "legendFormat": "",
           "range": true,
           "refId": "A"
@@ -317,7 +317,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "(sum(rate(http_server_request_duration_seconds_count{${instance_label}=~\"$instance\",http_response_status_code=~\"5..\"}[$__rate_interval])) or vector(0)) / sum(rate(http_server_request_duration_seconds_count{${instance_label}=~\"$instance\"}[$__rate_interval]))",
+          "expr": "(sum(rate(http_server_request_duration_seconds_count{service_name=\"continuwuity\",${instance_label}=~\"$instance\",http_response_status_code=~\"5..\"}[$__rate_interval])) or vector(0)) / sum(rate(http_server_request_duration_seconds_count{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval]))",
           "legendFormat": "",
           "range": true,
           "refId": "A"
@@ -380,7 +380,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{${instance_label}=~\"$instance\",http_route!~\".*/sync\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\",http_route!~\".*/sync\"}[$__rate_interval])))",
           "legendFormat": "",
           "range": true,
           "refId": "A"
@@ -442,7 +442,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(process_memory_usage_bytes{${instance_label}=~\"$instance\"})",
+          "expr": "sum(process_memory_usage_bytes{service_name=\"continuwuity\",${instance_label}=~\"$instance\"})",
           "legendFormat": "",
           "range": true,
           "refId": "A"
@@ -551,7 +551,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (class) (label_replace(rate(http_server_request_duration_seconds_count{${instance_label}=~\"$instance\"}[$__rate_interval]), \"class\", \"${1}xx\", \"http_response_status_code\", \"([0-9])..\"))",
+          "expr": "sum by (class) (label_replace(rate(http_server_request_duration_seconds_count{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval]), \"class\", \"${1}xx\", \"http_response_status_code\", \"([0-9])..\"))",
           "legendFormat": "{{class}}",
           "range": true,
           "refId": "A"
@@ -649,7 +649,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(http_server_request_duration_seconds_bucket{${instance_label}=~\"$instance\",http_route!~\".*/sync\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(http_server_request_duration_seconds_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\",http_route!~\".*/sync\"}[$__rate_interval])))",
           "legendFormat": "p50",
           "range": true,
           "refId": "A"
@@ -660,7 +660,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{${instance_label}=~\"$instance\",http_route!~\".*/sync\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\",http_route!~\".*/sync\"}[$__rate_interval])))",
           "legendFormat": "p95",
           "range": true,
           "refId": "B"
@@ -671,7 +671,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(http_server_request_duration_seconds_bucket{${instance_label}=~\"$instance\",http_route!~\".*/sync\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(http_server_request_duration_seconds_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\",http_route!~\".*/sync\"}[$__rate_interval])))",
           "legendFormat": "p99",
           "range": true,
           "refId": "C"
@@ -771,7 +771,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "topk(10, sum by (http_request_method, http_route) (rate(http_server_request_duration_seconds_count{${instance_label}=~\"$instance\"}[$__rate_interval])))",
+          "expr": "topk(10, sum by (http_request_method, http_route) (rate(http_server_request_duration_seconds_count{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval])))",
           "legendFormat": "{{http_request_method}} {{http_route}}",
           "range": true,
           "refId": "A"
@@ -872,7 +872,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "topk(10, histogram_quantile(0.95, sum by (le, http_request_method, http_route) (rate(http_server_request_duration_seconds_bucket{${instance_label}=~\"$instance\"}[$__rate_interval]))))",
+          "expr": "topk(10, histogram_quantile(0.95, sum by (le, http_request_method, http_route) (rate(http_server_request_duration_seconds_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval]))))",
           "legendFormat": "{{http_request_method}} {{http_route}}",
           "range": true,
           "refId": "A"
@@ -969,7 +969,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "topk(10, sum by (http_request_method, http_route, http_response_status_code) (rate(http_server_request_duration_seconds_count{${instance_label}=~\"$instance\",http_response_status_code=~\"5..\"}[$__rate_interval])))",
+          "expr": "topk(10, sum by (http_request_method, http_route, http_response_status_code) (rate(http_server_request_duration_seconds_count{service_name=\"continuwuity\",${instance_label}=~\"$instance\",http_response_status_code=~\"5..\"}[$__rate_interval])))",
           "legendFormat": "{{http_response_status_code}} {{http_request_method}} {{http_route}}",
           "range": true,
           "refId": "A"
@@ -1066,7 +1066,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(http_server_active_requests{${instance_label}=~\"$instance\"})",
+          "expr": "sum(http_server_active_requests{service_name=\"continuwuity\",${instance_label}=~\"$instance\"})",
           "legendFormat": "in flight",
           "range": true,
           "refId": "A"
@@ -1164,7 +1164,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(rate(http_server_request_body_size_bytes_sum{${instance_label}=~\"$instance\"}[$__rate_interval]))",
+          "expr": "sum(rate(http_server_request_body_size_bytes_sum{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval]))",
           "legendFormat": "request",
           "range": true,
           "refId": "A"
@@ -1261,7 +1261,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(http_server_request_body_size_bytes_bucket{${instance_label}=~\"$instance\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(http_server_request_body_size_bytes_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval])))",
           "legendFormat": "p50",
           "range": true,
           "refId": "A"
@@ -1271,7 +1271,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_request_body_size_bytes_bucket{${instance_label}=~\"$instance\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_request_body_size_bytes_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval])))",
           "legendFormat": "p95",
           "range": true,
           "refId": "B"
@@ -1281,7 +1281,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(http_server_request_body_size_bytes_bucket{${instance_label}=~\"$instance\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(http_server_request_body_size_bytes_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval])))",
           "legendFormat": "p99",
           "range": true,
           "refId": "C"
@@ -1379,7 +1379,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(http_server_response_body_size_bytes_bucket{${instance_label}=~\"$instance\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(http_server_response_body_size_bytes_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval])))",
           "legendFormat": "p50",
           "range": true,
           "refId": "A"
@@ -1389,7 +1389,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_response_body_size_bytes_bucket{${instance_label}=~\"$instance\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_response_body_size_bytes_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval])))",
           "legendFormat": "p95",
           "range": true,
           "refId": "B"
@@ -1399,7 +1399,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(http_server_response_body_size_bytes_bucket{${instance_label}=~\"$instance\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(http_server_response_body_size_bytes_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval])))",
           "legendFormat": "p99",
           "range": true,
           "refId": "C"
@@ -1504,7 +1504,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "topk(10, sum by (http_request_method, http_route) (rate(http_server_request_duration_seconds_sum{${instance_label}=~\"$instance\", http_route!~\".*/sync\"}[$__rate_interval])))",
+          "expr": "topk(10, sum by (http_request_method, http_route) (rate(http_server_request_duration_seconds_sum{service_name=\"continuwuity\",${instance_label}=~\"$instance\", http_route!~\".*/sync\"}[$__rate_interval])))",
           "legendFormat": "{{http_request_method}} {{http_route}}",
           "range": true,
           "refId": "A"
@@ -1613,7 +1613,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (outcome) (rate(continuwuity_federation_incoming_transaction_duration_seconds_count{${instance_label}=~\"$instance\"}[$__rate_interval]))",
+          "expr": "sum by (outcome) (rate(continuwuity_federation_incoming_transaction_duration_seconds_count{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval]))",
           "legendFormat": "{{outcome}}",
           "range": true,
           "refId": "A"
@@ -1710,7 +1710,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(continuwuity_federation_incoming_transaction_duration_seconds_bucket{${instance_label}=~\"$instance\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(continuwuity_federation_incoming_transaction_duration_seconds_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval])))",
           "legendFormat": "p50",
           "range": true,
           "refId": "A"
@@ -1721,7 +1721,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(continuwuity_federation_incoming_transaction_duration_seconds_bucket{${instance_label}=~\"$instance\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(continuwuity_federation_incoming_transaction_duration_seconds_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval])))",
           "legendFormat": "p95",
           "range": true,
           "refId": "B"
@@ -1732,7 +1732,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(continuwuity_federation_incoming_transaction_duration_seconds_bucket{${instance_label}=~\"$instance\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(continuwuity_federation_incoming_transaction_duration_seconds_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval])))",
           "legendFormat": "p99",
           "range": true,
           "refId": "C"
@@ -1829,7 +1829,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(continuwuity_federation_incoming_transactions_active{${instance_label}=~\"$instance\"})",
+          "expr": "sum(continuwuity_federation_incoming_transactions_active{service_name=\"continuwuity\",${instance_label}=~\"$instance\"})",
           "legendFormat": "active",
           "range": true,
           "refId": "A"
@@ -1926,7 +1926,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (outcome) (rate(continuwuity_federation_incoming_pdus_total{${instance_label}=~\"$instance\"}[$__rate_interval]))",
+          "expr": "sum by (outcome) (rate(continuwuity_federation_incoming_pdus_total{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval]))",
           "legendFormat": "{{outcome}}",
           "range": true,
           "refId": "A"
@@ -2023,7 +2023,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(continuwuity_federation_incoming_pdu_duration_seconds_bucket{${instance_label}=~\"$instance\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(continuwuity_federation_incoming_pdu_duration_seconds_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval])))",
           "legendFormat": "p50",
           "range": true,
           "refId": "A"
@@ -2033,7 +2033,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(continuwuity_federation_incoming_pdu_duration_seconds_bucket{${instance_label}=~\"$instance\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(continuwuity_federation_incoming_pdu_duration_seconds_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval])))",
           "legendFormat": "p95",
           "range": true,
           "refId": "B"
@@ -2043,7 +2043,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(continuwuity_federation_incoming_pdu_duration_seconds_bucket{${instance_label}=~\"$instance\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(continuwuity_federation_incoming_pdu_duration_seconds_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval])))",
           "legendFormat": "p99",
           "range": true,
           "refId": "C"
@@ -2141,7 +2141,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(continuwuity_federation_incoming_pdu_lag_seconds_bucket{${instance_label}=~\"$instance\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(continuwuity_federation_incoming_pdu_lag_seconds_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval])))",
           "legendFormat": "p50",
           "range": true,
           "refId": "A"
@@ -2151,7 +2151,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(continuwuity_federation_incoming_pdu_lag_seconds_bucket{${instance_label}=~\"$instance\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(continuwuity_federation_incoming_pdu_lag_seconds_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval])))",
           "legendFormat": "p95",
           "range": true,
           "refId": "B"
@@ -2161,7 +2161,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(continuwuity_federation_incoming_pdu_lag_seconds_bucket{${instance_label}=~\"$instance\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(continuwuity_federation_incoming_pdu_lag_seconds_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval])))",
           "legendFormat": "p99",
           "range": true,
           "refId": "C"
@@ -2262,7 +2262,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "topk(10, sum by (type) (rate(continuwuity_federation_incoming_pdus_total{${instance_label}=~\"$instance\"}[$__rate_interval])))",
+          "expr": "topk(10, sum by (type) (rate(continuwuity_federation_incoming_pdus_total{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval])))",
           "legendFormat": "{{type}}",
           "range": true,
           "refId": "A"
@@ -2359,7 +2359,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (type) (rate(continuwuity_federation_incoming_edus_total{${instance_label}=~\"$instance\"}[$__rate_interval]))",
+          "expr": "sum by (type) (rate(continuwuity_federation_incoming_edus_total{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval]))",
           "legendFormat": "{{type}}",
           "range": true,
           "refId": "A"
@@ -2456,7 +2456,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.95, sum by (le, type) (rate(continuwuity_federation_incoming_edu_duration_seconds_bucket{${instance_label}=~\"$instance\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.95, sum by (le, type) (rate(continuwuity_federation_incoming_edu_duration_seconds_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval])))",
           "legendFormat": "p95 {{type}}",
           "range": true,
           "refId": "A"
@@ -2565,7 +2565,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (destination, outcome) (rate(continuwuity_sender_transaction_duration_seconds_count{${instance_label}=~\"$instance\"}[$__rate_interval]))",
+          "expr": "sum by (destination, outcome) (rate(continuwuity_sender_transaction_duration_seconds_count{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval]))",
           "legendFormat": "{{destination}} {{outcome}}",
           "range": true,
           "refId": "A"
@@ -2663,7 +2663,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(continuwuity_sender_transaction_duration_seconds_bucket{${instance_label}=~\"$instance\",outcome=\"success\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(continuwuity_sender_transaction_duration_seconds_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\",outcome=\"success\"}[$__rate_interval])))",
           "legendFormat": "p50",
           "range": true,
           "refId": "A"
@@ -2673,7 +2673,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(continuwuity_sender_transaction_duration_seconds_bucket{${instance_label}=~\"$instance\",outcome=\"success\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(continuwuity_sender_transaction_duration_seconds_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\",outcome=\"success\"}[$__rate_interval])))",
           "legendFormat": "p95",
           "range": true,
           "refId": "B"
@@ -2683,7 +2683,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(continuwuity_sender_transaction_duration_seconds_bucket{${instance_label}=~\"$instance\",outcome=\"success\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(continuwuity_sender_transaction_duration_seconds_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\",outcome=\"success\"}[$__rate_interval])))",
           "legendFormat": "p99",
           "range": true,
           "refId": "C"
@@ -2780,7 +2780,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (destination, kind, outcome) (rate(continuwuity_sender_events_total{${instance_label}=~\"$instance\"}[$__rate_interval]))",
+          "expr": "sum by (destination, kind, outcome) (rate(continuwuity_sender_events_total{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval]))",
           "legendFormat": "{{destination}} {{kind}} {{outcome}}",
           "range": true,
           "refId": "A"
@@ -2877,7 +2877,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (destination, kind) (rate(continuwuity_sender_events_queued_total{${instance_label}=~\"$instance\"}[$__rate_interval]))",
+          "expr": "sum by (destination, kind) (rate(continuwuity_sender_events_queued_total{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval]))",
           "legendFormat": "{{destination}} {{kind}}",
           "range": true,
           "refId": "A"
@@ -2974,7 +2974,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (state) (continuwuity_sender_requests{${instance_label}=~\"$instance\"})",
+          "expr": "sum by (state) (continuwuity_sender_requests{service_name=\"continuwuity\",${instance_label}=~\"$instance\"})",
           "legendFormat": "{{state}}",
           "range": true,
           "refId": "A"
@@ -3071,7 +3071,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(continuwuity_sender_queue_depth{${instance_label}=~\"$instance\"})",
+          "expr": "sum(continuwuity_sender_queue_depth{service_name=\"continuwuity\",${instance_label}=~\"$instance\"})",
           "legendFormat": "queued",
           "range": true,
           "refId": "A"
@@ -3168,7 +3168,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (outcome) (rate(continuwuity_federation_outgoing_request_duration_seconds_count{${instance_label}=~\"$instance\"}[$__rate_interval]))",
+          "expr": "sum by (outcome) (rate(continuwuity_federation_outgoing_request_duration_seconds_count{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval]))",
           "legendFormat": "{{outcome}}",
           "range": true,
           "refId": "A"
@@ -3265,7 +3265,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (state) (continuwuity_federation_destinations{${instance_label}=~\"$instance\"})",
+          "expr": "sum by (state) (continuwuity_federation_destinations{service_name=\"continuwuity\",${instance_label}=~\"$instance\"})",
           "legendFormat": "{{state}}",
           "range": true,
           "refId": "A"
@@ -3363,7 +3363,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(continuwuity_federation_outgoing_request_duration_seconds_bucket{${instance_label}=~\"$instance\",outcome=\"success\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(continuwuity_federation_outgoing_request_duration_seconds_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\",outcome=\"success\"}[$__rate_interval])))",
           "legendFormat": "p50",
           "range": true,
           "refId": "A"
@@ -3373,7 +3373,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(continuwuity_federation_outgoing_request_duration_seconds_bucket{${instance_label}=~\"$instance\",outcome=\"success\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(continuwuity_federation_outgoing_request_duration_seconds_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\",outcome=\"success\"}[$__rate_interval])))",
           "legendFormat": "p95",
           "range": true,
           "refId": "B"
@@ -3383,7 +3383,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(continuwuity_federation_outgoing_request_duration_seconds_bucket{${instance_label}=~\"$instance\",outcome=\"success\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(continuwuity_federation_outgoing_request_duration_seconds_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\",outcome=\"success\"}[$__rate_interval])))",
           "legendFormat": "p99",
           "range": true,
           "refId": "C"
@@ -3476,7 +3476,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (le) (increase(continuwuity_federation_outgoing_request_duration_seconds_bucket{${instance_label}=~\"$instance\",outcome=\"success\"}[$__rate_interval]))",
+          "expr": "sum by (le) (increase(continuwuity_federation_outgoing_request_duration_seconds_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\",outcome=\"success\"}[$__rate_interval]))",
           "format": "heatmap",
           "legendFormat": "{{le}}",
           "range": true,
@@ -3587,7 +3587,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (origin) (continuwuity_users{${instance_label}=~\"$instance\"})",
+          "expr": "sum by (origin) (continuwuity_users{service_name=\"continuwuity\",${instance_label}=~\"$instance\"})",
           "legendFormat": "{{origin}}",
           "range": true,
           "refId": "A"
@@ -3684,7 +3684,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (direction, destination, outcome) (rate(continuwuity_invites_total{${instance_label}=~\"$instance\"}[$__rate_interval]))",
+          "expr": "sum by (direction, destination, outcome) (rate(continuwuity_invites_total{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval]))",
           "legendFormat": "{{direction}} {{destination}} {{outcome}}",
           "range": true,
           "refId": "A"
@@ -3782,7 +3782,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (check, outcome) (rate(continuwuity_antispam_checks_total{${instance_label}=~\"$instance\"}[$__rate_interval]))",
+          "expr": "sum by (check, outcome) (rate(continuwuity_antispam_checks_total{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval]))",
           "legendFormat": "{{check}} {{outcome}}",
           "range": true,
           "refId": "A"
@@ -3880,7 +3880,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (origin) (rate(continuwuity_media_write_size_bytes_sum{${instance_label}=~\"$instance\"}[$__rate_interval]))",
+          "expr": "sum by (origin) (rate(continuwuity_media_write_size_bytes_sum{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval]))",
           "legendFormat": "written {{origin}}",
           "range": true,
           "refId": "A"
@@ -3890,7 +3890,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (origin) (rate(continuwuity_media_read_size_bytes_sum{${instance_label}=~\"$instance\"}[$__rate_interval]))",
+          "expr": "sum by (origin) (rate(continuwuity_media_read_size_bytes_sum{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval]))",
           "legendFormat": "served {{origin}}",
           "range": true,
           "refId": "B"
@@ -3987,7 +3987,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(continuwuity_media_read_size_bytes_bucket{${instance_label}=~\"$instance\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(continuwuity_media_read_size_bytes_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval])))",
           "legendFormat": "read p50",
           "range": true,
           "refId": "A"
@@ -3998,7 +3998,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(continuwuity_media_read_size_bytes_bucket{${instance_label}=~\"$instance\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(continuwuity_media_read_size_bytes_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval])))",
           "instant": false,
           "legendFormat": "read p95",
           "range": true,
@@ -4010,7 +4010,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(continuwuity_media_read_size_bytes_bucket{${instance_label}=~\"$instance\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(continuwuity_media_read_size_bytes_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval])))",
           "instant": false,
           "legendFormat": "read p99",
           "range": true,
@@ -4022,7 +4022,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(continuwuity_media_write_size_bytes_bucket{${instance_label}=~\"$instance\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(continuwuity_media_write_size_bytes_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval])))",
           "instant": false,
           "legendFormat": "write p50",
           "range": true,
@@ -4034,7 +4034,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(continuwuity_media_write_size_bytes_bucket{${instance_label}=~\"$instance\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(continuwuity_media_write_size_bytes_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval])))",
           "instant": false,
           "legendFormat": "write p95",
           "range": true,
@@ -4046,7 +4046,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(continuwuity_media_write_size_bytes_bucket{${instance_label}=~\"$instance\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(continuwuity_media_write_size_bytes_bucket{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval])))",
           "instant": false,
           "legendFormat": "write p99",
           "range": true,
@@ -4145,7 +4145,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(continuwuity_media_files{${instance_label}=~\"$instance\"})",
+          "expr": "sum(continuwuity_media_files{service_name=\"continuwuity\",${instance_label}=~\"$instance\"})",
           "legendFormat": "files",
           "range": true,
           "refId": "A"
@@ -4255,7 +4255,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (name) (continuwuity_database_memory_bytes{${instance_label}=~\"$instance\"})",
+          "expr": "sum by (name) (continuwuity_database_memory_bytes{service_name=\"continuwuity\",${instance_label}=~\"$instance\"})",
           "legendFormat": "{{name}}",
           "range": true,
           "refId": "A"
@@ -4354,7 +4354,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "topk(10, sum by (column) (continuwuity_database_block_cache_bytes{${instance_label}=~\"$instance\"}))",
+          "expr": "topk(10, sum by (column) (continuwuity_database_block_cache_bytes{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}))",
           "legendFormat": "{{column}}",
           "range": true,
           "refId": "A"
@@ -4451,7 +4451,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(continuwuity_database_size_bytes{${instance_label}=~\"$instance\"})",
+          "expr": "sum(continuwuity_database_size_bytes{service_name=\"continuwuity\",${instance_label}=~\"$instance\"})",
           "legendFormat": "SST files",
           "range": true,
           "refId": "A"
@@ -4548,7 +4548,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (name) (continuwuity_cache_entries{${instance_label}=~\"$instance\"})",
+          "expr": "sum by (name) (continuwuity_cache_entries{service_name=\"continuwuity\",${instance_label}=~\"$instance\"})",
           "legendFormat": "{{name}}",
           "range": true,
           "refId": "A"
@@ -4658,7 +4658,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (cpu_mode) (rate(process_cpu_time_seconds_total{${instance_label}=~\"$instance\"}[$__rate_interval]))",
+          "expr": "sum by (cpu_mode) (rate(process_cpu_time_seconds_total{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval]))",
           "legendFormat": "{{cpu_mode}}",
           "range": true,
           "refId": "A"
@@ -4755,7 +4755,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(process_memory_usage_bytes{${instance_label}=~\"$instance\"})",
+          "expr": "sum(process_memory_usage_bytes{service_name=\"continuwuity\",${instance_label}=~\"$instance\"})",
           "legendFormat": "resident",
           "range": true,
           "refId": "A"
@@ -4765,7 +4765,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(process_memory_virtual_bytes{${instance_label}=~\"$instance\"})",
+          "expr": "sum(process_memory_virtual_bytes{service_name=\"continuwuity\",${instance_label}=~\"$instance\"})",
           "legendFormat": "virtual",
           "range": true,
           "refId": "B"
@@ -4864,7 +4864,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "sum by (kind) (continuwuity_jemalloc_memory_bytes{${instance_label}=~\"$instance\"})\nor sum by (kind) (continuwuity_mimalloc_memory_bytes{${instance_label}=~\"$instance\"})",
+          "expr": "sum by (kind) (continuwuity_jemalloc_memory_bytes{service_name=\"continuwuity\",${instance_label}=~\"$instance\"})\nor sum by (kind) (continuwuity_mimalloc_memory_bytes{service_name=\"continuwuity\",${instance_label}=~\"$instance\"})",
           "legendFormat": "{{kind}}",
           "range": true,
           "refId": "A"
@@ -4961,7 +4961,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(process_unix_file_descriptor_count{${instance_label}=~\"$instance\"})",
+          "expr": "sum(process_unix_file_descriptor_count{service_name=\"continuwuity\",${instance_label}=~\"$instance\"})",
           "legendFormat": "fds",
           "range": true,
           "refId": "A"
@@ -5071,7 +5071,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(rate(continuwuity_tokio_worker_busy_time_seconds_total{${instance_label}=~\"$instance\"}[$__rate_interval])) / sum(continuwuity_tokio_workers{${instance_label}=~\"$instance\"})",
+          "expr": "sum(rate(continuwuity_tokio_worker_busy_time_seconds_total{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval])) / sum(continuwuity_tokio_workers{service_name=\"continuwuity\",${instance_label}=~\"$instance\"})",
           "legendFormat": "busy",
           "range": true,
           "refId": "A"
@@ -5168,7 +5168,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(continuwuity_tokio_alive_tasks{${instance_label}=~\"$instance\"})",
+          "expr": "sum(continuwuity_tokio_alive_tasks{service_name=\"continuwuity\",${instance_label}=~\"$instance\"})",
           "legendFormat": "alive",
           "range": true,
           "refId": "A"
@@ -5178,7 +5178,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(continuwuity_tokio_global_queue_depth{${instance_label}=~\"$instance\"})",
+          "expr": "sum(continuwuity_tokio_global_queue_depth{service_name=\"continuwuity\",${instance_label}=~\"$instance\"})",
           "legendFormat": "global queue",
           "range": true,
           "refId": "B"
@@ -5275,7 +5275,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(rate(continuwuity_tokio_worker_parks_total{${instance_label}=~\"$instance\"}[$__rate_interval]))",
+          "expr": "sum(rate(continuwuity_tokio_worker_parks_total{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval]))",
           "legendFormat": "parks",
           "range": true,
           "refId": "A"
@@ -5318,7 +5318,7 @@
                 "uid": "${traces}"
               },
               "limit": 20,
-              "query": "{kind = server && duration > 2s && name !~ \".*/sync\"}",
+              "query": "{resource.service.name = \"continuwuity\" && kind = server && duration > 2s && name !~ \".*/sync\"}",
               "queryType": "traceql",
               "refId": "A",
               "tableType": "traces"
@@ -5351,7 +5351,7 @@
                 "uid": "${traces}"
               },
               "limit": 20,
-              "query": "{kind = client && status = error}",
+              "query": "{resource.service.name = \"continuwuity\" && kind = client && status = error}",
               "queryType": "traceql",
               "refId": "A",
               "tableType": "traces"
@@ -5385,7 +5385,7 @@
           "type": "prometheus",
           "uid": "${datasource}"
         },
-        "definition": "label_values(process_uptime_seconds, $instance_label)",
+        "definition": "label_values(process_uptime_seconds{service_name=\"continuwuity\"}, $instance_label)",
         "hide": 0,
         "includeAll": true,
         "label": "Instance",
@@ -5393,7 +5393,7 @@
         "name": "instance",
         "options": [],
         "query": {
-          "query": "label_values(process_uptime_seconds, $instance_label)",
+          "query": "label_values(process_uptime_seconds{service_name=\"continuwuity\"}, $instance_label)",
           "refId": "instance"
         },
         "refresh": 2,
