@@ -71,7 +71,7 @@ runs:
 
     - name: Install timelord-cli and git-warp-time
       if: steps.check-binaries.outputs.need-install == 'true'
-      uses: https://github.com/taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
+      uses: https://github.com/taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
       with:
         tool: git-warp-time,timelord-cli@3.0.1
 
