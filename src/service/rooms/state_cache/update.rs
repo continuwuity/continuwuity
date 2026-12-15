@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use conduwuit::{Err, Event, Pdu, Result, is_not_empty, utils::ReadyExt};
+use conduwuit::{Err, Event, Pdu, Result, utils::ReadyExt};
 use database::{Json, serialize_key};
 use futures::StreamExt;
 use ruma::{
@@ -94,8 +94,14 @@ impl super::Service {
 						vec![]
 					};
 
-					self.mark_as_invited(user_id, room_id, pdu.sender(), invite_state, None)
-						.await?;
+					self.mark_as_invited(
+						user_id,
+						room_id,
+						pdu.sender(),
+						invite_state,
+						HashSet::new(),
+					)
+					.await?;
 				}
 			},
 			| MembershipState::Knock => {
@@ -312,7 +318,7 @@ impl super::Service {
 		room_id: &RoomId,
 		sender_user: &UserId,
 		last_state: Vec<RawStrippedState>,
-		invite_via: Option<Vec<OwnedServerName>>,
+		invite_via: HashSet<OwnedServerName>,
 	) -> Result<()> {
 		// return an error for blocked invites. ignored invites aren't handled
 		// here since the recipient's membership should still be changed to
@@ -354,9 +360,7 @@ impl super::Service {
 		self.db.userroomid_knockedstate.remove(&userroom_id);
 		self.db.roomuserid_knockedcount.remove(&roomuser_id);
 
-		if let Some(servers) = invite_via.filter(is_not_empty!()) {
-			self.add_servers_invite_via(room_id, servers).await;
-		}
+		self.add_servers_invite_via(room_id, invite_via).await;
 
 		Ok(())
 	}
