@@ -40,6 +40,10 @@ Returns the latest presence event for the given user
 
 Iterator of the most recent presence updates that happened after the event with id `since`
 
+### `!admin query presence get-recipient-users`
+
+Returns the list of users allowed to see a given user's presence
+
 ## `!admin query room-alias`
 
 rooms/alias.rs iterators and getters
@@ -63,10 +67,6 @@ rooms/timeline iterators and getters
 ## `!admin query globals`
 
 globals.rs iterators and getters
-
-### `!admin query globals signing-keys-for`
-
-This returns an empty `Ok(BTreeMap<..>)` when there are no keys found for the server
 
 ## `!admin query sending`
 
