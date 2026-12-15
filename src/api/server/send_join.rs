@@ -26,7 +26,7 @@ use crate::{Ruma, server::utils::validate_any_membership_event};
 
 /// Creates a join membership event for the target, returning a computed
 /// response with room state, auth chains, etc.
-#[tracing::instrument(skip(services, pdu, omit_members), fields(room_id = room_id.as_str(), origin = origin.as_str()), level = "info")]
+#[tracing::instrument(skip_all, fields(room_id = room_id.as_str(), event_id = event_id.as_str(), origin = origin.as_str()), level = "info")]
 async fn create_join_event(
 	services: &Services,
 	origin: &ServerName,
