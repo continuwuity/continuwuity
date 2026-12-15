@@ -77,7 +77,7 @@ pub enum UserCommand {
 	/// Markdown code block below the command.
 	DeactivateAll {
 		#[arg(short, long)]
-		/// Also deactivate admin accounts and will assume leave all rooms too
+		/// Also deactivate admin accounts.
 		force: bool,
 	},
 

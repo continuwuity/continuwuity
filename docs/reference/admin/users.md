@@ -34,17 +34,11 @@ If `email` is not supplied, the user's existing address will be removed.
 
 Deactivate a user
 
-User will be removed from all rooms by default. Use --no-leave-rooms to not leave all rooms by default.
-
 ## `!admin users deactivate-all`
 
 Deactivate a list of users
 
 Recommended to use in conjunction with list-local-users.
-
-Users will be removed from joined rooms by default.
-
-Can be overridden with --no-leave-rooms.
 
 Removing a mass amount of users from a room may cause a significant amount of leave events. The time to leave rooms may depend significantly on joined rooms and servers.
 
@@ -108,17 +102,13 @@ Manually make a user reject all current invites
 
 Lists all the rooms (local and remote) that the specified user is joined in
 
-## `!admin users force-join-room`
+## `!admin users join-room`
 
 Manually join a local user to a room
 
-## `!admin users force-leave-room`
+## `!admin users leave-room`
 
-Manually leave a local user from a room
-
-## `!admin users force-leave-remote-room`
-
-Manually leave a remote room for a local user
+Remove a local user from a room
 
 ## `!admin users force-demote`
 
