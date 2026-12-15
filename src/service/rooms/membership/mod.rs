@@ -7,7 +7,7 @@ use std::{
 use conduwuit::{
 	Err, Event, Pdu, Result, Server, err,
 	matrix::event::gen_event_id,
-	state_res,
+	state_res, trace,
 	utils::{self, TryFutureExtExt, to_canonical_object},
 };
 use database::Database;
@@ -238,6 +238,13 @@ impl Service {
 			},
 		};
 
+		trace!(
+			?assisting_server,
+			?room_version,
+			?template,
+			"Got room information from assisting server"
+		);
+
 		let room_version_id = room_version.unwrap_or(RoomVersionId::V1);
 
 		if !self
@@ -261,6 +268,12 @@ impl Service {
 			&room_version_rules,
 			template,
 			content,
+		);
+
+		trace!(
+			?assisting_server,
+			?event_id,
+			"Prepared membership event from assisting server: {event:#?}"
 		);
 
 		Ok(RemoteMembershipEvent {
@@ -463,7 +476,7 @@ impl Service {
 	}
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 struct MembershipEventTemplate {
 	content: MembershipEventTemplateContent,
 	auth_events: Vec<OwnedEventId>,
@@ -471,8 +484,9 @@ struct MembershipEventTemplate {
 	depth: ruma::Int,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 struct MembershipEventTemplateContent {
+	#[serde(rename = "join_authorised_via_users_server")]
 	join_authorized_via_users_server: Option<OwnedUserId>,
 }
 
