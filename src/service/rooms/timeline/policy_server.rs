@@ -290,7 +290,7 @@ impl super::Service {
 					// ^ don't wait more than 60 seconds
 					info!("Policy server rate-limited us; retrying after {retry_after:?}");
 					tokio::select! {
-						() = self.server_shutdown.notified() => (),
+						() = self.interrupt.notified() => (),
 						() = sleep(saturated) => (),
 					}
 					if !self.services.server.running() {

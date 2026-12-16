@@ -1,9 +1,9 @@
 mod append;
-mod backfill;
 mod build;
 mod create;
 mod data;
 mod helpers;
+mod policy_server;
 mod redact;
 
 use std::{fmt::Write, sync::Arc, time::Duration};
@@ -17,11 +17,12 @@ use conduwuit_core::{
 		pdu::{PduCount, PduEvent},
 	},
 	utils::{self, MutexMap, MutexMapGuard, future::TryExtExt, stream::TryIgnore},
-	warn,
+	validated, warn,
 };
 use futures::{Future, Stream, TryStreamExt, pin_mut};
 use ruma::{
-	CanonicalJsonObject, EventId, MilliSecondsSinceUnixEpoch, OwnedRoomId, RoomId, api::Direction,
+	CanonicalJsonObject, EventId, MilliSecondsSinceUnixEpoch, OwnedRoomId, RoomId,
+	api::Direction, events::TimelineEventType,
 };
 use serde::Deserialize;
 use serde_json::value::RawValue as RawJsonValue;
@@ -36,8 +37,8 @@ pub use self::{
 	data::{PdusIterItem, TIMESTAMP_INDEX_MIGRATION, roomts_key},
 };
 use crate::{
-	Dep, account_data, admin, appservice, config, globals, pusher, rooms, sending, server_keys,
-	sync, users,
+	account_data, admin, appservice, config, globals, pusher, rooms, sending, server_keys, sync,
+	users,
 };
 
 #[derive(Deserialize)]
@@ -54,28 +55,27 @@ pub struct Service {
 
 struct Services {
 	server: Arc<Server>,
-	account_data: Dep<account_data::Service>,
-	appservice: Dep<appservice::Service>,
-	admin: Dep<admin::Service>,
-	alias: Dep<rooms::alias::Service>,
-	event_handler: Dep<rooms::event_handler::Service>,
-	config: Dep<config::Service>,
-	globals: Dep<globals::Service>,
-	pdu_metadata: Dep<rooms::pdu_metadata::Service>,
-	pusher: Dep<pusher::Service>,
-	read_receipt: Dep<rooms::read_receipt::Service>,
-	search: Dep<rooms::search::Service>,
-	sending: Dep<sending::Service>,
-	server_keys: Dep<server_keys::Service>,
-	short: Dep<rooms::short::Service>,
-	state: Dep<rooms::state::Service>,
-	state_accessor: Dep<rooms::state_accessor::Service>,
-	state_compressor: Dep<rooms::state_compressor::Service>,
-	state_cache: Dep<rooms::state_cache::Service>,
-	sync: Dep<sync::Service>,
-	threads: Dep<rooms::threads::Service>,
-	user: Dep<rooms::user::Service>,
-	users: Dep<users::Service>,
+	account_data: Arc<account_data::Service>,
+	appservice: Arc<appservice::Registry>,
+	admin: Arc<admin::Handle>,
+	alias: Arc<rooms::alias::Service>,
+	config: Arc<config::Service>,
+	globals: Arc<globals::Service>,
+	pdu_metadata: Arc<rooms::pdu_metadata::Service>,
+	pusher: Arc<pusher::Service>,
+	read_receipt: Arc<rooms::read_receipt::Service>,
+	search: Arc<rooms::search::Service>,
+	sending: Arc<sending::Service>,
+	server_keys: Arc<server_keys::Service>,
+	short: Arc<rooms::short::Service>,
+	state: Arc<rooms::state::Service>,
+	state_accessor: Arc<rooms::state_accessor::Service>,
+	state_compressor: Arc<rooms::state_compressor::Service>,
+	state_cache: Arc<rooms::state_cache::Service>,
+	sync: Arc<sync::Service>,
+	threads: Arc<rooms::threads::Service>,
+	user: Arc<rooms::user::Service>,
+	users: Arc<users::Data>,
 }
 
 const PURGE_INTERVAL_SECS: u64 = 3600;
@@ -85,42 +85,6 @@ pub type RoomMutexGuard = MutexMapGuard<OwnedRoomId, ()>;
 
 #[async_trait]
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			services: Services {
-				server: args.server.clone(),
-				account_data: args.depend::<account_data::Service>("account_data"),
-				appservice: args.depend::<appservice::Service>("appservice"),
-				admin: args.depend::<admin::Service>("admin"),
-				alias: args.depend::<rooms::alias::Service>("rooms::alias"),
-				config: args.depend::<config::Service>("config"),
-				event_handler: args
-					.depend::<rooms::event_handler::Service>("rooms::event_handler"),
-				globals: args.depend::<globals::Service>("globals"),
-				pdu_metadata: args.depend::<rooms::pdu_metadata::Service>("rooms::pdu_metadata"),
-				pusher: args.depend::<pusher::Service>("pusher"),
-				read_receipt: args.depend::<rooms::read_receipt::Service>("rooms::read_receipt"),
-				search: args.depend::<rooms::search::Service>("rooms::search"),
-				sending: args.depend::<sending::Service>("sending"),
-				server_keys: args.depend::<server_keys::Service>("server_keys"),
-				short: args.depend::<rooms::short::Service>("rooms::short"),
-				state: args.depend::<rooms::state::Service>("rooms::state"),
-				state_accessor: args
-					.depend::<rooms::state_accessor::Service>("rooms::state_accessor"),
-				state_compressor: args
-					.depend::<rooms::state_compressor::Service>("rooms::state_compressor"),
-				state_cache: args.depend::<rooms::state_cache::Service>("rooms::state_cache"),
-				sync: args.depend::<sync::Service>("sync"),
-				threads: args.depend::<rooms::threads::Service>("rooms::threads"),
-				user: args.depend::<rooms::user::Service>("rooms::user"),
-				users: args.depend::<users::Service>("users"),
-			},
-			db: Data::new(args.db, args.require("rooms::short")),
-			mutex_insert: RoomMutexMap::new(),
-			interrupt: Notify::new(),
-		}))
-	}
-
 	#[tracing::instrument(skip_all, name = "unredacted_content_purge", level = "debug")]
 	async fn worker(self: Arc<Self>) -> Result<()> {
 		// Runs while disabled too, so old retained content still ages out.
@@ -157,6 +121,92 @@ impl crate::Service for Service {
 }
 
 impl Service {
+	#[allow(clippy::too_many_arguments)]
+	pub(crate) fn build(
+		server: &Arc<Server>,
+		db: Arc<Data>,
+		account_data: Arc<account_data::Service>,
+		appservice: Arc<appservice::Registry>,
+		admin: Arc<admin::Handle>,
+		alias: Arc<rooms::alias::Service>,
+		config: Arc<config::Service>,
+		globals: Arc<globals::Service>,
+		pdu_metadata: Arc<rooms::pdu_metadata::Service>,
+		pusher: Arc<pusher::Service>,
+		read_receipt: Arc<rooms::read_receipt::Service>,
+		search: Arc<rooms::search::Service>,
+		sending: Arc<sending::Service>,
+		server_keys: Arc<server_keys::Service>,
+		short: Arc<rooms::short::Service>,
+		state: Arc<rooms::state::Service>,
+		state_accessor: Arc<rooms::state_accessor::Service>,
+		state_compressor: Arc<rooms::state_compressor::Service>,
+		state_cache: Arc<rooms::state_cache::Service>,
+		sync: Arc<sync::Service>,
+		threads: Arc<rooms::threads::Service>,
+		user: Arc<rooms::user::Service>,
+		users: Arc<users::Data>,
+	) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self {
+			services: Services {
+				server: server.clone(),
+				account_data,
+				appservice,
+				admin,
+				alias,
+				config,
+				globals,
+				pdu_metadata,
+				pusher,
+				read_receipt,
+				search,
+				sending,
+				server_keys,
+				short,
+				state,
+				state_accessor,
+				state_compressor,
+				state_cache,
+				sync,
+				threads,
+				user,
+				users,
+			},
+			db,
+			mutex_insert: RoomMutexMap::new(),
+			interrupt: Notify::new(),
+		}))
+	}
+
+	pub(crate) async fn prepend_backfill_pdu(
+		&self,
+		room_id: &RoomId,
+		shortroomid: rooms::short::ShortRoomId,
+		event_id: &EventId,
+		value: &CanonicalJsonObject,
+		pdu: &PduEvent,
+	) -> Result<()> {
+		let insert_lock = self.mutex_insert.lock(room_id.as_str()).await;
+		let count: i64 = self.services.globals.next_count()?.try_into()?;
+		let pdu_id: RawPduId = PduId {
+			shortroomid,
+			shorteventid: PduCount::Backfilled(validated!(0 - count)),
+		}
+		.into();
+		self.db
+			.prepend_backfill_pdu(&pdu_id, event_id, value, pdu.origin_server_ts());
+		drop(insert_lock);
+
+		if pdu.kind == TimelineEventType::RoomMessage
+			&& let Ok(content) = pdu.get_content::<ExtractBody>()
+			&& let Some(body) = content.body
+		{
+			self.services.search.index_pdu(shortroomid, &pdu_id, &body);
+		}
+
+		Ok(())
+	}
+
 	#[tracing::instrument(skip(self), level = "debug")]
 	pub async fn first_pdu_in_room(&self, room_id: &RoomId) -> Result<impl Event> {
 		self.first_item_in_room(room_id).await.map(at!(1))

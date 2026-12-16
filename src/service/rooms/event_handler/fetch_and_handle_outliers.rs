@@ -462,11 +462,7 @@ impl super::Service {
 		let start = Instant::now();
 		let room_version_rules =
 			&get_room_version_rules(create_event).unwrap_or(RoomVersionRules::V1);
-		let mut candidates = self
-			.services
-			.timeline
-			.candidate_backfill_servers(room_id)
-			.await;
+		let mut candidates = self.candidate_backfill_servers(room_id).await;
 		candidates.insert(origin.to_owned());
 		assert!(!candidates.is_empty(), "no candidates to fetch missing events from");
 		let mut discovered_events =
@@ -647,11 +643,7 @@ impl super::Service {
 	{
 		let room_version_rules =
 			&get_room_version_rules(create_event).unwrap_or(RoomVersionRules::V1);
-		let mut candidates = self
-			.services
-			.timeline
-			.candidate_backfill_servers(room_id)
-			.await;
+		let mut candidates = self.candidate_backfill_servers(room_id).await;
 		candidates.insert(origin.to_owned());
 
 		let mut todo: VecDeque<OwnedEventId> = VecDeque::from(events);

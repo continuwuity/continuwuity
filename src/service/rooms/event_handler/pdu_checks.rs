@@ -306,6 +306,8 @@ impl super::Service {
 			.remove("event_id")
 			.expect("event_id should be present in pdu_json at this stage");
 		if let Err(e) = self
+			.services
+			.timeline
 			.policy_server_allows_event(
 				incoming_pdu,
 				pdu_json,

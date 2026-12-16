@@ -3,20 +3,14 @@ use std::collections::HashSet;
 use conduwuit::{Err, PduEvent};
 use conduwuit_core::{
 	Result, debug, debug_warn, err, info,
-	matrix::{
-		event::Event,
-		pdu::{PduCount, PduId, RawPduId},
-	},
-	validated, warn,
+	matrix::{event::Event, pdu::PduCount},
+	warn,
 };
 use futures::FutureExt;
 use ruma::{
-	CanonicalJsonObject, EventId, OwnedServerName, RoomId, ServerName, api::federation,
-	events::TimelineEventType, uint,
+	CanonicalJsonObject, EventId, OwnedServerName, RoomId, ServerName, api::federation, uint,
 };
 use serde_json::value::RawValue as RawJsonValue;
-
-use super::ExtractBody;
 
 impl super::Service {
 	/// Performs backfill, if it is required.
@@ -40,6 +34,8 @@ impl super::Service {
 		}
 
 		let first_pdu = self
+			.services
+			.timeline
 			.first_item_in_room(room_id)
 			.await
 			.expect("Room is not empty");
@@ -95,7 +91,7 @@ impl super::Service {
 	/// Fetches a single PDU from a remote server, without persisting it.
 	#[tracing::instrument(name = "get_remote_pdu", level = "debug", skip(self))]
 	pub async fn get_remote_pdu(&self, room_id: &RoomId, event_id: &EventId) -> Result<PduEvent> {
-		let local = self.get_pdu(event_id).await;
+		let local = self.services.timeline.get_pdu(event_id).await;
 		if local.is_ok() {
 			// We already have this PDU, no need to backfill
 			debug!("We already have {event_id} in {room_id}, no need to backfill.");
@@ -120,12 +116,9 @@ impl super::Service {
 			return Err!(Request(NotFound("No one can backfill this PDU, room is empty.")));
 		}
 
-		self.services
-			.event_handler
-			.ensure_can_pull_event(event_id)
-			.inspect_err(|e| {
-				debug_warn!(%event_id, error=?e, "Not attempting to fetch remote PDU");
-			})?;
+		self.ensure_can_pull_event(event_id).inspect_err(|e| {
+			debug_warn!(%event_id, error=?e, "Not attempting to fetch remote PDU");
+		})?;
 
 		let servers = self.candidate_backfill_servers(room_id).await;
 
@@ -148,18 +141,14 @@ impl super::Service {
 				});
 			let pdu = match value {
 				| Ok(value) => {
-					self.services
-						.event_handler
-						.handle_incoming_pdu(&backfill_server, room_id, event_id, value, true)
+					self.handle_incoming_pdu(&backfill_server, room_id, event_id, value, true)
 						.boxed()
 						.await
 						.inspect_err(|_| {
-							self.services
-								.event_handler
-								.hit_failed_pdu_pull(event_id.to_owned());
+							self.hit_failed_pdu_pull(event_id.to_owned());
 						})?;
 					debug!("Successfully backfilled {event_id} from {backfill_server}");
-					Some(self.get_pdu(event_id).await)
+					Some(self.services.timeline.get_pdu(event_id).await)
 				},
 				| Err(e) => {
 					warn!("{backfill_server} failed to provide backfill for room {room_id}: {e}");
@@ -168,73 +157,43 @@ impl super::Service {
 			};
 			if let Some(pdu) = pdu {
 				debug!("Fetched {event_id} from {backfill_server}");
-				self.services.event_handler.clear_failed_pdu(event_id);
+				self.clear_failed_pdu(event_id);
 				return pdu;
 			}
 		}
 
-		self.services
-			.event_handler
-			.hit_failed_pdu_pull(event_id.to_owned());
+		self.hit_failed_pdu_pull(event_id.to_owned());
 		Err!("No servers could be used to fetch {} in {}.", room_id, event_id)
 	}
 
 	/// Backfills a single PDU.
 	#[tracing::instrument(skip(self, pdu), level = "debug")]
 	pub async fn backfill_pdu(&self, origin: &ServerName, pdu: Box<RawJsonValue>) -> Result<()> {
-		let (room_id, event_id, value) = self
-			.services
-			.event_handler
-			.parse_incoming_pdu(&pdu, None)
-			.await?;
+		let (room_id, event_id, value) = self.parse_incoming_pdu(&pdu, None).await?;
 
 		// Lock so we cannot backfill the same pdu twice at the same time
-		let mutex_lock = self
-			.services
-			.event_handler
-			.mutex_federation
-			.lock(room_id.as_str())
-			.await;
+		let mutex_lock = self.mutex_federation.lock(room_id.as_str()).await;
 
 		// Skip the PDU if we already have it as a timeline event
-		if let Ok(pdu_id) = self.get_pdu_id(&event_id).await {
+		if let Ok(pdu_id) = self.services.timeline.get_pdu_id(&event_id).await {
 			debug!("We already know {event_id} at {pdu_id:?}");
 			return Ok(());
 		}
 
-		self.services
-			.event_handler
-			.handle_incoming_pdu(origin, &room_id, &event_id, value, true)
+		self.handle_incoming_pdu(origin, &room_id, &event_id, value, true)
 			.boxed()
 			.await?;
 
-		let value = self.get_pdu_json(&event_id).await?;
+		let value = self.services.timeline.get_pdu_json(&event_id).await?;
 
-		let pdu = self.get_pdu(&event_id).await?;
+		let pdu = self.services.timeline.get_pdu(&event_id).await?;
 
 		let shortroomid = self.services.short.get_shortroomid(&room_id).await?;
 
-		let insert_lock = self.mutex_insert.lock(room_id.as_str()).await;
-
-		let count: i64 = self.services.globals.next_count().unwrap().try_into()?;
-
-		let pdu_id: RawPduId = PduId {
-			shortroomid,
-			shorteventid: PduCount::Backfilled(validated!(0 - count)),
-		}
-		.into();
-
-		// Insert pdu
-		self.db
-			.prepend_backfill_pdu(&pdu_id, &event_id, &value, pdu.origin_server_ts());
-
-		drop(insert_lock);
-		if pdu.kind == TimelineEventType::RoomMessage {
-			let content: ExtractBody = pdu.get_content()?;
-			if let Some(body) = content.body {
-				self.services.search.index_pdu(shortroomid, &pdu_id, &body);
-			}
-		}
+		self.services
+			.timeline
+			.prepend_backfill_pdu(&room_id, shortroomid, &event_id, &value, &pdu)
+			.await?;
 		drop(mutex_lock);
 
 		debug!("Prepended backfill pdu");

@@ -29,7 +29,7 @@ use ruma::{
 };
 
 use crate::{
-	Dep, antispam, globals,
+	antispam, globals,
 	rooms::{
 		event_handler, metadata, outlier, pdu_metadata, short,
 		state::{self, RoomMutexGuard},
@@ -73,55 +73,74 @@ pub struct Service {
 struct Services {
 	server: Arc<Server>,
 	db: Arc<Database>,
-	antispam: Dep<antispam::Service>,
-	event_handler: Dep<event_handler::Service>,
-	globals: Dep<globals::Service>,
-	metadata: Dep<metadata::Service>,
-	outlier: Dep<outlier::Service>,
-	pdu_metadata: Dep<pdu_metadata::Service>,
-	sending: Dep<sending::Service>,
-	server_keys: Dep<server_keys::Service>,
-	short: Dep<short::Service>,
-	state: Dep<state::Service>,
-	state_accessor: Dep<state_accessor::Service>,
-	state_cache: Dep<state_cache::Service>,
-	state_compressor: Dep<state_compressor::Service>,
-	sync: Dep<sync::Service>,
-	timeline: Dep<timeline::Service>,
-	users: Dep<users::Service>,
+	antispam: Arc<antispam::Service>,
+	event_handler: Arc<event_handler::Service>,
+	globals: Arc<globals::Service>,
+	metadata: Arc<metadata::Service>,
+	outlier: Arc<outlier::Service>,
+	pdu_metadata: Arc<pdu_metadata::Service>,
+	sending: Arc<sending::Service>,
+	server_keys: Arc<server_keys::Service>,
+	short: Arc<short::Service>,
+	state: Arc<state::Service>,
+	state_accessor: Arc<state_accessor::Service>,
+	state_cache: Arc<state_cache::Service>,
+	state_compressor: Arc<state_compressor::Service>,
+	sync: Arc<sync::Service>,
+	timeline: Arc<timeline::Service>,
+	users: Arc<users::Data>,
 }
 
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			services: Services {
-				server: args.server.clone(),
-				db: args.db.clone(),
-				antispam: args.depend::<antispam::Service>("antispam"),
-				event_handler: args.depend::<event_handler::Service>("rooms::event_handler"),
-				globals: args.depend::<globals::Service>("globals"),
-				metadata: args.depend::<metadata::Service>("rooms::metadata"),
-				outlier: args.depend::<outlier::Service>("rooms::outlier"),
-				pdu_metadata: args.depend::<pdu_metadata::Service>("rooms::pdu_metadata"),
-				sending: args.depend::<sending::Service>("sending"),
-				server_keys: args.depend::<server_keys::Service>("server_keys"),
-				short: args.depend::<short::Service>("rooms::short"),
-				state: args.depend::<state::Service>("rooms::state"),
-				state_accessor: args.depend::<state_accessor::Service>("rooms::state_accessor"),
-				state_cache: args.depend::<state_cache::Service>("rooms::state_cache"),
-				state_compressor: args
-					.depend::<state_compressor::Service>("rooms::state_compressor"),
-				sync: args.depend::<sync::Service>("sync"),
-				timeline: args.depend::<timeline::Service>("rooms::timeline"),
-				users: args.depend::<users::Service>("users"),
-			},
-		}))
-	}
-
 	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 }
 
 impl Service {
+	#[allow(clippy::too_many_arguments)]
+	pub(crate) fn build(
+		server: &Arc<Server>,
+		db: &Arc<Database>,
+		antispam: Arc<antispam::Service>,
+		event_handler: Arc<event_handler::Service>,
+		globals: Arc<globals::Service>,
+		metadata: Arc<metadata::Service>,
+		outlier: Arc<outlier::Service>,
+		pdu_metadata: Arc<pdu_metadata::Service>,
+		sending: Arc<sending::Service>,
+		server_keys: Arc<server_keys::Service>,
+		short: Arc<short::Service>,
+		state: Arc<state::Service>,
+		state_accessor: Arc<state_accessor::Service>,
+		state_cache: Arc<state_cache::Service>,
+		state_compressor: Arc<state_compressor::Service>,
+		sync: Arc<sync::Service>,
+		timeline: Arc<timeline::Service>,
+		users: Arc<users::Data>,
+	) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self {
+			services: Services {
+				server: server.clone(),
+				db: db.clone(),
+				antispam,
+				event_handler,
+				globals,
+				metadata,
+				outlier,
+				pdu_metadata,
+				sending,
+				server_keys,
+				short,
+				state,
+				state_accessor,
+				state_cache,
+				state_compressor,
+				sync,
+				timeline,
+				users,
+			},
+		}))
+	}
+
 	/// Join a local user to a room.
 	pub async fn join_room(
 		&self,

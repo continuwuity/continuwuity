@@ -19,7 +19,7 @@ use conduwuit::{
 		stream::{ReadyExt, TryIgnore},
 	},
 };
-use database::{Deserialized, Ignore, Interfix, Json, Map};
+use database::{Database, Deserialized, Ignore, Interfix, Json, Map};
 use futures::StreamExt;
 use http::StatusCode;
 use loole::Sender;
@@ -41,7 +41,7 @@ use serde::{Deserialize, Serialize};
 use submission_queue::{QueueUpdate, SubmissionQueue};
 use tokio::sync::Mutex;
 
-use crate::{Dep, config, rooms, transactions, users};
+use crate::{config, rooms, transactions, users};
 
 const DELAY_ID_LENGTH: usize = 32;
 
@@ -58,11 +58,11 @@ struct Data {
 
 struct Services {
 	server: Arc<Server>,
-	config: Dep<config::Service>,
-	state: Dep<rooms::state::Service>,
-	timeline: Dep<rooms::timeline::Service>,
-	transactions: Dep<transactions::Service>,
-	users: Dep<users::Service>,
+	config: Arc<config::Service>,
+	state: Arc<rooms::state::Service>,
+	timeline: Arc<rooms::timeline::Service>,
+	transactions: Arc<transactions::Service>,
+	users: Arc<users::Data>,
 }
 
 pub struct Service {
@@ -80,34 +80,6 @@ pub struct Service {
 
 #[async_trait]
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		let (sender, receiver) = loole::unbounded();
-		let (interrupt_sender, interrupt_receiver) = loole::bounded(1);
-
-		Ok(Arc::new(Self {
-			db: Data {
-				delayid_scheduleddelayedevent: args.db["delayid_scheduleddelayedevent"].clone(),
-				delayid_finalizeddelayedevent: args.db["delayid_finalizeddelayedevent"].clone(),
-				useriddelayid: args.db["useriddelayid"].clone(),
-				useridfinalizedtsdelayid: args.db["useridfinalizedtsdelayid"].clone(),
-			},
-			services: Services {
-				server: args.server.clone(),
-				config: args.depend::<config::Service>("config"),
-				state: args.depend::<rooms::state::Service>("rooms::state"),
-				timeline: args.depend::<rooms::timeline::Service>("rooms::timeline"),
-				transactions: args.depend::<transactions::Service>("transactions"),
-				users: args.depend::<users::Service>("users"),
-			},
-			event_locks: MutexMap::new(),
-			transaction_locks: MutexMap::new(),
-			submission_queue: Mutex::new(SubmissionQueue::new(receiver, interrupt_receiver)),
-			submission_queue_sender: sender,
-			interrupt: interrupt_sender,
-			mem_usage: AtomicUsize::new(0),
-		}))
-	}
-
 	async fn worker(self: Arc<Self>) -> Result { submission_queue::worker(&self).await }
 
 	fn interrupt(&self) { self.interrupt.try_send(()).ok(); }
@@ -119,6 +91,44 @@ impl crate::Service for Service {
 		writeln!(out, "submission_queue: {mem_usage} bytes")?;
 
 		Ok(())
+	}
+}
+
+impl Service {
+	pub(crate) fn build(
+		server: &Arc<Server>,
+		db: &Arc<Database>,
+		config: Arc<config::Service>,
+		state: Arc<rooms::state::Service>,
+		timeline: Arc<rooms::timeline::Service>,
+		transactions: Arc<transactions::Service>,
+		users: Arc<users::Data>,
+	) -> Result<Arc<Self>> {
+		let (sender, receiver) = loole::unbounded();
+		let (interrupt_sender, interrupt_receiver) = loole::bounded(1);
+
+		Ok(Arc::new(Self {
+			db: Data {
+				delayid_scheduleddelayedevent: db["delayid_scheduleddelayedevent"].clone(),
+				delayid_finalizeddelayedevent: db["delayid_finalizeddelayedevent"].clone(),
+				useriddelayid: db["useriddelayid"].clone(),
+				useridfinalizedtsdelayid: db["useridfinalizedtsdelayid"].clone(),
+			},
+			services: Services {
+				server: server.clone(),
+				config,
+				state,
+				timeline,
+				transactions,
+				users,
+			},
+			event_locks: MutexMap::new(),
+			transaction_locks: MutexMap::new(),
+			submission_queue: Mutex::new(SubmissionQueue::new(receiver, interrupt_receiver)),
+			submission_queue_sender: sender,
+			interrupt: interrupt_sender,
+			mem_usage: AtomicUsize::new(0),
+		}))
 	}
 }
 

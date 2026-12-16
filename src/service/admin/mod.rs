@@ -2,6 +2,7 @@ pub mod console;
 mod create;
 mod execute;
 mod grant;
+mod handle;
 
 use std::{
 	pin::Pin,
@@ -14,8 +15,8 @@ use conduwuit_core::{
 	Error, Event, Result, Server, debug, err, error, error::default_log, pdu::PartialPdu,
 };
 pub use create::create_admin_room;
-use futures::{Future, FutureExt, StreamExt, TryFutureExt};
-use loole::{Receiver, Sender};
+use futures::{Future, FutureExt, StreamExt};
+use loole::Receiver;
 use ruma::{
 	OwnedEventId, OwnedMxcUri, OwnedRoomId, OwnedUserId, RoomId, UInt, UserId,
 	api::client::discovery::discover_support::{Contact, ContactRole},
@@ -28,15 +29,17 @@ use ruma::{
 	},
 };
 
+pub(crate) use self::handle::Handle;
 use crate::{
-	Dep, account_data, config, globals,
+	account_data, config, globals,
 	media::{MXC_LENGTH, mxc::Mxc},
 	rooms::{self, state::RoomMutexGuard},
 };
 
 pub struct Service {
+	admin_handle: Arc<Handle>,
 	services: Services,
-	channel: (Sender<CommandInput>, Receiver<CommandInput>),
+	receiver: Receiver<CommandInput>,
 	pub handle: SyncRwLock<Option<Processor>>,
 	pub complete: SyncRwLock<Option<Completer>>,
 	#[cfg(feature = "console")]
@@ -45,16 +48,15 @@ pub struct Service {
 
 struct Services {
 	server: Arc<Server>,
-	config: Dep<config::Service>,
-	globals: Dep<globals::Service>,
-	alias: Dep<rooms::alias::Service>,
-	timeline: Dep<rooms::timeline::Service>,
-	state: Dep<rooms::state::Service>,
-	state_cache: Dep<rooms::state_cache::Service>,
-	state_accessor: Dep<rooms::state_accessor::Service>,
-	account_data: Dep<account_data::Service>,
+	config: Arc<config::Service>,
+	globals: Arc<globals::Service>,
+	timeline: Arc<rooms::timeline::Service>,
+	state: Arc<rooms::state::Service>,
+	state_cache: Arc<rooms::state_cache::Service>,
+	state_accessor: Arc<rooms::state_accessor::Service>,
+	account_data: Arc<account_data::Service>,
 	services: SyncRwLock<Option<Weak<crate::Services>>>,
-	media: Dep<crate::media::Service>,
+	media: Arc<crate::media::Service>,
 }
 
 /// Inputs to a command are a multi-line string, invocation source, optional
@@ -113,33 +115,9 @@ const COMMAND_QUEUE_LIMIT: usize = 512;
 
 #[async_trait]
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			services: Services {
-				server: args.server.clone(),
-				config: args.depend::<config::Service>("config"),
-				globals: args.depend::<globals::Service>("globals"),
-				alias: args.depend::<rooms::alias::Service>("rooms::alias"),
-				timeline: args.depend::<rooms::timeline::Service>("rooms::timeline"),
-				state: args.depend::<rooms::state::Service>("rooms::state"),
-				state_cache: args.depend::<rooms::state_cache::Service>("rooms::state_cache"),
-				state_accessor: args
-					.depend::<rooms::state_accessor::Service>("rooms::state_accessor"),
-				account_data: args.depend::<account_data::Service>("account_data"),
-				services: None.into(),
-				media: args.depend::<crate::media::Service>("media"),
-			},
-			channel: loole::bounded(COMMAND_QUEUE_LIMIT),
-			handle: SyncRwLock::new(None),
-			complete: SyncRwLock::new(None),
-			#[cfg(feature = "console")]
-			console: console::Console::new(&args),
-		}))
-	}
-
 	async fn worker(self: Arc<Self>) -> Result<()> {
 		let mut signals = self.services.server.signal.subscribe();
-		let receiver = self.channel.1.clone();
+		let receiver = self.receiver.clone();
 
 		self.console_auto_start().await;
 
@@ -165,7 +143,7 @@ impl crate::Service for Service {
 		#[cfg(feature = "console")]
 		self.console.interrupt();
 
-		let (sender, _) = &self.channel;
+		let sender = self.admin_handle.sender();
 		if !sender.is_closed() {
 			sender.close();
 		}
@@ -175,6 +153,44 @@ impl crate::Service for Service {
 }
 
 impl Service {
+	#[allow(clippy::too_many_arguments)]
+	pub(crate) fn build(
+		server: &Arc<Server>,
+		admin_handle: Arc<Handle>,
+		receiver: Receiver<CommandInput>,
+		config: Arc<config::Service>,
+		globals: Arc<globals::Service>,
+		timeline: Arc<rooms::timeline::Service>,
+		state: Arc<rooms::state::Service>,
+		state_cache: Arc<rooms::state_cache::Service>,
+		state_accessor: Arc<rooms::state_accessor::Service>,
+		account_data: Arc<account_data::Service>,
+		media: Arc<crate::media::Service>,
+	) -> Result<Arc<Self>> {
+		Ok(Arc::new_cyclic(
+			|#[cfg_attr(not(feature = "console"), allow(unused_variables))] weak| Self {
+				admin_handle,
+				services: Services {
+					server: server.clone(),
+					config,
+					globals,
+					timeline,
+					state,
+					state_cache,
+					state_accessor,
+					account_data,
+					services: None.into(),
+					media,
+				},
+				receiver,
+				handle: SyncRwLock::new(None),
+				complete: SyncRwLock::new(None),
+				#[cfg(feature = "console")]
+				console: console::Console::new(server, weak.clone()),
+			},
+		))
+	}
+
 	/// Sends markdown notice to the admin room as the admin user.
 	pub async fn notice(&self, body: &str) {
 		self.send_message(RoomMessageEventContent::notice_markdown(body))
@@ -306,8 +322,8 @@ impl Service {
 		reply_id: Option<OwnedEventId>,
 		source: InvocationSource,
 	) -> Result<()> {
-		self.channel
-			.0
+		self.admin_handle
+			.sender()
 			.send(CommandInput { command, reply_id, source, sender: None })
 			.map_err(|e| err!("Failed to enqueue admin command: {e:?}"))
 	}
@@ -322,15 +338,8 @@ impl Service {
 		source: InvocationSource,
 		sender: OwnedUserId,
 	) -> Result<()> {
-		self.channel
-			.0
-			.send(CommandInput {
-				command,
-				reply_id,
-				source,
-				sender: Some(sender),
-			})
-			.map_err(|e| err!("Failed to enqueue admin command: {e:?}"))
+		self.admin_handle
+			.command_with_sender(command, reply_id, source, sender)
 	}
 
 	/// Dispatches a command to the processor on the current task and waits for
@@ -411,31 +420,7 @@ impl Service {
 
 	/// Checks whether a given user is an admin of this server
 	pub async fn user_is_admin(&self, user_id: &UserId) -> bool {
-		if self.services.globals.server_user == user_id {
-			return true;
-		}
-
-		if self
-			.services
-			.server
-			.config
-			.admins_list
-			.contains(&user_id.to_owned())
-		{
-			return true;
-		}
-
-		if self.services.server.config.admins_from_room {
-			if let Ok(admin_room) = self.get_admin_room().await {
-				return self
-					.services
-					.state_cache
-					.is_joined(user_id, &admin_room)
-					.await;
-			}
-		}
-
-		false
+		self.admin_handle.user_is_admin(user_id).await
 	}
 
 	/// Gets the room ID of the admin room
@@ -443,18 +428,7 @@ impl Service {
 	/// Errors are propagated from the database, and will have None if there is
 	/// no admin room
 	pub async fn get_admin_room(&self) -> Result<OwnedRoomId> {
-		let room_id = self
-			.services
-			.alias
-			.resolve_local_alias(&self.services.globals.admin_alias)
-			.await?;
-
-		self.services
-			.state_cache
-			.is_joined(&self.services.globals.server_user, &room_id)
-			.await
-			.then_some(room_id)
-			.ok_or_else(|| err!(Request(NotFound("Admin user not joined to admin room"))))
+		self.admin_handle.get_admin_room().await
 	}
 
 	async fn handle_response(&self, content: RoomMessageEventContent) -> Result<()> {
@@ -550,79 +524,14 @@ impl Service {
 	where
 		E: Event + Send + Sync,
 	{
-		// If the user isn't an admin they definitely can't run admin commands
-		if !self.user_is_admin(event.sender()).await {
-			return None;
-		}
-
-		// Trim leading spaces from commands
-		let trimmed_body: &str = body.trim_start();
-		if let Some(room_id) = event.room_id()
-			&& self.is_admin_room(room_id).await
-		{
-			// This is a message in the admin room
-
-			// Ignore messages which aren't admin commands
-			let server_user = &self.services.globals.server_user;
-			if !(trimmed_body.starts_with("!admin")
-				|| trimmed_body.starts_with(server_user.as_str()))
-			{
-				return None;
-			}
-
-			// Ignore messages from the server user _unless_ the emergency
-			// password is set
-			let emergency_password_set = self.services.server.config.emergency_password.is_some();
-			if event.sender() == server_user && !emergency_password_set {
-				return None;
-			}
-
-			// Looks good
-			Some(InvocationSource::AdminRoom)
-		} else {
-			// This is a message outside the admin room
-
-			// Is it an escaped admin command? i.e. `\!admin --help`
-			let is_public_escape = trimmed_body.starts_with('\\')
-				&& trimmed_body.trim_start_matches('\\').starts_with("!admin");
-
-			// Ignore the message if it's not
-			if !is_public_escape {
-				return None;
-			}
-
-			// Only admin users belonging to this server can use escaped
-			// commands
-			if !self.services.globals.user_is_local(event.sender()) {
-				return None;
-			}
-
-			// Check if escaped commands are disabled in the config
-			if !self.services.server.config.admin_escape_commands {
-				return None;
-			}
-
-			// Escaped commands must be sent locally (via client API), not via
-			// federation
-			if !sent_locally {
-				conduwuit::warn!(
-					"Ignoring escaped admin command from {} that arrived via federation",
-					event.sender()
-				);
-				return None;
-			}
-
-			// Looks good
-			Some(InvocationSource::EscapedCommand)
-		}
+		self.admin_handle
+			.is_admin_command(event, body, sent_locally)
+			.await
 	}
 
 	#[must_use]
 	pub async fn is_admin_room(&self, room_id_: &RoomId) -> bool {
-		self.get_admin_room()
-			.map_ok(|room_id| room_id == room_id_)
-			.await
-			.unwrap_or(false)
+		self.admin_handle.is_admin_room(room_id_).await
 	}
 
 	/// Sets the self-reference to crate::Services which will provide context to

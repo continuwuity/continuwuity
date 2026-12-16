@@ -1,6 +1,9 @@
 #![cfg(feature = "console")]
 
-use std::{collections::VecDeque, sync::Arc};
+use std::{
+	collections::VecDeque,
+	sync::{Arc, Weak},
+};
 
 use conduwuit::{Server, SyncMutex, debug, defer, error, log, log::is_systemd_mode};
 use futures::future::{AbortHandle, Abortable};
@@ -9,14 +12,11 @@ use rustyline_async::{Readline, ReadlineError, ReadlineEvent};
 use termimad::MadSkin;
 use tokio::task::JoinHandle;
 
-use crate::{
-	Dep,
-	admin::{self, InvocationSource},
-};
+use crate::admin::{self, InvocationSource};
 
 pub struct Console {
 	server: Arc<Server>,
-	admin: Dep<admin::Service>,
+	admin: Weak<admin::Service>,
 	worker_join: SyncMutex<Option<JoinHandle<()>>>,
 	input_abort: SyncMutex<Option<AbortHandle>>,
 	command_abort: SyncMutex<Option<AbortHandle>>,
@@ -28,10 +28,10 @@ const PROMPT: &str = "uwu> ";
 const HISTORY_LIMIT: usize = 48;
 
 impl Console {
-	pub(super) fn new(args: &crate::Args<'_>) -> Arc<Self> {
+	pub(super) fn new(server: &Arc<Server>, admin: Weak<admin::Service>) -> Arc<Self> {
 		Arc::new(Self {
-			server: args.server.clone(),
-			admin: args.depend::<admin::Service>("admin"),
+			server: server.clone(),
+			admin,
 			worker_join: None.into(),
 			input_abort: None.into(),
 			command_abort: None.into(),
@@ -165,8 +165,10 @@ impl Console {
 	}
 
 	async fn process(self: Arc<Self>, line: String) {
-		match self
-			.admin
+		let Some(admin) = self.admin.upgrade() else {
+			return;
+		};
+		match admin
 			.command_in_place(line, None, InvocationSource::Console)
 			.await
 		{
@@ -201,7 +203,8 @@ impl Console {
 
 	fn tab_complete(&self, line: &str) -> String {
 		self.admin
-			.complete_command(line)
+			.upgrade()
+			.and_then(|admin| admin.complete_command(line))
 			.unwrap_or_else(|| line.to_owned())
 	}
 }

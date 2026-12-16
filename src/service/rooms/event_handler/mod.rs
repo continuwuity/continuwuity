@@ -1,4 +1,5 @@
 mod acl_check;
+mod backfill;
 mod fetch_and_handle_outliers;
 mod fetch_auth;
 mod fetch_prev;
@@ -8,7 +9,6 @@ mod handle_outlier_pdu;
 mod parse_incoming_pdu;
 pub mod pdu_checks;
 mod pending_join_pdus;
-mod policy_server;
 mod state_at_incoming;
 mod upgrade_outlier_pdu;
 
@@ -16,7 +16,7 @@ use std::{collections::HashMap, fmt::Write, sync::Arc, time::Instant};
 
 use assign::assign;
 use async_trait::async_trait;
-use conduwuit::{Err, Error, Event, PduEvent, Result, Server, SyncRwLock, utils::MutexMap};
+use conduwuit::{Err, Error, Event, Result, Server, SyncRwLock, utils::MutexMap};
 pub use fetch_and_handle_outliers::{
 	DagBuilderTree, GET_MISSING_EVENTS_MAX_BATCH_SIZE, build_local_dag,
 };
@@ -30,7 +30,7 @@ use ruma::{
 use serde_json::value::RawValue as RawJsonValue;
 use tokio::sync::{Notify, mpsc};
 
-use crate::{Dep, globals, rooms, sending, server_keys};
+use crate::{globals, rooms, sending, server_keys};
 
 pub type FailedPDUPull = (u32, Instant); // (pull count, last retry)
 
@@ -46,19 +46,18 @@ pub struct Service {
 }
 
 struct Services {
-	globals: Dep<globals::Service>,
-	sending: Dep<sending::Service>,
-	auth_chain: Dep<rooms::auth_chain::Service>,
-	metadata: Dep<rooms::metadata::Service>,
-	outlier: Dep<rooms::outlier::Service>,
-	pdu_metadata: Dep<rooms::pdu_metadata::Service>,
-	server_keys: Dep<server_keys::Service>,
-	short: Dep<rooms::short::Service>,
-	state: Dep<rooms::state::Service>,
-	state_cache: Dep<rooms::state_cache::Service>,
-	state_accessor: Dep<rooms::state_accessor::Service>,
-	state_compressor: Dep<rooms::state_compressor::Service>,
-	timeline: Dep<rooms::timeline::Service>,
+	globals: Arc<globals::Service>,
+	sending: Arc<sending::Service>,
+	auth_chain: Arc<rooms::auth_chain::Service>,
+	metadata: Arc<rooms::metadata::Service>,
+	outlier: Arc<rooms::outlier::Service>,
+	pdu_metadata: Arc<rooms::pdu_metadata::Service>,
+	server_keys: Arc<server_keys::Service>,
+	short: Arc<rooms::short::Service>,
+	state: Arc<rooms::state::Service>,
+	state_cache: Arc<rooms::state_cache::Service>,
+	state_accessor: Arc<rooms::state_accessor::Service>,
+	timeline: Arc<rooms::timeline::Service>,
 	server: Arc<Server>,
 }
 
@@ -72,36 +71,6 @@ enum PendingJoinPdu {
 
 #[async_trait]
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new_cyclic(|s| Self {
-			me: s.clone(),
-			mutex_federation: RoomMutexMap::new(),
-			federation_handletime: HandleTimeMap::new().into(),
-			extremity_squashers: SyncRwLock::new(HashMap::new()),
-			failed_pdu_pulls: SyncRwLock::new(HashMap::new()),
-			joining_rooms: HashMap::new().into(),
-			services: Services {
-				globals: args.depend::<globals::Service>("globals"),
-				sending: args.depend::<sending::Service>("sending"),
-				auth_chain: args.depend::<rooms::auth_chain::Service>("rooms::auth_chain"),
-				metadata: args.depend::<rooms::metadata::Service>("rooms::metadata"),
-				outlier: args.depend::<rooms::outlier::Service>("rooms::outlier"),
-				server_keys: args.depend::<server_keys::Service>("server_keys"),
-				pdu_metadata: args.depend::<rooms::pdu_metadata::Service>("rooms::pdu_metadata"),
-				short: args.depend::<rooms::short::Service>("rooms::short"),
-				state: args.depend::<rooms::state::Service>("rooms::state"),
-				state_cache: args.depend::<rooms::state_cache::Service>("rooms::state_cache"),
-				state_accessor: args
-					.depend::<rooms::state_accessor::Service>("rooms::state_accessor"),
-				state_compressor: args
-					.depend::<rooms::state_compressor::Service>("rooms::state_compressor"),
-				timeline: args.depend::<rooms::timeline::Service>("rooms::timeline"),
-				server: args.server.clone(),
-			},
-			server_shutdown: Notify::new(),
-		}))
-	}
-
 	async fn memory_usage(&self, out: &mut (dyn Write + Send)) -> Result {
 		let mutex_federation = self.mutex_federation.len();
 		writeln!(out, "federation_mutex: {mutex_federation}")?;
@@ -123,15 +92,46 @@ impl crate::Service for Service {
 }
 
 impl Service {
-	/// Checks if a single event exists. Alias for
-	/// `self.services.timeline.pdu_exists`.
-	async fn event_exists(&self, event_id: OwnedEventId) -> bool {
-		self.services.timeline.pdu_exists(&event_id).await
-	}
-
-	/// Fetches a single PDU, returning None if there is an error.
-	async fn event_fetch(&self, event_id: OwnedEventId) -> Option<PduEvent> {
-		self.services.timeline.get_pdu(&event_id).await.ok()
+	#[allow(clippy::too_many_arguments)]
+	pub(crate) fn build(
+		server: &Arc<Server>,
+		globals: Arc<globals::Service>,
+		sending: Arc<sending::Service>,
+		auth_chain: Arc<rooms::auth_chain::Service>,
+		metadata: Arc<rooms::metadata::Service>,
+		outlier: Arc<rooms::outlier::Service>,
+		pdu_metadata: Arc<rooms::pdu_metadata::Service>,
+		server_keys: Arc<server_keys::Service>,
+		short: Arc<rooms::short::Service>,
+		state: Arc<rooms::state::Service>,
+		state_cache: Arc<rooms::state_cache::Service>,
+		state_accessor: Arc<rooms::state_accessor::Service>,
+		timeline: Arc<rooms::timeline::Service>,
+	) -> Result<Arc<Self>> {
+		Ok(Arc::new_cyclic(|s| Self {
+			me: s.clone(),
+			mutex_federation: RoomMutexMap::new(),
+			federation_handletime: HandleTimeMap::new().into(),
+			extremity_squashers: SyncRwLock::new(HashMap::new()),
+			failed_pdu_pulls: SyncRwLock::new(HashMap::new()),
+			joining_rooms: HashMap::new().into(),
+			services: Services {
+				globals,
+				sending,
+				auth_chain,
+				metadata,
+				outlier,
+				server_keys,
+				pdu_metadata,
+				short,
+				state,
+				state_cache,
+				state_accessor,
+				timeline,
+				server: server.clone(),
+			},
+			server_shutdown: Notify::new(),
+		}))
 	}
 
 	/// Returns a rate-limit error if the requested event had a recent failed

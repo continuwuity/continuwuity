@@ -347,16 +347,14 @@ impl super::Service {
 			// event ID isn't the field that makes the difference between an
 			// illegally-large event and one that is okay.
 			pdu_json.remove("event_id");
-			self.services
-				.event_handler
-				.policy_server_allows_event(
-					&pdu,
-					&mut pdu_json,
-					pdu.room_id().expect("has room ID"),
-					&room_version_rules,
-					false,
-				)
-				.await?;
+			self.policy_server_allows_event(
+				&pdu,
+				&mut pdu_json,
+				pdu.room_id().expect("has room ID"),
+				&room_version_rules,
+				false,
+			)
+			.await?;
 			pdu_json.insert(
 				"event_id".into(),
 				CanonicalJsonValue::String(pdu.event_id.clone().into()),

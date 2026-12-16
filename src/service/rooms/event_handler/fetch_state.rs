@@ -259,11 +259,7 @@ impl super::Service {
 		event_id: OwnedEventId,
 		room_id: OwnedRoomId,
 	) -> Result<get_room_state_ids::v1::Response> {
-		let candidates = self
-			.services
-			.timeline
-			.candidate_backfill_servers(&room_id)
-			.await;
+		let candidates = self.candidate_backfill_servers(&room_id).await;
 		if candidates.is_empty() {
 			return Err!(Request(NotFound(
 				"Cannot ask any other servers for the state at this event"

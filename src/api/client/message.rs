@@ -112,7 +112,7 @@ pub(crate) async fn get_message_events_route(
 	if matches!(body.dir, Direction::Backward) {
 		services
 			.rooms
-			.timeline
+			.event_handler
 			.backfill_if_required(room_id, from)
 			.boxed()
 			.await

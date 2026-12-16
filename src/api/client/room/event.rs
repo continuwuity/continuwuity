@@ -45,7 +45,7 @@ pub(crate) async fn get_room_event_route(
 
 			services
 				.rooms
-				.timeline
+				.event_handler
 				.get_remote_pdu(room_id, event_id)
 				.await
 				.map_err(|_| err!(Request(NotFound("Event {event_id} not found."))))?

@@ -7,7 +7,7 @@ use conduwuit::{
 	Err, Result, err,
 	utils::{ReadyExt, stream::TryIgnore},
 };
-use database::{Deserialized, Ignore, Interfix};
+use database::{Deserialized, Interfix};
 use futures::{Stream, StreamExt};
 use ruma::{
 	OwnedRoomAliasId, OwnedRoomId, OwnedServerName, OwnedUserId, RoomAliasId, RoomId,
@@ -15,7 +15,7 @@ use ruma::{
 };
 
 pub(crate) use self::data::Data;
-use crate::{Dep, admin, appservice, appservice::RegistrationInfo, globals, rooms, sending};
+use crate::{admin, appservice, appservice::RegistrationInfo, globals, rooms, sending};
 
 pub struct Service {
 	db: Arc<Data>,
@@ -23,34 +23,41 @@ pub struct Service {
 }
 
 struct Services {
-	admin: Dep<admin::Service>,
-	appservice: Dep<appservice::Service>,
-	globals: Dep<globals::Service>,
-	sending: Dep<sending::Service>,
-	state_accessor: Dep<rooms::state_accessor::Service>,
-	state_cache: Dep<rooms::state_cache::Service>,
+	admin: Arc<admin::Handle>,
+	appservice: Arc<appservice::Registry>,
+	globals: Arc<globals::Service>,
+	sending: Arc<sending::Service>,
+	state_accessor: Arc<rooms::state_accessor::Service>,
+	state_cache: Arc<rooms::state_cache::Service>,
 }
 
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			db: Data::new(args.db),
-			services: Services {
-				admin: args.depend::<admin::Service>("admin"),
-				appservice: args.depend::<appservice::Service>("appservice"),
-				globals: args.depend::<globals::Service>("globals"),
-				sending: args.depend::<sending::Service>("sending"),
-				state_accessor: args
-					.depend::<rooms::state_accessor::Service>("rooms::state_accessor"),
-				state_cache: args.depend::<rooms::state_cache::Service>("rooms::state_cache"),
-			},
-		}))
-	}
-
 	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 }
 
 impl Service {
+	pub(crate) fn build(
+		db: Arc<Data>,
+		admin: Arc<admin::Handle>,
+		appservice: Arc<appservice::Registry>,
+		globals: Arc<globals::Service>,
+		sending: Arc<sending::Service>,
+		state_accessor: Arc<rooms::state_accessor::Service>,
+		state_cache: Arc<rooms::state_cache::Service>,
+	) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self {
+			db,
+			services: Services {
+				admin,
+				appservice,
+				globals,
+				sending,
+				state_accessor,
+				state_cache,
+			},
+		}))
+	}
+
 	#[tracing::instrument(skip(self))]
 	pub fn set_alias(
 		&self,
@@ -178,7 +185,7 @@ impl Service {
 
 	#[tracing::instrument(skip(self), level = "debug")]
 	pub async fn resolve_local_alias(&self, alias: &RoomAliasId) -> Result<OwnedRoomId> {
-		self.db.alias_roomid.get(alias.alias()).await.deserialized()
+		self.db.resolve_local_alias(alias).await
 	}
 
 	#[tracing::instrument(skip(self), level = "debug")]
@@ -186,12 +193,7 @@ impl Service {
 		&'a self,
 		room_id: &'a RoomId,
 	) -> impl Stream<Item = OwnedRoomAliasId> + Send + 'a {
-		let prefix = (room_id, Interfix);
-		self.db
-			.aliasid_alias
-			.stream_prefix(&prefix)
-			.ignore_err()
-			.map(|(_, alias): (Ignore, OwnedRoomAliasId)| alias)
+		self.db.local_aliases_for_room(room_id)
 	}
 
 	#[tracing::instrument(skip(self), level = "debug")]
