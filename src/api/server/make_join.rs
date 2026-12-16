@@ -74,7 +74,7 @@ pub(crate) async fn create_join_event_template_route(
 	let auth_user = match services
 		.rooms
 		.membership
-		.can_authorize_join(&body.user_id, &body.room_id, current_membership, &state_lock)
+		.can_authorize_join(&body.user_id, &body.room_id, &current_membership, &state_lock)
 		.await?
 	{
 		| LocalJoinAuth::Authorized(auth_user) => auth_user,

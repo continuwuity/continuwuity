@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use conduwuit::{Err, Result, error, info, pdu::PartialPdu};
+use conduwuit::{Err, Result, err, error, info, pdu::PartialPdu};
 use ruma::{
 	OwnedRoomId, OwnedServerName, OwnedUserId, RoomId, UserId,
 	api::federation::membership::{RawStrippedState, create_knock_event, prepare_knock_event},
@@ -14,7 +14,7 @@ use crate::rooms::membership::{
 };
 
 impl super::Service {
-	#[tracing::instrument(level = "info", skip(self))]
+	#[tracing::instrument(skip(self, additional_vias), level = "info")]
 	pub async fn knock_on_room(
 		&self,
 		sender_user: &UserId,
@@ -40,7 +40,10 @@ impl super::Service {
 			.unwrap_or(MembershipState::Leave);
 
 		match current_membership {
-			| MembershipState::Knock => return Ok(()),
+			| MembershipState::Knock => {
+				info!("User is already knocking on the room");
+				return Ok(());
+			},
 			| MembershipState::Ban =>
 				return Err!(Request(Forbidden("You are banned from this room."))),
 			| MembershipState::Join =>
@@ -82,9 +85,10 @@ impl super::Service {
 					Some(room_id),
 					&state_lock,
 				)
-				.await?;
+				.await
+				.inspect_err(|err| error!("Failed to knock on room locally: {err}"))?;
 
-			info!("Successfully knocked on room");
+			info!("Successfully knocked on room locally");
 		} else {
 			let servers = self
 				.collect_remote_membership_vias(
@@ -97,13 +101,13 @@ impl super::Service {
 
 			if servers.is_empty() {
 				return Err!(Request(NotFound(
-					"No servers were provided to assist in knocking on the room, and we are not \
-					 already participating in the room."
+					"No servers could be found to assist with knocking on this room."
 				)));
 			}
 
 			self.knock_on_remote_room(sender_user, room_id, reason, servers)
-				.await?;
+				.await
+				.inspect_err(|err| error!("Failed to knock on room over federation: {err}"))?;
 		}
 
 		Ok(())
@@ -116,6 +120,8 @@ impl super::Service {
 		reason: Option<String>,
 		servers: HashSet<OwnedServerName>,
 	) -> Result<()> {
+		info!(?servers, "Asking candidate servers to provide a knock event");
+
 		let content = self
 			.create_member_event_content_with_profile(MembershipState::Knock, sender_user, reason)
 			.await;
@@ -138,6 +144,12 @@ impl super::Service {
 			return Err!(Request(Forbidden("This room does not support knocking.")));
 		}
 
+		info!(
+			?assisting_server,
+			?knock_event_id,
+			"Asking assisting server to send knock event"
+		);
+
 		let create_knock_event::v1::Response { mut knock_room_state, .. } = self
 			.services
 			.sending
@@ -153,12 +165,10 @@ impl super::Service {
 				),
 			)
 			.await
-			.inspect_err(|err| {
-				error!(
-					?assisting_server,
-					?knock_event_id,
-					"Assisting server failed to send knock event: {err}"
-				);
+			.map_err(|err| {
+				err!(BadServerResponse(
+					"Assisting server {assisting_server} failed to send knock event: {err}"
+				))
 			})?;
 
 		let RemoteMembershipState { create_event_id, create_event } = self

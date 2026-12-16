@@ -358,6 +358,8 @@ impl Service {
 			mfederate: Option<bool>,
 		}
 
+		trace!(?state, "Validating remote membership state");
+
 		let mut state_map =
 			HashMap::<(String, String), (OwnedEventId, CanonicalJsonObject)>::new();
 
@@ -468,6 +470,8 @@ impl Service {
 				"Remote membership state is for a room with federation disabled"
 			)));
 		}
+
+		trace!(?create_event, "Remote membership state is valid");
 
 		Ok(RemoteMembershipState {
 			create_event_id: create_event.event_id().to_owned(),
