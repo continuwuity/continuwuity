@@ -4,7 +4,7 @@ use conduwuit::{
 	Err, Result, err,
 	utils::{MutexMap, ReadyExt, result::LogErr, stream::TryIgnore},
 };
-use database::{Deserialized, Handle, Ignore, Json, Map};
+use database::{Database, Deserialized, Handle, Ignore, Json, Map};
 use futures::{Stream, StreamExt, TryFutureExt};
 use ruma::{
 	OwnedRoomId, OwnedUserId, RoomId, UserId,
@@ -16,7 +16,7 @@ use ruma::{
 };
 use serde::Deserialize;
 
-use crate::{Dep, globals, sync};
+use crate::{globals, sync};
 
 #[derive(Debug)]
 pub enum AnyRawAccountDataEvent {
@@ -36,26 +36,29 @@ struct Data {
 }
 
 struct Services {
-	globals: Dep<globals::Service>,
-	sync: Dep<sync::Service>,
+	globals: Arc<globals::Service>,
+	sync: Arc<sync::Service>,
 }
 
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
+	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
+}
+
+impl Service {
+	pub(crate) fn build(
+		db: &Arc<Database>,
+		globals: Arc<globals::Service>,
+		sync: Arc<sync::Service>,
+	) -> Result<Arc<Self>> {
 		Ok(Arc::new(Self {
-			services: Services {
-				globals: args.depend::<globals::Service>("globals"),
-				sync: args.depend::<sync::Service>("sync"),
-			},
+			services: Services { globals, sync },
 			db: Data {
-				roomuserdataid_accountdata: args.db["roomuserdataid_accountdata"].clone(),
-				roomusertype_roomuserdataid: args.db["roomusertype_roomuserdataid"].clone(),
+				roomuserdataid_accountdata: db["roomuserdataid_accountdata"].clone(),
+				roomusertype_roomuserdataid: db["roomusertype_roomuserdataid"].clone(),
 			},
 			update_mutex: MutexMap::new(),
 		}))
 	}
-
-	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 }
 
 impl Service {

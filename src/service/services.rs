@@ -89,18 +89,37 @@ impl Services {
 		let rooms_lazy_loading = register!(rooms::lazy_loading::Service::build(&db));
 		let rooms_outlier = register!(rooms::outlier::Service::build(&db));
 
+		// Layer 1
+		let rooms_short = register!(rooms::short::Service::build(&db, globals.clone()));
+		let rooms_metadata = register!(rooms::metadata::Service::build(&db, rooms_short.clone()));
+		let rooms_state_compressor = register!(rooms::state_compressor::Service::build(
+			&server,
+			&db,
+			globals.clone(),
+			rooms_short.clone(),
+		));
+		let rooms_user = register!(rooms::user::Service::build(&db, globals.clone()));
+		let account_data =
+			register!(account_data::Service::build(&db, globals.clone(), sync.clone()));
+		let moderation = register!(moderation::Service::build(config.clone()));
+		let antispam =
+			register!(antispam::Service::build(&server, client.clone(), config.clone()));
+		let key_backups = register!(key_backups::Service::build(&db, globals.clone()));
+		let threepid = register!(threepid::Service::build(&db, config.clone(), mailer.clone()));
+		let transactions = register!(transactions::Service::build(&db, config.clone()));
+
 		let services = Arc::new(Self {
 			// firstrun service should be built first so other services
 			// can check first-run state
 			firstrun: build!(firstrun::Service),
-			account_data: build!(account_data::Service),
+			account_data,
 			admin: build!(admin::Service),
 			appservice: build!(appservice::Service),
 			client,
 			config,
 			emergency: build!(emergency::Service),
 			globals,
-			key_backups: build!(key_backups::Service),
+			key_backups,
 			media: build!(media::Service),
 			oauth: build!(oauth::Service),
 			oidc: build!(oidc::Service),
@@ -117,33 +136,33 @@ impl Services {
 				event_handler: build!(rooms::event_handler::Service),
 				lazy_loading: rooms_lazy_loading,
 				membership: build!(rooms::membership::Service),
-				metadata: build!(rooms::metadata::Service),
+				metadata: rooms_metadata,
 				outlier: rooms_outlier,
 				pdu_metadata: build!(rooms::pdu_metadata::Service),
 				read_receipt: build!(rooms::read_receipt::Service),
 				search: build!(rooms::search::Service),
-				short: build!(rooms::short::Service),
+				short: rooms_short,
 				state: build!(rooms::state::Service),
 				state_accessor: build!(rooms::state_accessor::Service),
 				state_cache: build!(rooms::state_cache::Service),
-				state_compressor: build!(rooms::state_compressor::Service),
+				state_compressor: rooms_state_compressor,
 				summary: build!(rooms::summary::Service),
 				threads: build!(rooms::threads::Service),
 				timeline: build!(rooms::timeline::Service),
 				typing: build!(rooms::typing::Service),
-				user: build!(rooms::user::Service),
+				user: rooms_user,
 			},
 			federation: build!(federation::Service),
 			sending: build!(sending::Service),
 			server_keys: build!(server_keys::Service),
 			sync,
-			threepid: build!(threepid::Service),
-			transactions: build!(transactions::Service),
+			threepid,
+			transactions,
 			uiaa: build!(uiaa::Service),
 			users: build!(users::Service),
-			moderation: build!(moderation::Service),
+			moderation,
 			announcements: build!(announcements::Service),
-			antispam: build!(antispam::Service),
+			antispam,
 
 			manager: Mutex::new(None),
 			service,

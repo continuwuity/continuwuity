@@ -7,18 +7,18 @@ use std::{
 
 use async_trait::async_trait;
 use conduwuit::{
-	Result, SyncMutex,
+	Result, Server, SyncMutex,
 	arrayvec::ArrayVec,
 	at, checked, err, expected, utils,
 	utils::{bytes, math::usize_from_f64, stream::IterStream},
 };
-use database::Map;
+use database::{Database, Deserialized, Map};
 use futures::{Stream, StreamExt};
 use lru_cache::LruCache;
 use ruma::{EventId, RoomId};
 
 use crate::{
-	Dep, globals, rooms,
+	globals, rooms,
 	rooms::short::{ShortEventId, ShortId, ShortStateHash, ShortStateKey},
 };
 
@@ -29,13 +29,13 @@ pub struct Service {
 }
 
 struct Services {
-	globals: Dep<globals::Service>,
-	short: Dep<rooms::short::Service>,
-	state: Dep<rooms::state::Service>,
+	globals: Arc<globals::Service>,
+	short: Arc<rooms::short::Service>,
 }
 
 struct Data {
 	shortstatehash_statediff: Arc<Map>,
+	roomid_shortstatehash: Arc<Map>,
 }
 
 #[derive(Clone)]
@@ -69,23 +69,6 @@ pub type CompressedStateEvent = [u8; 2 * size_of::<ShortId>()];
 
 #[async_trait]
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		let config = &args.server.config;
-		let cache_capacity =
-			f64::from(config.stateinfo_cache_capacity) * config.cache_capacity_modifier;
-		Ok(Arc::new(Self {
-			stateinfo_cache: LruCache::new(usize_from_f64(cache_capacity)?).into(),
-			db: Data {
-				shortstatehash_statediff: args.db["shortstatehash_statediff"].clone(),
-			},
-			services: Services {
-				globals: args.depend::<globals::Service>("globals"),
-				short: args.depend::<rooms::short::Service>("rooms::short"),
-				state: args.depend::<rooms::state::Service>("rooms::state"),
-			},
-		}))
-	}
-
 	async fn memory_usage(&self, out: &mut (dyn Write + Send)) -> Result {
 		let (cache_len, ents) = {
 			let cache = self.stateinfo_cache.lock();
@@ -118,6 +101,25 @@ impl crate::Service for Service {
 }
 
 impl Service {
+	pub(crate) fn build(
+		server: &Arc<Server>,
+		db: &Arc<Database>,
+		globals: Arc<globals::Service>,
+		short: Arc<rooms::short::Service>,
+	) -> Result<Arc<Self>> {
+		let config = &server.config;
+		let cache_capacity =
+			f64::from(config.stateinfo_cache_capacity) * config.cache_capacity_modifier;
+		Ok(Arc::new(Self {
+			stateinfo_cache: LruCache::new(usize_from_f64(cache_capacity)?).into(),
+			db: Data {
+				shortstatehash_statediff: db["shortstatehash_statediff"].clone(),
+				roomid_shortstatehash: db["roomid_shortstatehash"].clone(),
+			},
+			services: Services { globals, short },
+		}))
+	}
+
 	/// Returns a stack with info on shortstatehash, full state, added diff and
 	/// removed diff for the selected shortstatehash and each parent layer.
 	pub async fn load_shortstatehash_info(
@@ -361,10 +363,11 @@ impl Service {
 		new_state_ids_compressed: Arc<CompressedState>,
 	) -> Result<HashSetCompressStateEvent> {
 		let previous_shortstatehash = self
-			.services
-			.state
-			.get_room_shortstatehash(room_id)
+			.db
+			.roomid_shortstatehash
+			.get(room_id)
 			.await
+			.deserialized()
 			.ok();
 
 		let state_hash =

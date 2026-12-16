@@ -4,7 +4,7 @@ use conduwuit::{
 	Err, Result, err,
 	utils::stream::{ReadyExt, TryIgnore},
 };
-use database::{Deserialized, Ignore, Interfix, Json, Map};
+use database::{Database, Deserialized, Ignore, Interfix, Json, Map};
 use futures::StreamExt;
 use ruma::{
 	OwnedRoomId, OwnedUserId, RoomId, UserId,
@@ -12,7 +12,7 @@ use ruma::{
 	serde::Raw,
 };
 
-use crate::{Dep, globals};
+use crate::globals;
 
 pub struct Service {
 	db: Data,
@@ -26,27 +26,25 @@ struct Data {
 }
 
 struct Services {
-	globals: Dep<globals::Service>,
+	globals: Arc<globals::Service>,
 }
 
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			db: Data {
-				backupid_algorithm: args.db["backupid_algorithm"].clone(),
-				backupid_etag: args.db["backupid_etag"].clone(),
-				backupkeyid_backup: args.db["backupkeyid_backup"].clone(),
-			},
-			services: Services {
-				globals: args.depend::<globals::Service>("globals"),
-			},
-		}))
-	}
-
 	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 }
 
 impl Service {
+	pub(crate) fn build(db: &Arc<Database>, globals: Arc<globals::Service>) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self {
+			db: Data {
+				backupid_algorithm: db["backupid_algorithm"].clone(),
+				backupid_etag: db["backupid_etag"].clone(),
+				backupkeyid_backup: db["backupkeyid_backup"].clone(),
+			},
+			services: Services { globals },
+		}))
+	}
+
 	pub fn create_backup(
 		&self,
 		user_id: &UserId,

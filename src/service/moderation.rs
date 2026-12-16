@@ -3,7 +3,7 @@ use std::sync::Arc;
 use conduwuit::Result;
 use ruma::ServerName;
 
-use crate::{Dep, config};
+use crate::config;
 
 pub struct Service {
 	services: Services,
@@ -11,23 +11,18 @@ pub struct Service {
 
 struct Services {
 	// pub server: Arc<Server>,
-	pub config: Dep<config::Service>,
+	pub config: Arc<config::Service>,
 }
 
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			services: Services {
-				// server: args.server.clone(),
-				config: args.depend::<config::Service>("config"),
-			},
-		}))
-	}
-
 	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 }
 
 impl Service {
+	pub(crate) fn build(config: Arc<config::Service>) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self { services: Services { config } }))
+	}
+
 	/// Returns true if the remote server is *ignored*. Ignored server names are
 	/// still permitted in federation, but should not have their events sent to
 	/// local users.

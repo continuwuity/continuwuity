@@ -3,7 +3,7 @@ use std::{borrow::Cow, collections::HashMap, sync::Arc};
 use conduwuit::{
 	Err, Error, Result, SyncMutex, config::OidcProfileKeyImportMode, result::FlatOk,
 };
-use database::{Deserialized, Map};
+use database::{Database, Deserialized, Map};
 use governor::{DefaultKeyedRateLimiter, Quota, RateLimiter};
 use lettre::{Address, message::Mailbox};
 use nonzero_ext::nonzero;
@@ -15,7 +15,7 @@ use ruma::{
 pub mod session;
 
 use crate::{
-	Args, Dep, config,
+	config,
 	mailer::{self, messages::MessageTemplate},
 	threepid::session::{ValidationSessions, ValidationState, ValidationToken},
 };
@@ -57,27 +57,11 @@ struct Data {
 }
 
 struct Services {
-	config: Dep<config::Service>,
-	mailer: Dep<mailer::Service>,
+	config: Arc<config::Service>,
+	mailer: Arc<mailer::Service>,
 }
 
 impl crate::Service for Service {
-	fn build(args: Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			db: Data {
-				email_localpart: args.db["email_localpart"].clone(),
-				localpart_email: args.db["localpart_email"].clone(),
-			},
-			services: Services {
-				config: args.depend("config"),
-				mailer: args.depend("mailer"),
-			},
-			sessions: SyncMutex::default(),
-			send_attempts: SyncMutex::default(),
-			ratelimiter: RateLimiter::keyed(Self::EMAIL_RATELIMIT),
-		}))
-	}
-
 	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 }
 
@@ -89,6 +73,23 @@ impl Service {
 	const EMAIL_RATELIMIT: Quota =
 		Quota::per_minute(nonzero!(10_u32)).allow_burst(nonzero!(2_u32));
 	const VALIDATION_URL_PATH: &str = "/_continuwuity/3pid/email/validate";
+
+	pub(crate) fn build(
+		db: &Arc<Database>,
+		config: Arc<config::Service>,
+		mailer: Arc<mailer::Service>,
+	) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self {
+			db: Data {
+				email_localpart: db["email_localpart"].clone(),
+				localpart_email: db["localpart_email"].clone(),
+			},
+			services: Services { config, mailer },
+			sessions: SyncMutex::default(),
+			send_attempts: SyncMutex::default(),
+			ratelimiter: RateLimiter::keyed(Self::EMAIL_RATELIMIT),
+		}))
+	}
 
 	/// Check if users are required to have an email address.
 	pub fn email_requirement(&self) -> EmailRequirement {

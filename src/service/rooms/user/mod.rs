@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use conduwuit::Result;
-use database::{Deserialized, Map};
+use database::{Database, Deserialized, Map};
 use ruma::{RoomId, UserId};
 
-use crate::{Dep, globals};
+use crate::globals;
 
 pub struct Service {
 	db: Data,
@@ -18,28 +18,25 @@ struct Data {
 }
 
 struct Services {
-	globals: Dep<globals::Service>,
+	globals: Arc<globals::Service>,
 }
 
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			db: Data {
-				userroomid_notificationcount: args.db["userroomid_notificationcount"].clone(),
-				userroomid_highlightcount: args.db["userroomid_highlightcount"].clone(),
-				roomuserid_lastnotificationread: args.db["roomuserid_lastnotificationread"]
-					.clone(),
-			},
-			services: Services {
-				globals: args.depend::<globals::Service>("globals"),
-			},
-		}))
-	}
-
 	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 }
 
 impl Service {
+	pub(crate) fn build(db: &Arc<Database>, globals: Arc<globals::Service>) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self {
+			db: Data {
+				userroomid_notificationcount: db["userroomid_notificationcount"].clone(),
+				userroomid_highlightcount: db["userroomid_highlightcount"].clone(),
+				roomuserid_lastnotificationread: db["roomuserid_lastnotificationread"].clone(),
+			},
+			services: Services { globals },
+		}))
+	}
+
 	/// Resets the notification counts for a room the user is in.
 	pub fn reset_notification_counts(&self, user_id: &UserId, room_id: &RoomId) {
 		let userroom_id = (user_id, room_id);

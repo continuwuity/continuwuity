@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use conduwuit::{Result, utils::stream::TryIgnore};
-use database::{Deserialized, Map};
+use database::{Database, Deserialized, Map};
 use futures::{Stream, StreamExt};
 use ruma::{OwnedRoomId, RoomId, UInt, uint};
 
-use crate::{Dep, rooms};
+use crate::rooms;
 
 pub struct Service {
 	db: Data,
@@ -21,29 +21,30 @@ struct Data {
 }
 
 struct Services {
-	short: Dep<rooms::short::Service>,
+	short: Arc<rooms::short::Service>,
 }
 
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			db: Data {
-				disabledroomids: args.db["disabledroomids"].clone(),
-				bannedroomids: args.db["bannedroomids"].clone(),
-				roomid_shortroomid: args.db["roomid_shortroomid"].clone(),
-				pduid_pdu: args.db["pduid_pdu"].clone(),
-				roomid_mindepth: args.db["roomid_mindepth"].clone(),
-			},
-			services: Services {
-				short: args.depend::<rooms::short::Service>("rooms::short"),
-			},
-		}))
-	}
-
 	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 }
 
 impl Service {
+	pub(crate) fn build(
+		db: &Arc<Database>,
+		short: Arc<rooms::short::Service>,
+	) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self {
+			db: Data {
+				disabledroomids: db["disabledroomids"].clone(),
+				bannedroomids: db["bannedroomids"].clone(),
+				roomid_shortroomid: db["roomid_shortroomid"].clone(),
+				pduid_pdu: db["pduid_pdu"].clone(),
+				roomid_mindepth: db["roomid_mindepth"].clone(),
+			},
+			services: Services { short },
+		}))
+	}
+
 	/// Checks if a room exists by checking if there are any PDUs in that room.
 	/// If the short room ID is not found or there are no PDUs in the room, it
 	/// does not exist.

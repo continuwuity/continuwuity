@@ -7,12 +7,12 @@ use conduwuit::{
 	pair_of,
 	utils::{self, IterStream, ReadyExt},
 };
-use database::{Deserialized, Get, Map, Qry};
+use database::{Database, Deserialized, Get, Map, Qry};
 use futures::{Stream, StreamExt, stream};
 use ruma::{EventId, OwnedEventId, RoomId, events::StateEventType};
 use serde::Deserialize;
 
-use crate::{Dep, globals};
+use crate::globals;
 
 pub struct Service {
 	db: Data,
@@ -29,32 +29,30 @@ struct Data {
 }
 
 struct Services {
-	globals: Dep<globals::Service>,
+	globals: Arc<globals::Service>,
 }
 
 pub type ShortStateHash = ShortId;
 
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			db: Data {
-				eventid_shorteventid: args.db["eventid_shorteventid"].clone(),
-				shorteventid_eventid: args.db["shorteventid_eventid"].clone(),
-				statekey_shortstatekey: args.db["statekey_shortstatekey"].clone(),
-				shortstatekey_statekey: args.db["shortstatekey_statekey"].clone(),
-				roomid_shortroomid: args.db["roomid_shortroomid"].clone(),
-				statehash_shortstatehash: args.db["statehash_shortstatehash"].clone(),
-			},
-			services: Services {
-				globals: args.depend::<globals::Service>("globals"),
-			},
-		}))
-	}
-
 	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 }
 
 impl Service {
+	pub(crate) fn build(db: &Arc<Database>, globals: Arc<globals::Service>) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self {
+			db: Data {
+				eventid_shorteventid: db["eventid_shorteventid"].clone(),
+				shorteventid_eventid: db["shorteventid_eventid"].clone(),
+				statekey_shortstatekey: db["statekey_shortstatekey"].clone(),
+				shortstatekey_statekey: db["shortstatekey_statekey"].clone(),
+				roomid_shortroomid: db["roomid_shortroomid"].clone(),
+				statehash_shortstatehash: db["statehash_shortstatehash"].clone(),
+			},
+			services: Services { globals },
+		}))
+	}
+
 	/// Gets or creates a short event ID
 	pub async fn get_or_create_shorteventid(&self, event_id: &EventId) -> ShortEventId {
 		if let Ok(shorteventid) = self.get_shorteventid(event_id).await {

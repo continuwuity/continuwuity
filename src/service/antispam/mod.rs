@@ -8,12 +8,12 @@ use ruma::{
 };
 use ruminuwuity::{draupnir_antispam, meowlnir_antispam};
 
-use crate::{client, config, rooms::membership::JoinConditionResult, sending, service::Dep};
+use crate::{client, config, rooms::membership::JoinConditionResult, sending};
 
 struct Services {
 	server: Arc<Server>,
-	config: Dep<config::Service>,
-	client: Dep<client::Service>,
+	config: Arc<config::Service>,
+	client: Arc<client::Service>,
 }
 
 pub struct Service {
@@ -22,20 +22,20 @@ pub struct Service {
 
 #[async_trait]
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			services: Services {
-				server: args.server.clone(),
-				client: args.depend::<client::Service>("client"),
-				config: args.depend::<config::Service>("config"),
-			},
-		}))
-	}
-
 	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 }
 
 impl Service {
+	pub(crate) fn build(
+		server: &Arc<Server>,
+		client: Arc<client::Service>,
+		config: Arc<config::Service>,
+	) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self {
+			services: Services { server: server.clone(), client, config },
+		}))
+	}
+
 	async fn send_antispam_request<T>(
 		&self,
 		base_url: &str,

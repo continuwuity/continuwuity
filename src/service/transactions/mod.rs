@@ -10,7 +10,7 @@ use std::{
 
 use async_trait::async_trait;
 use conduwuit::{Error, Result, SyncRwLock, debug_warn, warn};
-use database::{Handle, Map};
+use database::{Database, Handle, Map};
 use ruma::{
 	DeviceId, OwnedServerName, OwnedTransactionId, TransactionId, UserId,
 	api::{
@@ -20,7 +20,7 @@ use ruma::{
 };
 use tokio::sync::watch::{Receiver, Sender};
 
-use crate::{Dep, config};
+use crate::config;
 
 pub type TxnKey = (OwnedServerName, OwnedTransactionId);
 pub type WrappedTransactionResponse =
@@ -92,7 +92,7 @@ pub struct Service {
 }
 
 struct Services {
-	config: Dep<config::Service>,
+	config: Arc<config::Service>,
 }
 
 struct Data {
@@ -101,19 +101,6 @@ struct Data {
 
 #[async_trait]
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			services: Services {
-				config: args.depend::<config::Service>("config"),
-			},
-			db: Data {
-				userdevicetxnid_response: args.db["userdevicetxnid_response"].clone(),
-			},
-			federation_txn_state: Arc::new(SyncRwLock::new(HashMap::new())),
-			last_cleanup: AtomicU64::new(0),
-		}))
-	}
-
 	async fn clear_cache(&self) {
 		let mut state = self.federation_txn_state.write();
 		// Only clear cached entries, preserve active transactions
@@ -124,6 +111,17 @@ impl crate::Service for Service {
 }
 
 impl Service {
+	pub(crate) fn build(db: &Arc<Database>, config: Arc<config::Service>) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self {
+			services: Services { config },
+			db: Data {
+				userdevicetxnid_response: db["userdevicetxnid_response"].clone(),
+			},
+			federation_txn_state: Arc::new(SyncRwLock::new(HashMap::new())),
+			last_cleanup: AtomicU64::new(0),
+		}))
+	}
+
 	/// Returns the count of currently active (in-progress) transactions.
 	#[must_use]
 	pub fn txn_active_handle_count(&self) -> usize {
