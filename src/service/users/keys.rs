@@ -477,7 +477,10 @@ impl super::Service {
 			.unwrap();
 
 		for room_id in &encrypted_rooms {
-			self.services.sync.wake_all_joined(room_id).await;
+			self.services
+				.sync
+				.wake_all_joined(&self.services.state_cache, room_id)
+				.await;
 		}
 	}
 

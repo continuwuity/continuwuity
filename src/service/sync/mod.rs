@@ -11,16 +11,11 @@ use ruma::{
 };
 use tokio::sync::watch;
 
-use crate::{Dep, rooms};
+use crate::rooms;
 
 pub struct Service {
-	services: Services,
 	wakers: Wakers,
 	snake_connections: DbConnections<SnakeConnectionsKey, SnakeConnectionsVal>,
-}
-
-struct Services {
-	state_cache: Dep<rooms::state_cache::Service>,
 }
 
 #[allow(unused, reason = "TODO refactor")]
@@ -135,20 +130,17 @@ fn wake_waker(wakers: &mut HashMap<OwnedUserId, watch::Sender<u64>>, user: &User
 }
 
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
+	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
+}
+
+impl Service {
+	pub(crate) fn build() -> Result<Arc<Self>> {
 		Ok(Arc::new(Self {
-			services: Services {
-				state_cache: args.depend::<rooms::state_cache::Service>("rooms::state_cache"),
-			},
 			wakers: Wakers::default(),
 			snake_connections: SyncMutex::new(BTreeMap::new()),
 		}))
 	}
 
-	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
-}
-
-impl Service {
 	pub fn subscribe_to_wake(&self, user: &UserId) -> watch::Receiver<u64> {
 		self.wakers.subscribe(user)
 	}
@@ -167,14 +159,13 @@ impl Service {
 	}
 
 	/// Wake all of our users who are joined to the specified room.
-	pub async fn wake_all_joined(&self, room: &RoomId) {
+	pub async fn wake_all_joined(
+		&self,
+		state_cache: &rooms::state_cache::Service,
+		room: &RoomId,
+	) {
 		trace!(?room, "Waking all joined users' sync loops");
-		let users: Vec<_> = self
-			.services
-			.state_cache
-			.active_local_users_in_room(room)
-			.collect()
-			.await;
+		let users: Vec<_> = state_cache.active_local_users_in_room(room).collect().await;
 
 		self.wakers.wake_all(users);
 	}

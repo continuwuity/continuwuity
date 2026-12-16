@@ -79,6 +79,8 @@ impl Services {
 			}};
 		}
 
+		let sync = register!(sync::Service::build());
+
 		let services = Arc::new(Self {
 			// firstrun service should be built first so other services
 			// can check first-run state
@@ -126,7 +128,7 @@ impl Services {
 			federation: build!(federation::Service),
 			sending: build!(sending::Service),
 			server_keys: build!(server_keys::Service),
-			sync: build!(sync::Service),
+			sync,
 			threepid: build!(threepid::Service),
 			transactions: build!(transactions::Service),
 			uiaa: build!(uiaa::Service),

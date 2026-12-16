@@ -15,7 +15,7 @@ use ruma::{
 	events::{EphemeralRoomEvent, SyncEphemeralRoomEvent, typing::TypingEventContent},
 };
 
-use crate::{Dep, globals, sending, sending::EduBuf, sync, users};
+use crate::{Dep, globals, rooms, sending, sending::EduBuf, sync, users};
 
 pub struct Service {
 	server: Arc<Server>,
@@ -29,6 +29,7 @@ pub struct Service {
 struct Services {
 	globals: Dep<globals::Service>,
 	sending: Dep<sending::Service>,
+	state_cache: Dep<rooms::state_cache::Service>,
 	sync: Dep<sync::Service>,
 	users: Dep<users::Service>,
 }
@@ -40,6 +41,7 @@ impl crate::Service for Service {
 			services: Services {
 				globals: args.depend::<globals::Service>("globals"),
 				sending: args.depend::<sending::Service>("sending"),
+				state_cache: args.depend::<rooms::state_cache::Service>("rooms::state_cache"),
 				sync: args.depend::<sync::Service>("sync"),
 				users: args.depend::<users::Service>("users"),
 			},
@@ -72,7 +74,10 @@ impl Service {
 			.write()
 			.insert(room_id.to_owned(), self.services.globals.next_count()?);
 
-		self.services.sync.wake_all_joined(room_id).await;
+		self.services
+			.sync
+			.wake_all_joined(&self.services.state_cache, room_id)
+			.await;
 
 		// update appservices
 		_ = self.appservice_send(room_id).await.log_err();
@@ -99,7 +104,10 @@ impl Service {
 			.write()
 			.insert(room_id.to_owned(), self.services.globals.next_count()?);
 
-		self.services.sync.wake_all_joined(room_id).await;
+		self.services
+			.sync
+			.wake_all_joined(&self.services.state_cache, room_id)
+			.await;
 
 		// update appservices
 		_ = self.appservice_send(room_id).await.log_err();
@@ -147,7 +155,10 @@ impl Service {
 			.write()
 			.insert(room_id.to_owned(), self.services.globals.next_count()?);
 
-		self.services.sync.wake_all_joined(room_id).await;
+		self.services
+			.sync
+			.wake_all_joined(&self.services.state_cache, room_id)
+			.await;
 
 		// update appservices
 		_ = self.appservice_send(room_id).await.log_err();

@@ -37,6 +37,7 @@ pub struct Service {
 struct Services {
 	sending: Dep<sending::Service>,
 	short: Dep<rooms::short::Service>,
+	state_cache: Dep<rooms::state_cache::Service>,
 	sync: Dep<sync::Service>,
 	timeline: Dep<rooms::timeline::Service>,
 }
@@ -47,6 +48,7 @@ impl crate::Service for Service {
 			services: Services {
 				sending: args.depend::<sending::Service>("sending"),
 				short: args.depend::<rooms::short::Service>("rooms::short"),
+				state_cache: args.depend::<rooms::state_cache::Service>("rooms::state_cache"),
 				sync: args.depend::<sync::Service>("sync"),
 				timeline: args.depend::<rooms::timeline::Service>("rooms::timeline"),
 			},
@@ -69,7 +71,10 @@ impl Service {
 			return;
 		}
 
-		self.services.sync.wake_all_joined(room_id).await;
+		self.services
+			.sync
+			.wake_all_joined(&self.services.state_cache, room_id)
+			.await;
 		// update appservices
 		let edu = EphemeralData::Receipt(event);
 		let mut buf = EduBuf::new();
