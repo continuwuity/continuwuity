@@ -832,7 +832,7 @@ impl Service {
 		while let Some(candidate) = candidates.next().await {
 			if self
 				.services
-				.state_accessor
+				.timeline
 				.user_can_invite(room_id, &candidate, user_id, state_lock)
 				.await
 			{

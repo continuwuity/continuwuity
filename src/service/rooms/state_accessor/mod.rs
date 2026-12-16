@@ -6,12 +6,19 @@ mod user_can;
 use std::{collections::HashSet, sync::Arc};
 
 use async_trait::async_trait;
-use conduwuit::{Event, Pdu, Result, err};
-use database::Map;
+use conduwuit::{
+	Event, Pdu, PduEvent, Result, err,
+	matrix::pdu::UnsignedContext,
+	trace,
+	utils::{IterStream, stream::WidebandExt},
+};
+use futures::{StreamExt, future::join_all};
 use ruma::{
-	EventEncryptionAlgorithm, JsOption, OwnedRoomAliasId, OwnedUserId, RoomId, UserId,
+	EventEncryptionAlgorithm, JsOption, OwnedEventId, OwnedRoomAliasId, OwnedUserId, RoomId,
+	RoomVersionId, UserId,
+	api::federation::membership::RawStrippedState,
 	events::{
-		StateEventType,
+		AnyTimelineEvent, StateEventType, TimelineEventType,
 		room::{
 			avatar::RoomAvatarEventContent,
 			canonical_alias::RoomCanonicalAliasEventContent,
@@ -27,49 +34,182 @@ use ruma::{
 		},
 	},
 	room::RoomType,
+	serde::Raw,
 };
 
-use crate::{Dep, rooms};
+use crate::{rooms, rooms::short::ShortStateHash};
 
 pub struct Service {
 	services: Services,
-	db: Data,
 }
 
 struct Services {
-	short: Dep<rooms::short::Service>,
-	state: Dep<rooms::state::Service>,
-	state_compressor: Dep<rooms::state_compressor::Service>,
-	state_cache: Dep<rooms::state_cache::Service>,
-	timeline: Dep<rooms::timeline::Service>,
-}
-
-struct Data {
-	shorteventid_shortstatehash: Arc<Map>,
+	short: Arc<rooms::short::Service>,
+	state: Arc<rooms::state::Data>,
+	state_cache: Arc<rooms::state_cache::Data>,
+	state_compressor: Arc<rooms::state_compressor::Service>,
+	timeline: Arc<rooms::timeline::Data>,
 }
 
 #[async_trait]
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			services: Services {
-				state_cache: args.depend::<rooms::state_cache::Service>("rooms::state_cache"),
-				timeline: args.depend::<rooms::timeline::Service>("rooms::timeline"),
-				short: args.depend::<rooms::short::Service>("rooms::short"),
-				state: args.depend::<rooms::state::Service>("rooms::state"),
-				state_compressor: args
-					.depend::<rooms::state_compressor::Service>("rooms::state_compressor"),
-			},
-			db: Data {
-				shorteventid_shortstatehash: args.db["shorteventid_shortstatehash"].clone(),
-			},
-		}))
-	}
-
 	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 }
 
 impl Service {
+	pub(crate) fn build(
+		short: Arc<rooms::short::Service>,
+		state: Arc<rooms::state::Data>,
+		state_cache: Arc<rooms::state_cache::Data>,
+		state_compressor: Arc<rooms::state_compressor::Service>,
+		timeline: Arc<rooms::timeline::Data>,
+	) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self {
+			services: Services {
+				short,
+				state,
+				state_cache,
+				state_compressor,
+				timeline,
+			},
+		}))
+	}
+
+	pub async fn get_room_shortstatehash(&self, room_id: &RoomId) -> Result<ShortStateHash> {
+		self.services.state.get_room_shortstatehash(room_id).await
+	}
+
+	pub async fn get_room_version(&self, room_id: &RoomId) -> Result<RoomVersionId> {
+		self.room_state_get_content(room_id, &StateEventType::RoomCreate, "")
+			.await
+			.map(|content: RoomCreateEventContent| content.room_version)
+			.map_err(|e| err!(Request(NotFound("No create event found: {e:?}"))))
+	}
+
+	pub async fn summary_stripped(
+		&self,
+		event: &PduEvent,
+		room_id: &RoomId,
+		target_user: &UserId,
+		federation: bool,
+	) -> Vec<RawStrippedState> {
+		let mut state_events = [
+			(&StateEventType::RoomCreate, ""),
+			(&StateEventType::RoomJoinRules, ""),
+			(&StateEventType::RoomCanonicalAlias, ""),
+			(&StateEventType::RoomName, ""),
+			(&StateEventType::RoomAvatar, ""),
+			(&StateEventType::RoomMember, event.sender().as_str()),
+			(&StateEventType::RoomEncryption, ""),
+			(&StateEventType::RoomTopic, ""),
+		]
+		.to_vec();
+
+		if target_user != event.sender() {
+			state_events.push((&StateEventType::RoomMember, target_user.as_str()));
+		}
+
+		let fetches = state_events
+			.into_iter()
+			.map(async |(event_type, state_key)| {
+				if event.event_type() == &TimelineEventType::from(event_type.clone())
+					&& event.state_key() == Some(state_key)
+				{
+					Ok(event.clone())
+				} else {
+					self.room_state_get(room_id, event_type, state_key).await
+				}
+			});
+
+		join_all(fetches)
+			.await
+			.into_iter()
+			.filter_map(Result::ok)
+			.stream()
+			.wide_then(async |pdu| {
+				let formatted = if federation {
+					crate::sending::convert_to_outgoing_federation_event(
+						pdu.to_canonical_object(),
+					)
+				} else {
+					serde_json::value::to_raw_value(&pdu).unwrap()
+				};
+				RawStrippedState::Pdu(formatted)
+			})
+			.collect()
+			.await
+	}
+
+	pub async fn get_unsigned_context<'a, E>(
+		&self,
+		event: E,
+		user_id: Option<&'a UserId>,
+	) -> UnsignedContext<'a>
+	where
+		E: Event,
+	{
+		let ssh = self.pdu_shortstatehash(event.event_id()).await;
+		let (membership, prev_content) = if let Some(sender_user) = user_id
+			&& let Ok(ssh) = ssh
+		{
+			trace!("Fetching membership");
+			let membership = Some(self.user_membership(ssh, sender_user).await);
+			let prev_content = match event.get_unsigned_property::<OwnedEventId>("replaces_state")
+			{
+				| Ok(event_id) => {
+					let can_see = self
+						.user_can_see_event(sender_user, &event.room_id_or_hash(), &event_id)
+						.await;
+					if can_see {
+						trace!(prev_event_id=%event_id, "Fetching prev content");
+						self.services
+							.timeline
+							.get_pdu(&event_id)
+							.await
+							.map(|p| p.content)
+							.ok()
+					} else {
+						trace!(
+							prev_event_id=%event_id,
+							"Not fetching prev content as sender cannot see the event"
+						);
+						None
+					}
+				},
+				| _ => None,
+			};
+
+			(membership, prev_content)
+		} else {
+			trace!(?ssh, "No shortstatehash, cannot fetch prev content or membership");
+			(None, None)
+		};
+
+		let redacted_because = match event
+			.get_unsigned_property::<OwnedEventId>("org.continuwuity.redacted_by")
+		{
+			| Ok(event_id) => self
+				.services
+				.timeline
+				.get_pdu(&event_id)
+				.await
+				.map(|mut e| {
+					e.unsigned = None;
+					e
+				})
+				.map(Event::into_format::<Raw<AnyTimelineEvent>>)
+				.ok()
+				.inspect(|_| trace!(redacted_because_id=%event_id, "Fetched redacted_because")),
+			| _ => None,
+		};
+		UnsignedContext {
+			user_id,
+			membership,
+			prev_content,
+			redacted_because,
+		}
+	}
+
 	/// Gets the name of a room, if any.
 	pub async fn get_name(&self, room_id: &RoomId) -> Result<String> {
 		self.room_state_get_content(room_id, &StateEventType::RoomName, "")
@@ -184,8 +324,6 @@ impl Service {
 	/// for room versions 11 and earlier.
 	pub async fn get_room_creators(&self, room_id: &RoomId) -> HashSet<OwnedUserId> {
 		let room_version_rules = self
-			.services
-			.state
 			.get_room_version(room_id)
 			.await
 			.expect("room should have a version")
@@ -218,8 +356,6 @@ impl Service {
 	/// version will be returned.
 	pub async fn get_room_power_levels(&self, room_id: &RoomId) -> RoomPowerLevels {
 		let room_version_rules = self
-			.services
-			.state
 			.get_room_version(room_id)
 			.await
 			.expect("room should have a version")

@@ -4,9 +4,7 @@ use std::{
 };
 
 use conduwuit::{
-	Err, Result,
-	config::experiments::ToggledExperiment,
-	debug, debug_error, debug_warn, err, error, info, trace,
+	Err, Result, debug_error, debug_warn, err, error, info, trace,
 	utils::{self, stream::TryIgnore},
 	warn,
 };
@@ -18,14 +16,12 @@ use ruma::{
 	api::client::profile::PropagateTo,
 	events::{
 		GlobalAccountDataEventType, ignored_user_list::IgnoredUserListEvent,
-		invite_permission_config::InvitePermissionAction, push_rules::PushRulesEvent,
-		room::message::RoomMessageEventContent,
+		push_rules::PushRulesEvent, room::message::RoomMessageEventContent,
 	},
 	profile::ProfileFieldValue,
 	push::Ruleset,
-	room::JoinRule,
 };
-use ruminuwuity::invite_permission_config::{FilterLevel, InvitePermissionConfigEvent};
+use ruminuwuity::invite_permission_config::FilterLevel;
 
 use crate::{
 	appservice::RegistrationInfo,
@@ -62,10 +58,14 @@ impl AccountStatus {
 	}
 }
 
-impl super::Service {
+impl super::Data {
 	/// Returns true/false based on whether the recipient/receiving user has
 	/// ignored the sender.
-	pub async fn user_is_ignored(&self, sender_user: &UserId, recipient_user: &UserId) -> bool {
+	pub(crate) async fn user_is_ignored(
+		&self,
+		sender_user: &UserId,
+		recipient_user: &UserId,
+	) -> bool {
 		self.ignored_users(recipient_user)
 			.await
 			.iter()
@@ -73,7 +73,7 @@ impl super::Service {
 	}
 
 	/// The users `user_id` has ignored
-	pub async fn ignored_users(&self, user_id: &UserId) -> Vec<OwnedUserId> {
+	pub(crate) async fn ignored_users(&self, user_id: &UserId) -> Vec<OwnedUserId> {
 		self.services
 			.account_data
 			.get_global(user_id, GlobalAccountDataEventType::IgnoredUserList)
@@ -86,6 +86,57 @@ impl super::Service {
 			)
 	}
 
+	/// Returns true if the user is suspended.
+	pub(crate) async fn is_suspended(&self, user_id: &UserId) -> Result<bool> {
+		match self
+			.userid_suspension
+			.get(user_id)
+			.await
+			.deserialized::<UserSuspension>()
+		{
+			| Ok(s) => Ok(s.suspended),
+			| Err(e) =>
+				if e.is_not_found() {
+					Ok(false)
+				} else {
+					Err(e)
+				},
+		}
+	}
+
+	/// Checks the activation status of the provided user ID's account.
+	pub(crate) async fn status(&self, user_id: &UserId) -> AccountStatus {
+		if !self.services.globals.user_is_local(user_id) {
+			AccountStatus::NotFound
+		} else if self.userid_password.exists(user_id).await.is_ok() {
+			if self.userid_deactivated.exists(user_id).await.is_ok() {
+				AccountStatus::Deactivated
+			} else {
+				AccountStatus::Active
+			}
+		} else {
+			AccountStatus::NotFound
+		}
+	}
+
+	/// Returns a stream over all local user IDs.
+	pub(crate) fn stream_local_users(&self) -> impl Stream<Item = OwnedUserId> + Send {
+		self.userid_password.keys().ignore_err()
+	}
+}
+
+impl super::Service {
+	/// Returns true/false based on whether the recipient/receiving user has
+	/// ignored the sender.
+	pub async fn user_is_ignored(&self, sender_user: &UserId, recipient_user: &UserId) -> bool {
+		self.db.user_is_ignored(sender_user, recipient_user).await
+	}
+
+	/// The users `user_id` has ignored
+	pub async fn ignored_users(&self, user_id: &UserId) -> Vec<OwnedUserId> {
+		self.db.ignored_users(user_id).await
+	}
+
 	/// Returns the recipient's filter level for an invite from the sender.
 	///
 	/// If the sender is ignored by the recipient, `Ignore` is returned.
@@ -96,87 +147,10 @@ impl super::Service {
 		sender_user: &UserId,
 		recipient_user: &UserId,
 	) -> FilterLevel {
-		if self.user_is_ignored(sender_user, recipient_user).await {
-			FilterLevel::Ignore
-		} else {
-			let (stable, unstable) = tokio::join!(
-				self.services
-					.account_data
-					.get_global::<InvitePermissionConfigEvent>(
-						recipient_user,
-						GlobalAccountDataEventType::InvitePermissionConfig
-					),
-				self.services
-					.account_data
-					.get_global::<InvitePermissionConfigEvent>(
-						recipient_user,
-						"org.matrix.msc4155.invite_permission_config".into()
-					) // TODO: MSC4155 probably needs upstreaming to ruma at some point
-			);
-			if stable.is_err() && unstable.is_err() {
-				return FilterLevel::Default;
-			}
-			let msc4494_enabled = self.services.config.experiments.msc4494.is_enabled();
-			if !self.services.config.experiments.msc4155.is_enabled() {
-				// Only MSC4380 should be checked here, since it's in spec.
-				let Some(action) = stable.ok().and_then(|c| c.content.default_action) else {
-					return FilterLevel::Default;
-				};
-				return match action {
-					| InvitePermissionAction::Block => FilterLevel::Block,
-					| InvitePermissionAction::DenyPublic if msc4494_enabled => {
-						if !self
-							.check_msc4494_mutual_room(sender_user, recipient_user)
-							.await
-						{
-							FilterLevel::Block
-						} else {
-							FilterLevel::Default
-						}
-					},
-					| _ => FilterLevel::Allow,
-				};
-			}
-			let content = stable.unwrap_or_else(|_| unstable.unwrap()).content;
-			let verdict = content.user_filter_level(sender_user);
-			if verdict != FilterLevel::Default {
-				return verdict;
-			}
-			// Apply other layers of invite blocking first, so that user/server
-			// denies take priority over implicit allows.
-			if msc4494_enabled
-				&& content.default_action == Some(InvitePermissionAction::DenyPublic)
-				&& !self
-					.check_msc4494_mutual_room(sender_user, recipient_user)
-					.await
-			{
-				return FilterLevel::Block;
-			}
-
-			FilterLevel::Default
-		}
-	}
-
-	/// Checks that sender and recipient share at least one room that has a join
-	/// rule other than `public`.
-	async fn check_msc4494_mutual_room(&self, sender: &UserId, recipient: &UserId) -> bool {
-		let mut mutual_rooms = std::pin::pin!(
-			self.services
-				.state_cache
-				.get_shared_rooms(sender, recipient)
-		);
-		while let Some(room_id) = mutual_rooms.next().await {
-			if self.services.state_accessor.get_join_rules(&room_id).await != JoinRule::Public {
-				debug!(
-					%sender,
-					%recipient,
-					%room_id,
-					"Sender and recipient share a non-public room"
-				);
-				return true;
-			}
-		}
-		false
+		self.services
+			.state_cache
+			.invite_filter_level(sender_user, recipient_user)
+			.await
 	}
 
 	/// Check if a user is an admin
@@ -525,21 +499,7 @@ impl super::Service {
 
 	/// Check if account is suspended. Returns false if the user does not exist.
 	pub async fn is_suspended(&self, user_id: &UserId) -> Result<bool> {
-		match self
-			.db
-			.userid_suspension
-			.get(user_id)
-			.await
-			.deserialized::<UserSuspension>()
-		{
-			| Ok(s) => Ok(s.suspended),
-			| Err(e) =>
-				if e.is_not_found() {
-					Ok(false)
-				} else {
-					Err(e)
-				},
-		}
+		self.db.is_suspended(user_id).await
 	}
 
 	/// Returns true if the user is locked. Returns false if the user does not
@@ -582,17 +542,7 @@ impl super::Service {
 
 	/// Checks the activation status of the provided user ID's account.
 	pub async fn status(&self, user_id: &UserId) -> AccountStatus {
-		if !self.services.globals.user_is_local(user_id) {
-			AccountStatus::NotFound
-		} else if self.db.userid_password.exists(user_id).await.is_ok() {
-			if self.db.userid_deactivated.exists(user_id).await.is_ok() {
-				AccountStatus::Deactivated
-			} else {
-				AccountStatus::Active
-			}
-		} else {
-			AccountStatus::NotFound
-		}
+		self.db.status(user_id).await
 	}
 
 	/// Checks if a user is a shadow.
@@ -656,7 +606,7 @@ impl super::Service {
 
 	/// Returns an iterator over all local users on this homeserver.
 	pub fn stream_local_users(&self) -> impl Stream<Item = OwnedUserId> + Send {
-		self.db.userid_password.keys().ignore_err()
+		self.db.stream_local_users()
 	}
 
 	/// Set a user's password.

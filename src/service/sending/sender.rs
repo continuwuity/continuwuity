@@ -1049,17 +1049,21 @@ impl Service {
 	/// transmission.
 	pub fn convert_to_outgoing_federation_event(
 		&self,
-		mut pdu_json: CanonicalJsonObject,
+		pdu_json: CanonicalJsonObject,
 	) -> impl Future<Output = Box<RawJsonValue>> {
-		// We don't support any room versions that have the event_id in the PDU
-		// JSON, so we can safely remove it here.
-		pdu_json.remove("event_id");
-		pdu_json.remove("unsigned");
-
-		std::future::ready(
-			to_raw_value(&pdu_json).expect("CanonicalJson is valid serde_json::Value"),
-		)
+		std::future::ready(convert_to_outgoing_federation_event(pdu_json))
 	}
+}
+
+pub(crate) fn convert_to_outgoing_federation_event(
+	mut pdu_json: CanonicalJsonObject,
+) -> Box<RawJsonValue> {
+	// We don't support any room versions that have the event_id in the PDU
+	// JSON, so we can safely remove it here.
+	pdu_json.remove("event_id");
+	pdu_json.remove("unsigned");
+
+	to_raw_value(&pdu_json).expect("CanonicalJson is valid serde_json::Value")
 }
 
 /// Adds the receipt to the first map without one from the user and returns

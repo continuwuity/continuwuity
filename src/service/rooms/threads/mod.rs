@@ -1,3 +1,5 @@
+mod data;
+
 use std::{collections::HashSet, sync::Arc};
 
 use conduwuit::result::LogErr;
@@ -12,48 +14,50 @@ use conduwuit_core::{
 		stream::{TryIgnore, WidebandExt},
 	},
 };
-use conduwuit_database::{Deserialized, Map};
 use futures::{Stream, StreamExt};
 use ruma::{
 	EventId, OwnedUserId, RoomId, UserId, api::client::threads::get_threads::v1::IncludeThreads,
 	events::relation::RelationType,
 };
 
-use crate::{Dep, rooms, rooms::short::ShortRoomId};
+pub(crate) use self::data::Data;
+use crate::{rooms, rooms::short::ShortRoomId};
 
 pub struct Service {
-	db: Data,
+	db: Arc<Data>,
 	services: Services,
 }
 
 struct Services {
-	short: Dep<rooms::short::Service>,
-	pdu_metadata: Dep<rooms::pdu_metadata::Service>,
-	timeline: Dep<rooms::timeline::Service>,
-}
-
-pub(super) struct Data {
-	threadid_userids: Arc<Map>,
+	short: Arc<rooms::short::Service>,
+	pdu_metadata: Arc<rooms::pdu_metadata::Service>,
+	state_accessor: Arc<rooms::state_accessor::Service>,
+	timeline: Arc<rooms::timeline::Data>,
 }
 
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			db: Data {
-				threadid_userids: args.db["threadid_userids"].clone(),
-			},
-			services: Services {
-				short: args.depend::<rooms::short::Service>("rooms::short"),
-				pdu_metadata: args.depend::<rooms::pdu_metadata::Service>("rooms::pdu_metadata"),
-				timeline: args.depend::<rooms::timeline::Service>("rooms::timeline"),
-			},
-		}))
-	}
-
 	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 }
 
 impl Service {
+	pub(crate) fn build(
+		db: Arc<Data>,
+		short: Arc<rooms::short::Service>,
+		pdu_metadata: Arc<rooms::pdu_metadata::Service>,
+		state_accessor: Arc<rooms::state_accessor::Service>,
+		timeline: Arc<rooms::timeline::Data>,
+	) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self {
+			db,
+			services: Services {
+				short,
+				pdu_metadata,
+				state_accessor,
+				timeline,
+			},
+		}))
+	}
+
 	/// Whether `root` can be the root of a thread, as events that are
 	/// themselves relations can't be
 	fn can_be_root(root: &PduEvent) -> bool { relation(root).is_none() }
@@ -125,17 +129,7 @@ impl Service {
 	/// Whether `user_id` has participated in the thread of `root_event_id`, by
 	/// sending its root or an event in it
 	pub async fn is_participant(&self, root_event_id: &EventId, user_id: &UserId) -> bool {
-		let Ok(root_id) = self.services.timeline.get_pdu_id(root_event_id).await else {
-			return false;
-		};
-
-		self.get_participants(&root_id)
-			.await
-			.is_ok_and(|participants| {
-				participants
-					.iter()
-					.any(|participant| participant == user_id)
-			})
+		self.db.is_participant(root_event_id, user_id).await
 	}
 
 	pub async fn threads_until<'a>(
@@ -166,7 +160,7 @@ impl Service {
 				let pdu_id: PduId = pdu_id.into();
 				let ctx = self
 					.services
-					.timeline
+					.state_accessor
 					.get_unsigned_context(&pdu, Some(user_id))
 					.await;
 				pdu.set_unsigned(Some(ctx)).log_err().ok();
@@ -194,6 +188,6 @@ impl Service {
 	}
 
 	pub(super) async fn get_participants(&self, root_id: &RawPduId) -> Result<Vec<OwnedUserId>> {
-		self.db.threadid_userids.get(root_id).await.deserialized()
+		self.db.get_participants(root_id).await
 	}
 }

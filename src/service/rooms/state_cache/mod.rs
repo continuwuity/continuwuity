@@ -1,3 +1,4 @@
+mod data;
 mod update;
 mod via;
 
@@ -11,7 +12,7 @@ use conduwuit::{
 	result::LogErr,
 	utils::{ReadyExt, stream::TryIgnore},
 };
-use database::{Deserialized, Ignore, Interfix, Map};
+use database::{Deserialized, Ignore, Interfix};
 use futures::{
 	Stream, StreamExt,
 	future::{join5, ready},
@@ -23,83 +24,55 @@ use ruma::{
 	serde::Raw,
 };
 
-use crate::{Dep, account_data, appservice::RegistrationInfo, config, globals, rooms, users};
+pub(crate) use self::data::Data;
+use crate::{account_data, appservice::RegistrationInfo, config, globals, rooms, users};
 
 pub struct Service {
 	appservice_in_room_cache: AppServiceInRoomCache,
 	services: Services,
-	db: Data,
+	db: Arc<Data>,
 }
 
 struct Services {
-	account_data: Dep<account_data::Service>,
-	config: Dep<config::Service>,
-	globals: Dep<globals::Service>,
-	metadata: Dep<rooms::metadata::Service>,
-	state: Dep<rooms::state::Service>,
-	state_accessor: Dep<rooms::state_accessor::Service>,
-	users: Dep<users::Service>,
-}
-
-struct Data {
-	roomid_invitedcount: Arc<Map>,
-	roomid_inviteviaservers: Arc<Map>,
-	roomid_joinedcount: Arc<Map>,
-	roomserverids: Arc<Map>,
-	roomuserid_invitecount: Arc<Map>,
-	roomuserid_joined: Arc<Map>,
-	roomuserid_leftcount: Arc<Map>,
-	roomuserid_knockedcount: Arc<Map>,
-	roomuseroncejoinedids: Arc<Map>,
-	serverroomids: Arc<Map>,
-	userroomid_invitestate: Arc<Map>,
-	userroomid_joined: Arc<Map>,
-	userroomid_leftstate: Arc<Map>,
-	userroomid_knockedstate: Arc<Map>,
-	userroomid_invitesender: Arc<Map>,
+	account_data: Arc<account_data::Service>,
+	config: Arc<config::Service>,
+	globals: Arc<globals::Service>,
+	metadata: Arc<rooms::metadata::Service>,
+	state_accessor: Arc<rooms::state_accessor::Service>,
+	users: Arc<users::Data>,
 }
 
 type AppServiceInRoomCache = SyncRwLock<HashMap<OwnedRoomId, HashMap<String, bool>>>;
 type StrippedStateEventItem = (OwnedRoomId, Vec<Raw<AnyStrippedStateEvent>>);
 
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			appservice_in_room_cache: SyncRwLock::new(HashMap::new()),
-			services: Services {
-				account_data: args.depend::<account_data::Service>("account_data"),
-				config: args.depend::<config::Service>("config"),
-				globals: args.depend::<globals::Service>("globals"),
-				metadata: args.depend::<rooms::metadata::Service>("rooms::metadata"),
-				state: args.depend::<rooms::state::Service>("rooms::state"),
-				state_accessor: args
-					.depend::<rooms::state_accessor::Service>("rooms::state_accessor"),
-				users: args.depend::<users::Service>("users"),
-			},
-			db: Data {
-				roomid_invitedcount: args.db["roomid_invitedcount"].clone(),
-				roomid_inviteviaservers: args.db["roomid_inviteviaservers"].clone(),
-				roomid_joinedcount: args.db["roomid_joinedcount"].clone(),
-				roomserverids: args.db["roomserverids"].clone(),
-				roomuserid_invitecount: args.db["roomuserid_invitecount"].clone(),
-				roomuserid_joined: args.db["roomuserid_joined"].clone(),
-				roomuserid_leftcount: args.db["roomuserid_leftcount"].clone(),
-				roomuserid_knockedcount: args.db["roomuserid_knockedcount"].clone(),
-				roomuseroncejoinedids: args.db["roomuseroncejoinedids"].clone(),
-				serverroomids: args.db["serverroomids"].clone(),
-				userroomid_invitestate: args.db["userroomid_invitestate"].clone(),
-				userroomid_joined: args.db["userroomid_joined"].clone(),
-				userroomid_leftstate: args.db["userroomid_leftstate"].clone(),
-				userroomid_knockedstate: args.db["userroomid_knockedstate"].clone(),
-				userroomid_invitesender: args.db["userroomid_invitesender"].clone(),
-			},
-		}))
-	}
-
 	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 }
 
 impl Service {
+	pub(crate) fn build(
+		db: Arc<Data>,
+		account_data: Arc<account_data::Service>,
+		config: Arc<config::Service>,
+		globals: Arc<globals::Service>,
+		metadata: Arc<rooms::metadata::Service>,
+		state_accessor: Arc<rooms::state_accessor::Service>,
+		users: Arc<users::Data>,
+	) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self {
+			appservice_in_room_cache: SyncRwLock::new(HashMap::new()),
+			services: Services {
+				account_data,
+				config,
+				globals,
+				metadata,
+				state_accessor,
+				users,
+			},
+			db,
+		}))
+	}
+
 	/// Checks if an appservice (or any user in its claimed namespace) is in the
 	/// target room.
 	pub async fn appservice_in_room(
@@ -242,12 +215,7 @@ impl Service {
 		&'a self,
 		room_id: &'a RoomId,
 	) -> impl Stream<Item = OwnedUserId> + Send + 'a {
-		let prefix = (room_id, Interfix);
-		self.db
-			.roomuserid_joined
-			.keys_prefix(&prefix)
-			.ignore_err()
-			.map(|(_, user_id): (Ignore, OwnedUserId)| user_id)
+		self.db.room_members(room_id)
 	}
 
 	/// Returns the number of users which are currently in a room.
@@ -496,8 +464,7 @@ impl Service {
 
 	/// Checks if a user is currently joined to a room.
 	pub async fn is_joined<'a>(&'a self, user_id: &'a UserId, room_id: &'a RoomId) -> bool {
-		let key = (user_id, room_id);
-		self.db.userroomid_joined.qry(&key).await.is_ok()
+		self.db.is_joined(user_id, room_id).await
 	}
 
 	/// Checks if a user is currently knocking on a room.
@@ -508,8 +475,7 @@ impl Service {
 
 	/// Checks if a user is currently invited to a room.
 	pub async fn is_invited(&self, user_id: &UserId, room_id: &RoomId) -> bool {
-		let key = (user_id, room_id);
-		self.db.userroomid_invitestate.qry(&key).await.is_ok()
+		self.db.is_invited(user_id, room_id).await
 	}
 
 	/// Checks if a user has left the room.

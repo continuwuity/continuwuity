@@ -29,9 +29,7 @@ impl super::Service {
 		&'a self,
 		room_id: &'a RoomId,
 	) -> impl Stream<Item = Result<((StateEventType, StateKey), impl Event)>> + Send + 'a {
-		self.services
-			.state
-			.get_room_shortstatehash(room_id)
+		self.get_room_shortstatehash(room_id)
 			.map_ok(|shortstatehash| self.state_full(shortstatehash).map(Ok).boxed())
 			.map_err(move |e| err!(Database("Missing state for {room_id:?}: {e:?}")))
 			.try_flatten_stream()
@@ -42,9 +40,7 @@ impl super::Service {
 		&'a self,
 		room_id: &'a RoomId,
 	) -> impl Stream<Item = Result<impl Event>> + Send + 'a {
-		self.services
-			.state
-			.get_room_shortstatehash(room_id)
+		self.get_room_shortstatehash(room_id)
 			.map_ok(|shortstatehash| self.state_full_pdus(shortstatehash).map(Ok).boxed())
 			.map_err(move |e| err!(Database("Missing state for {room_id:?}: {e:?}")))
 			.try_flatten_stream()
@@ -62,9 +58,7 @@ impl super::Service {
 		Id: for<'de> Deserialize<'de> + Sized + ToOwned,
 		<Id as ToOwned>::Owned: Borrow<EventId>,
 	{
-		self.services
-			.state
-			.get_room_shortstatehash(room_id)
+		self.get_room_shortstatehash(room_id)
 			.and_then(|shortstatehash| self.state_get_id(shortstatehash, event_type, state_key))
 			.await
 	}
@@ -77,9 +71,7 @@ impl super::Service {
 		event_type: &StateEventType,
 		state_key: &str,
 	) -> Result<Pdu> {
-		self.services
-			.state
-			.get_room_shortstatehash(room_id)
+		self.get_room_shortstatehash(room_id)
 			.and_then(|shortstatehash| self.state_get(shortstatehash, event_type, state_key))
 			.await
 	}
@@ -90,7 +82,7 @@ impl super::Service {
 		room_id: &RoomId,
 		event_type: &StateEventType,
 	) -> Result<Vec<String>> {
-		let shortstatehash = self.services.state.get_room_shortstatehash(room_id).await?;
+		let shortstatehash = self.get_room_shortstatehash(room_id).await?;
 
 		let state_keys: Vec<String> = self
 			.state_keys(shortstatehash, event_type)

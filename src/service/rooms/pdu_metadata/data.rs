@@ -9,13 +9,10 @@ use database::Map;
 use futures::{Stream, StreamExt};
 use ruma::{EventId, RoomId, api::Direction, events::relation::RelationType};
 
-use crate::{
-	Dep,
-	rooms::{
-		self,
-		short::ShortRoomId,
-		timeline::{PduId, RawPduId},
-	},
+use crate::rooms::{
+	self,
+	short::ShortRoomId,
+	timeline::{PduId, RawPduId},
 };
 
 const RELATION_KEY_SIZE: usize = size_of::<u64>() * 2;
@@ -29,20 +26,17 @@ pub(super) struct Data {
 }
 
 struct Services {
-	timeline: Dep<rooms::timeline::Service>,
+	timeline: Arc<rooms::timeline::Data>,
 }
 
 impl Data {
-	pub(super) fn new(args: &crate::Args<'_>) -> Self {
-		let db = &args.db;
+	pub(super) fn new(db: &database::Database, timeline: Arc<rooms::timeline::Data>) -> Self {
 		Self {
 			tofrom_relation: db["tofrom_relation"].clone(),
 			softfailedeventids: db["softfailedeventids"].clone(),
 			rejectedeventids: db["rejectedeventids"].clone(),
 			referencedevents: db["referencedevents"].clone(),
-			services: Services {
-				timeline: args.depend::<rooms::timeline::Service>("rooms::timeline"),
-			},
+			services: Services { timeline },
 		}
 	}
 

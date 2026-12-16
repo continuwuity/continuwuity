@@ -149,6 +149,8 @@ impl super::Service {
 				.await?;
 
 		let Ok(new_state) = self
+			.services
+			.state
 			.state_resolution(room_version_rules, fork_states.iter(), &auth_chain_sets)
 			.boxed()
 			.await

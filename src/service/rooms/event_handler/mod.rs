@@ -9,7 +9,6 @@ mod parse_incoming_pdu;
 pub mod pdu_checks;
 mod pending_join_pdus;
 mod policy_server;
-mod resolve_state;
 mod state_at_incoming;
 mod upgrade_outlier_pdu;
 

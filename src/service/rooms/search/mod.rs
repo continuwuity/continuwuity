@@ -11,12 +11,12 @@ use conduwuit::{
 		stream::{TryIgnore, WidebandExt},
 	},
 };
-use database::{Map, keyval::Val};
+use database::{Database, Map, keyval::Val};
 use futures::{Stream, StreamExt};
 use ruma::{RoomId, UserId, api::client::search::search_events::v3::Criteria};
 
 use crate::{
-	Dep, rooms,
+	rooms,
 	rooms::{
 		short::ShortRoomId,
 		timeline::{PduId, RawPduId},
@@ -33,10 +33,10 @@ struct Data {
 }
 
 struct Services {
-	short: Dep<rooms::short::Service>,
-	state_accessor: Dep<rooms::state_accessor::Service>,
-	timeline: Dep<rooms::timeline::Service>,
-	pdu_metadata: Dep<rooms::pdu_metadata::Service>,
+	short: Arc<rooms::short::Service>,
+	state_accessor: Arc<rooms::state_accessor::Service>,
+	timeline: Arc<rooms::timeline::Data>,
+	pdu_metadata: Arc<rooms::pdu_metadata::Service>,
 }
 
 #[derive(Clone, Debug)]
@@ -55,23 +55,28 @@ const TOKEN_ID_MAX_LEN: usize =
 const WORD_MAX_LEN: usize = 50;
 
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			db: Data { tokenids: args.db["tokenids"].clone() },
-			services: Services {
-				short: args.depend::<rooms::short::Service>("rooms::short"),
-				state_accessor: args
-					.depend::<rooms::state_accessor::Service>("rooms::state_accessor"),
-				timeline: args.depend::<rooms::timeline::Service>("rooms::timeline"),
-				pdu_metadata: args.depend::<rooms::pdu_metadata::Service>("rooms::pdu_metadata"),
-			},
-		}))
-	}
-
 	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 }
 
 impl Service {
+	pub(crate) fn build(
+		db: &Arc<Database>,
+		short: Arc<rooms::short::Service>,
+		state_accessor: Arc<rooms::state_accessor::Service>,
+		pdu_metadata: Arc<rooms::pdu_metadata::Service>,
+		timeline: Arc<rooms::timeline::Data>,
+	) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self {
+			db: Data { tokenids: db["tokenids"].clone() },
+			services: Services {
+				short,
+				state_accessor,
+				timeline,
+				pdu_metadata,
+			},
+		}))
+	}
+
 	/// Adds a single PDU to the search index.
 	pub fn index_pdu(&self, shortroomid: ShortRoomId, pdu_id: &RawPduId, message_body: &str) {
 		let batch = tokenize(message_body)
@@ -140,7 +145,7 @@ impl Service {
 			.wide_filter_map(async move |mut pdu| {
 				let ctx = self
 					.services
-					.timeline
+					.state_accessor
 					.get_unsigned_context(&pdu, Some(sender_user))
 					.await;
 				pdu.set_unsigned(Some(ctx)).log_err().ok();

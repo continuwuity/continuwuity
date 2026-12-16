@@ -1,4 +1,5 @@
 pub(super) mod account;
+mod data;
 pub(super) mod dehydrated_device;
 pub(super) mod device;
 pub(super) mod filters;
@@ -16,6 +17,7 @@ pub use profile::ProfileFieldChange;
 use ruma::{UserId, api::error::ErrorKind, encryption::CrossSigningKey, serde::Raw};
 use serde::{Deserialize, Serialize};
 
+pub(crate) use self::data::Data;
 use crate::{
 	Dep, account_data, admin, appservice, config, firstrun, globals, oauth, presence,
 	rooms::{self, alias, membership},
@@ -48,7 +50,7 @@ impl HashedPassword {
 
 pub struct Service {
 	services: Services,
-	db: Data,
+	db: Arc<Data>,
 }
 
 struct Services {
@@ -69,37 +71,6 @@ struct Services {
 	sync: Dep<sync::Service>,
 	threepid: Dep<threepid::Service>,
 	timeline: Dep<rooms::timeline::Service>,
-}
-
-struct Data {
-	keychangeid_userid: Arc<Map>,
-	keyid_key: Arc<Map>,
-	onetimekeyid_onetimekeys: Arc<Map>,
-	fallbackkeyid_fallbackkey: Arc<Map>,
-	openidtoken_expiresatuserid: Arc<Map>,
-	logintoken_expiresatuserid: Arc<Map>,
-	todeviceid_events: Arc<Map>,
-	token_userdeviceid: Arc<Map>,
-	remoteuserid_remoteuser: Arc<Map>,
-	userdeviceid_tokenexpires: Arc<Map>,
-	userdeviceid_metadata: Arc<Map>,
-	userdeviceid_token: Arc<Map>,
-	userdeviceid_previoustoken: Arc<Map>,
-	userfilterid_filter: Arc<Map>,
-	userid_avatarurl: Arc<Map>,
-	userid_deactivated: Arc<Map>,
-	userid_dehydrateddevice: Arc<Map>,
-	userid_devicelistversion: Arc<Map>,
-	userid_displayname: Arc<Map>,
-	userid_lastonetimekeyupdate: Arc<Map>,
-	userid_masterkeyid: Arc<Map>,
-	userid_password: Arc<Map>,
-	userid_suspension: Arc<Map>,
-	userid_lock: Arc<Map>,
-	userid_logindisabled: Arc<Map>,
-	userid_selfsigningkeyid: Arc<Map>,
-	userid_usersigningkeyid: Arc<Map>,
-	useridprofilekey_value: Arc<Map>,
 }
 
 impl crate::Service for Service {
@@ -126,36 +97,7 @@ impl crate::Service for Service {
 				threepid: args.depend::<threepid::Service>("threepid"),
 				timeline: args.depend::<rooms::timeline::Service>("rooms::timeline"),
 			},
-			db: Data {
-				keychangeid_userid: args.db["keychangeid_userid"].clone(),
-				keyid_key: args.db["keyid_key"].clone(),
-				onetimekeyid_onetimekeys: args.db["onetimekeyid_onetimekeys"].clone(),
-				fallbackkeyid_fallbackkey: args.db["fallbackkeyid_fallbackkey"].clone(),
-				openidtoken_expiresatuserid: args.db["openidtoken_expiresatuserid"].clone(),
-				logintoken_expiresatuserid: args.db["logintoken_expiresatuserid"].clone(),
-				todeviceid_events: args.db["todeviceid_events"].clone(),
-				token_userdeviceid: args.db["token_userdeviceid"].clone(),
-				remoteuserid_remoteuser: args.db["remoteuserid_remoteuser"].clone(),
-				userdeviceid_metadata: args.db["userdeviceid_metadata"].clone(),
-				userdeviceid_token: args.db["userdeviceid_token"].clone(),
-				userdeviceid_previoustoken: args.db["userdeviceid_previoustoken"].clone(),
-				userfilterid_filter: args.db["userfilterid_filter"].clone(),
-				userid_avatarurl: args.db["userid_avatarurl"].clone(),
-				userid_deactivated: args.db["userid_deactivated"].clone(),
-				userid_dehydrateddevice: args.db["userid_dehydrateddevice"].clone(),
-				userid_devicelistversion: args.db["userid_devicelistversion"].clone(),
-				userid_displayname: args.db["userid_displayname"].clone(),
-				userid_lastonetimekeyupdate: args.db["userid_lastonetimekeyupdate"].clone(),
-				userid_masterkeyid: args.db["userid_masterkeyid"].clone(),
-				userid_password: args.db["userid_password"].clone(),
-				userid_suspension: args.db["userid_suspension"].clone(),
-				userid_lock: args.db["userid_lock"].clone(),
-				userid_logindisabled: args.db["userid_logindisabled"].clone(),
-				userid_selfsigningkeyid: args.db["userid_selfsigningkeyid"].clone(),
-				userid_usersigningkeyid: args.db["userid_usersigningkeyid"].clone(),
-				useridprofilekey_value: args.db["useridprofilekey_value"].clone(),
-				userdeviceid_tokenexpires: args.db["userdeviceid_tokenexpires"].clone(),
-			},
+			db: Data::new(args.db, args.require("globals"), args.require("account_data")),
 		}))
 	}
 

@@ -266,7 +266,7 @@ impl super::Service {
 		debug!("Resolving new room state");
 		let new_room_state = self
 			.services
-			.event_handler
+			.state
 			.resolve_state(room_id, room_version_rules, state_at_incoming_event)
 			.await?;
 

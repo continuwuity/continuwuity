@@ -928,7 +928,7 @@ impl crate::Context<'_> {
 		let new_room_state = self
 			.services
 			.rooms
-			.event_handler
+			.state
 			.resolve_state(&room_id, &room_version_rules, state)
 			.await?;
 

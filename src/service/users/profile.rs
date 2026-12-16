@@ -39,6 +39,16 @@ impl ProfileFieldChange {
 	}
 }
 
+impl super::Data {
+	pub(crate) async fn displayname(&self, user_id: &UserId) -> Result<String> {
+		self.userid_displayname.get(user_id).await.deserialized()
+	}
+
+	pub(crate) async fn avatar_url(&self, user_id: &UserId) -> Result<OwnedMxcUri> {
+		self.userid_avatarurl.get(user_id).await.deserialized()
+	}
+}
+
 impl super::Service {
 	pub async fn set_profile_field(
 		&self,
@@ -279,7 +289,7 @@ impl super::Service {
 
 	/// Returns the displayname of a user on this homeserver.
 	pub async fn displayname(&self, user_id: &UserId) -> Result<String> {
-		self.db.userid_displayname.get(user_id).await.deserialized()
+		self.db.displayname(user_id).await
 	}
 
 	/// Sets a new displayname or removes it if displayname is None. You still
@@ -294,7 +304,7 @@ impl super::Service {
 
 	/// Get the `avatar_url` of a user.
 	pub async fn avatar_url(&self, user_id: &UserId) -> Result<OwnedMxcUri> {
-		self.db.userid_avatarurl.get(user_id).await.deserialized()
+		self.db.avatar_url(user_id).await
 	}
 
 	/// Sets a new avatar_url or removes it if avatar_url is None.

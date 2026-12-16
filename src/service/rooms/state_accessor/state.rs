@@ -9,7 +9,6 @@ use conduwuit::{
 		stream::{BroadbandExt, IterStream, ReadyExt, TryIgnore},
 	},
 };
-use database::Deserialized;
 use futures::{FutureExt, Stream, StreamExt, TryFutureExt, pin_mut};
 use ruma::{
 	EventId, OwnedEventId, UserId,
@@ -414,17 +413,14 @@ impl super::Service {
 
 	/// Returns the state hash for this pdu.
 	pub async fn pdu_shortstatehash(&self, event_id: &EventId) -> Result<ShortStateHash> {
-		const BUFSIZE: usize = size_of::<ShortEventId>();
-
 		self.services
 			.short
 			.get_shorteventid(event_id)
 			.and_then(|shorteventid| {
-				self.db
-					.shorteventid_shortstatehash
-					.aqry::<BUFSIZE, _>(&shorteventid)
+				self.services
+					.state
+					.get_shortstatehash_for_event(shorteventid)
 			})
 			.await
-			.deserialized()
 	}
 }

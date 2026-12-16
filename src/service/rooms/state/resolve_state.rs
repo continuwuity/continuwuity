@@ -24,8 +24,6 @@ impl super::Service {
 	) -> Result<Arc<CompressedState>> {
 		trace!("Loading current room state ids");
 		let current_sstatehash = self
-			.services
-			.state
 			.get_room_shortstatehash(room_id)
 			.map_err(|e| err!(Database(error!("No state for {room_id:?}: {e:?}"))))
 			.await?;
@@ -107,8 +105,12 @@ impl super::Service {
 	where
 		StateSets: Iterator<Item = &'a StateMap<OwnedEventId>> + Clone + Send,
 	{
-		let event_fetch = |event_id| self.event_fetch(event_id);
-		let event_exists = |event_id| self.event_exists(event_id);
+		let event_fetch = |event_id: OwnedEventId| async move {
+			self.services.timeline.get_pdu(&event_id).await.ok()
+		};
+		let event_exists = |event_id: OwnedEventId| async move {
+			self.services.timeline.pdu_exists(&event_id).await.is_ok()
+		};
 		let is_rejected = |event_id: OwnedEventId| async move {
 			self.services
 				.pdu_metadata

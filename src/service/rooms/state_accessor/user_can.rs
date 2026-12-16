@@ -1,16 +1,11 @@
-use conduwuit::{Err, Result, matrix::Event, pdu::PartialPdu, trace};
+use conduwuit::{Err, Result, matrix::Event, trace};
 use ruma::{
 	EventId, RoomId, UserId,
 	events::{
 		StateEventType, TimelineEventType,
-		room::{
-			history_visibility::{HistoryVisibility, RoomHistoryVisibilityEventContent},
-			member::{MembershipState, RoomMemberEventContent},
-		},
+		room::history_visibility::{HistoryVisibility, RoomHistoryVisibilityEventContent},
 	},
 };
-
-use crate::rooms::state::RoomMutexGuard;
 
 impl super::Service {
 	/// Checks if a given user can redact a given event
@@ -143,30 +138,5 @@ impl super::Service {
 			| HistoryVisibility::WorldReadable => true,
 			| _ => false,
 		}
-	}
-
-	/// Checks if the target user can send a specific invite by creating and
-	/// discarding a new PDU. If creating the PDU fails, the user is not
-	/// permitted to issue the invite.
-	pub async fn user_can_invite(
-		&self,
-		room_id: &RoomId,
-		sender: &UserId,
-		target_user: &UserId,
-		state_lock: &RoomMutexGuard,
-	) -> bool {
-		self.services
-			.timeline
-			.create_event(
-				PartialPdu::state(
-					target_user.as_str(),
-					&RoomMemberEventContent::new(MembershipState::Invite),
-				),
-				sender,
-				Some(room_id),
-				state_lock,
-			)
-			.await
-			.is_ok()
 	}
 }

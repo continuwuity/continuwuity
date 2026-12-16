@@ -1,6 +1,9 @@
 use std::collections::HashSet;
 
-use conduwuit::{Err, Event, Pdu, Result, is_not_empty, utils::ReadyExt};
+use conduwuit::{
+	Err, Event, Pdu, Result, config::experiments::ToggledExperiment, debug, is_not_empty,
+	utils::ReadyExt,
+};
 use database::{Json, serialize_key};
 use futures::StreamExt;
 use ruma::{
@@ -9,13 +12,15 @@ use ruma::{
 	events::{
 		GlobalAccountDataEventType, RoomAccountDataEventType, StateEventType,
 		direct::DirectEvent,
+		invite_permission_config::InvitePermissionAction,
 		room::{
 			create::RoomCreateEventContent,
+			join_rules::JoinRule,
 			member::{MembershipState, RoomMemberEventContent},
 		},
 	},
 };
-use ruminuwuity::invite_permission_config::FilterLevel;
+use ruminuwuity::invite_permission_config::{FilterLevel, InvitePermissionConfigEvent};
 
 impl super::Service {
 	/// Update current membership data.
@@ -116,7 +121,7 @@ impl super::Service {
 				if !is_local || self.services.globals.user_is_local(pdu.sender()) {
 					let invite_state = if is_local {
 						self.services
-							.state
+							.state_accessor
 							.summary_stripped(pdu, room_id, user_id, false)
 							.await
 					} else {
@@ -130,7 +135,7 @@ impl super::Service {
 			| MembershipState::Knock => {
 				let knocked_state = if is_local {
 					self.services
-						.state
+						.state_accessor
 						.summary_stripped(pdu, room_id, user_id, false)
 						.await
 				} else {
@@ -346,13 +351,7 @@ impl super::Service {
 		// return an error for blocked invites. ignored invites aren't handled
 		// here since the recipient's membership should still be changed to
 		// `invite`. they're filtered out in the individual /sync handlers
-		if matches!(
-			self.services
-				.users
-				.invite_filter_level(sender_user, user_id)
-				.await,
-			FilterLevel::Block
-		) {
+		if matches!(self.invite_filter_level(sender_user, user_id).await, FilterLevel::Block) {
 			return Err!(Request(InviteBlocked(
 				"{user_id} has blocked invites from {sender_user}."
 			)));
@@ -388,5 +387,88 @@ impl super::Service {
 		}
 
 		Ok(())
+	}
+
+	pub async fn invite_filter_level(
+		&self,
+		sender_user: &UserId,
+		recipient_user: &UserId,
+	) -> FilterLevel {
+		if self
+			.services
+			.users
+			.user_is_ignored(sender_user, recipient_user)
+			.await
+		{
+			FilterLevel::Ignore
+		} else {
+			let (stable, unstable) = tokio::join!(
+				self.services
+					.account_data
+					.get_global::<InvitePermissionConfigEvent>(
+						recipient_user,
+						GlobalAccountDataEventType::InvitePermissionConfig
+					),
+				self.services
+					.account_data
+					.get_global::<InvitePermissionConfigEvent>(
+						recipient_user,
+						"org.matrix.msc4155.invite_permission_config".into()
+					)
+			);
+			if stable.is_err() && unstable.is_err() {
+				return FilterLevel::Default;
+			}
+			let msc4494_enabled = self.services.config.experiments.msc4494.is_enabled();
+			if !self.services.config.experiments.msc4155.is_enabled() {
+				let Some(action) = stable.ok().and_then(|c| c.content.default_action) else {
+					return FilterLevel::Default;
+				};
+				return match action {
+					| InvitePermissionAction::Block => FilterLevel::Block,
+					| InvitePermissionAction::DenyPublic if msc4494_enabled => {
+						if !self
+							.check_msc4494_mutual_room(sender_user, recipient_user)
+							.await
+						{
+							FilterLevel::Block
+						} else {
+							FilterLevel::Default
+						}
+					},
+					| _ => FilterLevel::Allow,
+				};
+			}
+			let content = stable.unwrap_or_else(|_| unstable.unwrap()).content;
+			let verdict = content.user_filter_level(sender_user);
+			if verdict != FilterLevel::Default {
+				return verdict;
+			}
+			if msc4494_enabled
+				&& content.default_action == Some(InvitePermissionAction::DenyPublic)
+				&& !self
+					.check_msc4494_mutual_room(sender_user, recipient_user)
+					.await
+			{
+				return FilterLevel::Block;
+			}
+			verdict
+		}
+	}
+
+	async fn check_msc4494_mutual_room(&self, sender: &UserId, recipient: &UserId) -> bool {
+		let mut mutual_rooms = std::pin::pin!(self.get_shared_rooms(sender, recipient));
+		while let Some(room_id) = mutual_rooms.next().await {
+			if self.services.state_accessor.get_join_rules(&room_id).await != JoinRule::Public {
+				debug!(
+					%sender,
+					%recipient,
+					%room_id,
+					"Sender and recipient share a non-public room"
+				);
+				return true;
+			}
+		}
+		false
 	}
 }

@@ -108,6 +108,10 @@ impl Services {
 		let rooms_user = register!(rooms::user::Service::build(&db, globals.clone()));
 		let account_data =
 			register!(account_data::Service::build(&db, globals.clone(), sync.clone()));
+		let users_store = users::Data::new(&db, globals.clone(), account_data.clone());
+		let state_store = rooms::state::Data::new(&db);
+		let state_cache_store = rooms::state_cache::Data::new(&db);
+		let threads_store = rooms::threads::Data::new(&db, pdu_store.clone());
 		let moderation = register!(moderation::Service::build(config.clone()));
 		let antispam =
 			register!(antispam::Service::build(&server, client.clone(), config.clone()));
@@ -137,6 +141,57 @@ impl Services {
 			globals.clone(),
 			federation.clone(),
 			moderation.clone(),
+		));
+		let rooms_state_accessor = register!(rooms::state_accessor::Service::build(
+			rooms_short.clone(),
+			state_store.clone(),
+			state_cache_store.clone(),
+			rooms_state_compressor.clone(),
+			pdu_store.clone(),
+		));
+		let rooms_state_cache = register!(rooms::state_cache::Service::build(
+			state_cache_store,
+			account_data.clone(),
+			config.clone(),
+			globals.clone(),
+			rooms_metadata.clone(),
+			rooms_state_accessor.clone(),
+			users_store.clone(),
+		));
+		let rooms_pdu_metadata = register!(rooms::pdu_metadata::Service::build(
+			&server,
+			&db,
+			rooms_short.clone(),
+			rooms_state_accessor.clone(),
+			threads_store.clone(),
+			pdu_store.clone(),
+			users_store.clone(),
+		));
+		let rooms_state = register!(rooms::state::Service::build(
+			state_store,
+			rooms_auth_chain.clone(),
+			globals.clone(),
+			rooms_pdu_metadata.clone(),
+			rooms_short.clone(),
+			rooms_state_cache.clone(),
+			rooms_state_accessor.clone(),
+			rooms_state_compressor.clone(),
+			sync.clone(),
+			pdu_store.clone(),
+		));
+		let rooms_threads = register!(rooms::threads::Service::build(
+			threads_store,
+			rooms_short.clone(),
+			rooms_pdu_metadata.clone(),
+			rooms_state_accessor.clone(),
+			pdu_store.clone(),
+		));
+		let rooms_search = register!(rooms::search::Service::build(
+			&db,
+			rooms_short.clone(),
+			rooms_state_accessor.clone(),
+			rooms_pdu_metadata.clone(),
+			pdu_store.clone(),
 		));
 
 		let services = Arc::new(Self {
@@ -169,16 +224,16 @@ impl Services {
 				membership: build!(rooms::membership::Service),
 				metadata: rooms_metadata,
 				outlier: rooms_outlier,
-				pdu_metadata: build!(rooms::pdu_metadata::Service),
+				pdu_metadata: rooms_pdu_metadata,
 				read_receipt: build!(rooms::read_receipt::Service),
-				search: build!(rooms::search::Service),
+				search: rooms_search,
 				short: rooms_short,
-				state: build!(rooms::state::Service),
-				state_accessor: build!(rooms::state_accessor::Service),
-				state_cache: build!(rooms::state_cache::Service),
+				state: rooms_state,
+				state_accessor: rooms_state_accessor,
+				state_cache: rooms_state_cache,
 				state_compressor: rooms_state_compressor,
 				summary: build!(rooms::summary::Service),
-				threads: build!(rooms::threads::Service),
+				threads: rooms_threads,
 				timeline: build!(rooms::timeline::Service),
 				typing: build!(rooms::typing::Service),
 				user: rooms_user,

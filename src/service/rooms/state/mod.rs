@@ -1,9 +1,12 @@
+mod data;
+mod resolve_state;
+
 use std::{collections::HashMap, fmt::Write, sync::Arc};
 
 use async_trait::async_trait;
-use conduwuit::{debug, utils::stream::WidebandExt};
+use conduwuit::debug;
 use conduwuit_core::{
-	Event, PduEvent, Result, err,
+	PduEvent, Result,
 	result::FlatOk,
 	state_res::{self, StateMap},
 	utils::{
@@ -12,48 +15,41 @@ use conduwuit_core::{
 	},
 	warn,
 };
-use conduwuit_database::{Deserialized, Ignore, Interfix, Map};
-use futures::{
-	FutureExt, Stream, StreamExt, TryFutureExt, TryStreamExt, future::join_all, pin_mut,
-};
+use conduwuit_database::{Ignore, Interfix};
+use futures::{FutureExt, Stream, StreamExt, TryFutureExt, TryStreamExt, pin_mut};
 use ruma::{
 	EventId, OwnedEventId, OwnedRoomId, RoomId, RoomVersionId, UserId,
-	api::federation::membership::RawStrippedState,
-	events::{StateEventType, TimelineEventType, room::create::RoomCreateEventContent},
+	api::federation::membership::RawStrippedState, events::TimelineEventType,
 	room_version_rules::RoomVersionRules,
 };
 
+pub(crate) use self::data::Data;
 use crate::{
-	Dep, globals,
+	globals,
 	rooms::{
 		self,
 		short::{ShortEventId, ShortStateHash},
 		state_compressor::{CompressedState, parse_compressed_state_event},
 	},
-	sending, sync,
+	sync,
 };
 
 pub struct Service {
 	pub mutex: RoomMutexMap,
 	services: Services,
-	db: Data,
+	db: Arc<Data>,
 }
 
 struct Services {
-	globals: Dep<globals::Service>,
-	short: Dep<rooms::short::Service>,
-	state_cache: Dep<rooms::state_cache::Service>,
-	state_accessor: Dep<rooms::state_accessor::Service>,
-	state_compressor: Dep<rooms::state_compressor::Service>,
-	sending: Dep<sending::Service>,
-	sync: Dep<sync::Service>,
-	timeline: Dep<rooms::timeline::Service>,
-}
-
-struct Data {
-	shorteventid_shortstatehash: Arc<Map>,
-	roomid_shortstatehash: Arc<Map>,
-	roomid_pduleaves: Arc<Map>,
+	auth_chain: Arc<rooms::auth_chain::Service>,
+	globals: Arc<globals::Service>,
+	pdu_metadata: Arc<rooms::pdu_metadata::Service>,
+	short: Arc<rooms::short::Service>,
+	state_cache: Arc<rooms::state_cache::Service>,
+	state_accessor: Arc<rooms::state_accessor::Service>,
+	state_compressor: Arc<rooms::state_compressor::Service>,
+	sync: Arc<sync::Service>,
+	timeline: Arc<rooms::timeline::Data>,
 }
 
 type RoomMutexMap = MutexMap<OwnedRoomId, ()>;
@@ -61,29 +57,6 @@ pub type RoomMutexGuard = MutexMapGuard<OwnedRoomId, ()>;
 
 #[async_trait]
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			mutex: RoomMutexMap::new(),
-			services: Services {
-				globals: args.depend::<globals::Service>("globals"),
-				short: args.depend::<rooms::short::Service>("rooms::short"),
-				state_cache: args.depend::<rooms::state_cache::Service>("rooms::state_cache"),
-				state_accessor: args
-					.depend::<rooms::state_accessor::Service>("rooms::state_accessor"),
-				state_compressor: args
-					.depend::<rooms::state_compressor::Service>("rooms::state_compressor"),
-				sending: args.depend::<sending::Service>("sending"),
-				sync: args.depend::<sync::Service>("sync"),
-				timeline: args.depend::<rooms::timeline::Service>("rooms::timeline"),
-			},
-			db: Data {
-				shorteventid_shortstatehash: args.db["shorteventid_shortstatehash"].clone(),
-				roomid_shortstatehash: args.db["roomid_shortstatehash"].clone(),
-				roomid_pduleaves: args.db["roomid_pduleaves"].clone(),
-			},
-		}))
-	}
-
 	async fn memory_usage(&self, out: &mut (dyn Write + Send)) -> Result {
 		let mutex = self.mutex.len();
 		writeln!(out, "state_mutex: {mutex}")?;
@@ -95,6 +68,36 @@ impl crate::Service for Service {
 }
 
 impl Service {
+	#[allow(clippy::too_many_arguments)]
+	pub(crate) fn build(
+		db: Arc<Data>,
+		auth_chain: Arc<rooms::auth_chain::Service>,
+		globals: Arc<globals::Service>,
+		pdu_metadata: Arc<rooms::pdu_metadata::Service>,
+		short: Arc<rooms::short::Service>,
+		state_cache: Arc<rooms::state_cache::Service>,
+		state_accessor: Arc<rooms::state_accessor::Service>,
+		state_compressor: Arc<rooms::state_compressor::Service>,
+		sync: Arc<sync::Service>,
+		timeline: Arc<rooms::timeline::Data>,
+	) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self {
+			mutex: RoomMutexMap::new(),
+			services: Services {
+				auth_chain,
+				globals,
+				pdu_metadata,
+				short,
+				state_cache,
+				state_accessor,
+				state_compressor,
+				sync,
+				timeline,
+			},
+			db,
+		}))
+	}
+
 	/// Set the room to the given statehash and update caches.
 	pub async fn force_state(
 		&self,
@@ -314,54 +317,9 @@ impl Service {
 		target_user: &UserId,
 		federation: bool,
 	) -> Vec<RawStrippedState> {
-		let mut state_events = [
-			(&StateEventType::RoomCreate, ""),
-			(&StateEventType::RoomJoinRules, ""),
-			(&StateEventType::RoomCanonicalAlias, ""),
-			(&StateEventType::RoomName, ""),
-			(&StateEventType::RoomAvatar, ""),
-			(&StateEventType::RoomMember, event.sender().as_str()),
-			(&StateEventType::RoomEncryption, ""),
-			(&StateEventType::RoomTopic, ""),
-		]
-		.to_vec();
-
-		if target_user != event.sender() {
-			state_events.push((&StateEventType::RoomMember, target_user.as_str()));
-		}
-
-		let fetches = state_events
-			.into_iter()
-			.map(async |(event_type, state_key)| {
-				if event.event_type() == &TimelineEventType::from(event_type.clone())
-					&& event.state_key() == Some(state_key)
-				{
-					Ok(event.clone())
-				} else {
-					self.services
-						.state_accessor
-						.room_state_get(room_id, event_type, state_key)
-						.await
-				}
-			});
-
-		join_all(fetches)
-			.await
-			.into_iter()
-			.filter_map(Result::ok)
-			.stream()
-			.wide_then(async |pdu| {
-				let formatted = if federation {
-					self.services
-						.sending
-						.convert_to_outgoing_federation_event(pdu.to_canonical_object())
-						.await
-				} else {
-					serde_json::value::to_raw_value(&pdu).unwrap()
-				};
-				RawStrippedState::Pdu(formatted)
-			})
-			.collect()
+		self.services
+			.state_accessor
+			.summary_stripped(event, room_id, target_user, federation)
 			.await
 	}
 
@@ -384,20 +342,11 @@ impl Service {
 	/// Returns the room's version.
 	#[tracing::instrument(skip(self), level = "debug")]
 	pub async fn get_room_version(&self, room_id: &RoomId) -> Result<RoomVersionId> {
-		self.services
-			.state_accessor
-			.room_state_get_content(room_id, &StateEventType::RoomCreate, "")
-			.await
-			.map(|content: RoomCreateEventContent| content.room_version)
-			.map_err(|e| err!(Request(NotFound("No create event found: {e:?}"))))
+		self.services.state_accessor.get_room_version(room_id).await
 	}
 
 	pub async fn get_room_shortstatehash(&self, room_id: &RoomId) -> Result<ShortStateHash> {
-		self.db
-			.roomid_shortstatehash
-			.get(room_id)
-			.await
-			.deserialized()
+		self.db.get_room_shortstatehash(room_id).await
 	}
 
 	pub fn all_forward_extremities(

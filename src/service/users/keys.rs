@@ -405,11 +405,12 @@ impl super::Service {
 		self.keys_changed_user_or_room(user_id.as_str(), from, to)
 			.map(|(user_id, ..)| user_id)
 	}
+}
 
-	/// Returns a stream of changed keys between the two counts in the given
-	/// room specifically.
+impl super::Data {
+	/// Returns a stream of users whose device keys have changed in a room.
 	#[inline]
-	pub fn room_keys_changed<'a>(
+	pub(crate) fn room_keys_changed<'a>(
 		&'a self,
 		room_id: &'a RoomId,
 		from: Option<u64>,
@@ -429,14 +430,36 @@ impl super::Service {
 		let from = from.unwrap_or(0);
 		let to = to.unwrap_or(u64::MAX);
 		let start = (user_or_room_id, from.saturating_add(1));
-		self.db
-			.keychangeid_userid
+		self.keychangeid_userid
 			.stream_from(&start)
 			.ignore_err()
 			.ready_take_while(move |((prefix, count), _): &KeyVal<'_>| {
 				*prefix == user_or_room_id && *count <= to
 			})
 			.map(|((_, count), user_id): KeyVal<'_>| (user_id, count))
+	}
+}
+
+impl super::Service {
+	/// Returns a stream of users whose device keys have changed in a room
+	/// specifically.
+	#[inline]
+	pub fn room_keys_changed<'a>(
+		&'a self,
+		room_id: &'a RoomId,
+		from: Option<u64>,
+		to: Option<u64>,
+	) -> impl Stream<Item = (OwnedUserId, u64)> + Send + 'a {
+		self.db.room_keys_changed(room_id, from, to)
+	}
+
+	fn keys_changed_user_or_room<'a>(
+		&'a self,
+		user_or_room_id: &'a str,
+		from: Option<u64>,
+		to: Option<u64>,
+	) -> impl Stream<Item = (OwnedUserId, u64)> + Send + 'a {
+		self.db.keys_changed_user_or_room(user_or_room_id, from, to)
 	}
 
 	/// Marks that a user's device keys have been updated, so that other users

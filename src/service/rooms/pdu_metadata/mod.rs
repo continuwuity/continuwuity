@@ -14,6 +14,7 @@ use conduwuit::{
 	result::LogErr,
 	utils::{IterStream, ReadyExt, stream::WidebandExt},
 };
+use conduwuit_database::Database;
 use futures::{Stream, StreamExt, future::join};
 use ruma::{
 	EventId, RoomId, UserId,
@@ -23,7 +24,6 @@ use ruma::{
 
 use self::data::Data;
 use crate::{
-	Dep,
 	rooms::{self, short::ShortRoomId, timeline::PdusIterItem},
 	users,
 };
@@ -46,33 +46,40 @@ pub struct Service {
 
 struct Services {
 	server: Arc<Server>,
-	short: Dep<rooms::short::Service>,
-	timeline: Dep<rooms::timeline::Service>,
-	state_accessor: Dep<rooms::state_accessor::Service>,
-	threads: Dep<rooms::threads::Service>,
-	users: Dep<users::Service>,
+	short: Arc<rooms::short::Service>,
+	state_accessor: Arc<rooms::state_accessor::Service>,
+	threads: Arc<rooms::threads::Data>,
+	timeline: Arc<rooms::timeline::Data>,
+	users: Arc<users::Data>,
 }
 
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			services: Services {
-				server: args.server.clone(),
-				short: args.depend::<rooms::short::Service>("rooms::short"),
-				timeline: args.depend::<rooms::timeline::Service>("rooms::timeline"),
-				state_accessor: args
-					.depend::<rooms::state_accessor::Service>("rooms::state_accessor"),
-				threads: args.depend::<rooms::threads::Service>("rooms::threads"),
-				users: args.depend::<users::Service>("users"),
-			},
-			db: Data::new(&args),
-		}))
-	}
-
 	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 }
 
 impl Service {
+	pub(crate) fn build(
+		server: &Arc<Server>,
+		db: &Arc<Database>,
+		short: Arc<rooms::short::Service>,
+		state_accessor: Arc<rooms::state_accessor::Service>,
+		threads: Arc<rooms::threads::Data>,
+		timeline: Arc<rooms::timeline::Data>,
+		users: Arc<users::Data>,
+	) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self {
+			services: Services {
+				server: server.clone(),
+				short,
+				state_accessor,
+				threads,
+				timeline: timeline.clone(),
+				users,
+			},
+			db: Data::new(db, timeline),
+		}))
+	}
+
 	/// Marks the pdu at `pdu_id` as being related to another event by
 	/// `relation`. Returns `true` if the relation was created successfully.
 	///
@@ -335,7 +342,7 @@ impl Service {
 	async fn with_unsigned(&self, user_id: &UserId, mut pdu: PduEvent) -> PduEvent {
 		let ctx = self
 			.services
-			.timeline
+			.state_accessor
 			.get_unsigned_context(&pdu, Some(user_id))
 			.await;
 		pdu.set_unsigned(Some(ctx)).log_err().ok();
