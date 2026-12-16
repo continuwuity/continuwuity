@@ -73,8 +73,6 @@ struct Services {
 	timeline: Arc<rooms::timeline::Service>,
 }
 
-impl crate::Service for Service {}
-
 impl Service {
 	#[allow(clippy::too_many_arguments)]
 	pub(crate) fn build(

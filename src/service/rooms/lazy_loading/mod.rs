@@ -42,8 +42,6 @@ pub enum Status {
 pub type MemberSet = HashSet<OwnedUserId>;
 type Key<'a> = (&'a UserId, Option<&'a DeviceId>, &'a RoomId, &'a UserId);
 
-impl crate::Service for Service {}
-
 impl Service {
 	pub(crate) fn build(db: &Arc<Database>) -> Result<Arc<Self>> {
 		Ok(Arc::new(Self {

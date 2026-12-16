@@ -24,8 +24,6 @@ struct Services {
 	short: Arc<rooms::short::Service>,
 }
 
-impl crate::Service for Service {}
-
 impl Service {
 	pub(crate) fn build(
 		db: &Arc<Database>,

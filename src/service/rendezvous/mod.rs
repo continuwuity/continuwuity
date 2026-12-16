@@ -37,8 +37,6 @@ impl Session {
 	}
 }
 
-impl crate::Service for Service {}
-
 impl Service {
 	const MAX_DATA_SIZE_BYTES: usize = 4096;
 	const MAX_SESSIONS: usize = 256;

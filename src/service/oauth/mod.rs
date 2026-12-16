@@ -177,8 +177,6 @@ impl OAuthTicket {
 	}
 }
 
-impl crate::Service for Service {}
-
 impl Service {
 	const ACCESS_TOKEN_MAX_AGE: Duration = Duration::from_hours(1);
 	// Maximum number of pending code grants which will be held in memory at

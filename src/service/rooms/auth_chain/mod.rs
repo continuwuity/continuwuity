@@ -34,8 +34,6 @@ struct Services {
 
 type Bucket<'a> = BTreeSet<(u64, &'a EventId)>;
 
-impl crate::Service for Service {}
-
 impl Service {
 	pub(crate) fn build(
 		server: &Arc<Server>,

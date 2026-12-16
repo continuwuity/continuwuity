@@ -61,8 +61,6 @@ struct Services {
 	mailer: Arc<mailer::Service>,
 }
 
-impl crate::Service for Service {}
-
 impl Service {
 	// Each address gets two tickets to send an email, which refill at a rate of
 	// one per ten minutes. This allows two emails to be sent at once without

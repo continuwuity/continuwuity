@@ -74,8 +74,6 @@ impl FlowStatus {
 	}
 }
 
-impl crate::Service for Service {}
-
 impl Service {
 	#[allow(clippy::too_many_arguments)]
 	pub(crate) fn build(

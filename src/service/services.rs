@@ -72,15 +72,15 @@ impl Services {
 		let globals = register!(globals::Service::build(&server, &db));
 		let client = register!(client::Service::build(&server));
 		let mailer = register!(mailer::Service::build(&server));
-		let rendezvous = register!(rendezvous::Service::build());
-		let sync = register!(sync::Service::build());
-		let rooms_directory = register!(rooms::directory::Service::build(&db));
-		let rooms_lazy_loading = register!(rooms::lazy_loading::Service::build(&db));
-		let rooms_outlier = register!(rooms::outlier::Service::build(&db));
+		let rendezvous = rendezvous::Service::build()?;
+		let sync = sync::Service::build()?;
+		let rooms_directory = rooms::directory::Service::build(&db)?;
+		let rooms_lazy_loading = rooms::lazy_loading::Service::build(&db)?;
+		let rooms_outlier = rooms::outlier::Service::build(&db)?;
 
 		// Layer 1 (depend only on Layer 0 / earlier Layer 1)
-		let rooms_short = register!(rooms::short::Service::build(&db, globals.clone()));
-		let rooms_metadata = register!(rooms::metadata::Service::build(&db, rooms_short.clone()));
+		let rooms_short = rooms::short::Service::build(&db, globals.clone())?;
+		let rooms_metadata = rooms::metadata::Service::build(&db, rooms_short.clone())?;
 		let rooms_state_compressor = register!(rooms::state_compressor::Service::build(
 			&server,
 			&db,
@@ -88,15 +88,14 @@ impl Services {
 			rooms_short.clone(),
 		));
 		let pdu_store = rooms::timeline::Data::new(&db, rooms_short.clone());
-		let rooms_auth_chain = register!(rooms::auth_chain::Service::build(
+		let rooms_auth_chain = rooms::auth_chain::Service::build(
 			&server,
 			&db,
 			rooms_short.clone(),
 			pdu_store.clone(),
-		));
-		let rooms_user = register!(rooms::user::Service::build(&db, globals.clone()));
-		let account_data =
-			register!(account_data::Service::build(&db, globals.clone(), sync.clone()));
+		)?;
+		let rooms_user = rooms::user::Service::build(&db, globals.clone())?;
+		let account_data = account_data::Service::build(&db, globals.clone(), sync.clone())?;
 		let users_store = users::Data::new(&db, globals.clone(), account_data.clone());
 		let oauth_store = oauth::Data::new(&db);
 		let sending_store = sending::Data::new(&db, globals.clone());
@@ -106,11 +105,10 @@ impl Services {
 		let state_store = rooms::state::Data::new(&db);
 		let state_cache_store = rooms::state_cache::Data::new(&db);
 		let threads_store = rooms::threads::Data::new(&db, pdu_store.clone());
-		let moderation = register!(moderation::Service::build(config.clone()));
-		let antispam =
-			register!(antispam::Service::build(&server, client.clone(), config.clone()));
-		let key_backups = register!(key_backups::Service::build(&db, globals.clone()));
-		let threepid = register!(threepid::Service::build(&db, config.clone(), mailer.clone()));
+		let moderation = moderation::Service::build(config.clone())?;
+		let antispam = antispam::Service::build(&server, client.clone(), config.clone())?;
+		let key_backups = key_backups::Service::build(&db, globals.clone())?;
+		let threepid = threepid::Service::build(&db, config.clone(), mailer.clone())?;
 		let transactions = register!(transactions::Service::build(&db, config.clone()));
 
 		let (keypair, verify_keys) = server_keys::keypair::init(&db)?;
@@ -137,14 +135,14 @@ impl Services {
 			federation.clone(),
 			moderation.clone(),
 		));
-		let rooms_state_accessor = register!(rooms::state_accessor::Service::build(
+		let rooms_state_accessor = rooms::state_accessor::Service::build(
 			rooms_short.clone(),
 			state_store.clone(),
 			state_cache_store.clone(),
 			rooms_state_compressor.clone(),
 			pdu_store.clone(),
-		));
-		let rooms_state_cache = register!(rooms::state_cache::Service::build(
+		)?;
+		let rooms_state_cache = rooms::state_cache::Service::build(
 			state_cache_store,
 			account_data.clone(),
 			config.clone(),
@@ -152,8 +150,8 @@ impl Services {
 			rooms_metadata.clone(),
 			rooms_state_accessor.clone(),
 			users_store.clone(),
-		));
-		let rooms_pdu_metadata = register!(rooms::pdu_metadata::Service::build(
+		)?;
+		let rooms_pdu_metadata = rooms::pdu_metadata::Service::build(
 			&server,
 			&db,
 			rooms_short.clone(),
@@ -161,7 +159,7 @@ impl Services {
 			threads_store.clone(),
 			pdu_store.clone(),
 			users_store.clone(),
-		));
+		)?;
 		let rooms_state = register!(rooms::state::Service::build(
 			state_store.clone(),
 			rooms_auth_chain.clone(),
@@ -174,7 +172,7 @@ impl Services {
 			sync.clone(),
 			pdu_store.clone(),
 		));
-		let pusher = register!(pusher::Service::build(
+		let pusher = pusher::Service::build(
 			&server,
 			&db,
 			globals.clone(),
@@ -185,21 +183,21 @@ impl Services {
 			rooms_state_cache.clone(),
 			users_store.clone(),
 			sending_store.clone(),
-		));
-		let rooms_threads = register!(rooms::threads::Service::build(
+		)?;
+		let rooms_threads = rooms::threads::Service::build(
 			threads_store,
 			rooms_short.clone(),
 			rooms_pdu_metadata.clone(),
 			rooms_state_accessor.clone(),
 			pdu_store.clone(),
-		));
-		let rooms_search = register!(rooms::search::Service::build(
+		)?;
+		let rooms_search = rooms::search::Service::build(
 			&db,
 			rooms_short.clone(),
 			rooms_state_accessor.clone(),
 			rooms_pdu_metadata.clone(),
 			pdu_store.clone(),
-		));
+		)?;
 		let sending = register!(sending::Service::build(
 			&server,
 			sending_store.clone(),
@@ -216,14 +214,14 @@ impl Services {
 			pusher.clone(),
 			federation.clone(),
 		));
-		let rooms_read_receipt = register!(rooms::read_receipt::Service::build(
+		let rooms_read_receipt = rooms::read_receipt::Service::build(
 			read_receipt_store,
 			sending.clone(),
 			rooms_short.clone(),
 			rooms_state_cache.clone(),
 			sync.clone(),
 			pdu_store.clone(),
-		));
+		)?;
 		let presence = register!(presence::Service::build(
 			&server,
 			&db,
@@ -242,7 +240,7 @@ impl Services {
 			globals.clone(),
 			rooms_state_cache.clone(),
 		);
-		let rooms_alias = register!(rooms::alias::Service::build(
+		let rooms_alias = rooms::alias::Service::build(
 			alias_store,
 			admin_handle.clone(),
 			appservice_registry.clone(),
@@ -251,7 +249,7 @@ impl Services {
 			sending.clone(),
 			rooms_state_accessor.clone(),
 			rooms_state_cache.clone(),
-		));
+		)?;
 		let rooms_timeline = register!(rooms::timeline::Service::build(
 			&server,
 			pdu_store,
@@ -293,7 +291,7 @@ impl Services {
 			rooms_state_accessor.clone(),
 			rooms_timeline.clone(),
 		));
-		let rooms_membership = register!(rooms::membership::Service::build(
+		let rooms_membership = rooms::membership::Service::build(
 			&server,
 			&db,
 			antispam.clone(),
@@ -312,7 +310,7 @@ impl Services {
 			sync.clone(),
 			rooms_timeline.clone(),
 			users_store.clone(),
-		));
+		)?;
 		let rooms_delayed_events = register!(rooms::delayed_events::Service::build(
 			&server,
 			&db,
@@ -341,13 +339,9 @@ impl Services {
 			globals.clone(),
 			admin.clone(),
 		));
-		let registration_tokens = register!(registration_tokens::Service::build(
-			&server,
-			&db,
-			config.clone(),
-			firstrun.clone(),
-		));
-		let users = register!(users::Service::build(
+		let registration_tokens =
+			registration_tokens::Service::build(&server, &db, config.clone(), firstrun.clone())?;
+		let users = users::Service::build(
 			users_store,
 			account_data.clone(),
 			admin.clone(),
@@ -366,7 +360,7 @@ impl Services {
 			sync.clone(),
 			threepid.clone(),
 			rooms_timeline.clone(),
-		));
+		)?;
 		let appservice = register!(appservice::Service::build(
 			&db,
 			appservice_registry,
@@ -374,12 +368,8 @@ impl Services {
 			sending_store,
 			users.clone(),
 		));
-		let oauth = register!(oauth::Service::build(
-			oauth_store,
-			admin.clone(),
-			users.clone(),
-			config.clone(),
-		));
+		let oauth =
+			oauth::Service::build(oauth_store, admin.clone(), users.clone(), config.clone())?;
 		let announcements = register!(announcements::Service::build(
 			&server,
 			&db,
@@ -403,7 +393,7 @@ impl Services {
 			threepid.clone(),
 			users.clone(),
 		));
-		let uiaa = register!(uiaa::Service::build(
+		let uiaa = uiaa::Service::build(
 			config.clone(),
 			client.clone(),
 			firstrun.clone(),
@@ -412,8 +402,8 @@ impl Services {
 			registration_tokens.clone(),
 			threepid.clone(),
 			users.clone(),
-		));
-		let rooms_summary = register!(rooms::summary::Service::build(
+		)?;
+		let rooms_summary = rooms::summary::Service::build(
 			rooms_event_handler.clone(),
 			globals.clone(),
 			rooms_membership.clone(),
@@ -422,15 +412,15 @@ impl Services {
 			rooms_state_accessor.clone(),
 			rooms_state_cache.clone(),
 			rooms_timeline.clone(),
-		));
-		let rooms_typing = register!(rooms::typing::Service::build(
+		)?;
+		let rooms_typing = rooms::typing::Service::build(
 			&server,
 			globals.clone(),
 			sending.clone(),
 			rooms_state_cache.clone(),
 			sync.clone(),
 			users.clone(),
-		));
+		)?;
 
 		let services = Arc::new(Self {
 			firstrun,

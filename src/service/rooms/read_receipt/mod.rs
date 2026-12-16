@@ -42,8 +42,6 @@ struct Services {
 	timeline: Arc<rooms::timeline::Data>,
 }
 
-impl crate::Service for Service {}
-
 impl Service {
 	pub(crate) fn build(
 		db: Arc<Data>,

@@ -1,6 +1,5 @@
 use std::{fmt::Debug, sync::Arc};
 
-use async_trait::async_trait;
 use conduwuit::{Result, Server, config::Antispam, debug, metrics::KeyValue};
 use ruma::{
 	OwnedRoomId, OwnedUserId,
@@ -19,9 +18,6 @@ struct Services {
 pub struct Service {
 	services: Services,
 }
-
-#[async_trait]
-impl crate::Service for Service {}
 
 impl Service {
 	pub(crate) fn build(

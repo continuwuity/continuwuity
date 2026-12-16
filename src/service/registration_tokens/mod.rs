@@ -71,8 +71,6 @@ impl std::fmt::Display for ValidTokenSource {
 	}
 }
 
-impl crate::Service for Service {}
-
 impl Service {
 	const RANDOM_TOKEN_LENGTH: usize = 16;
 

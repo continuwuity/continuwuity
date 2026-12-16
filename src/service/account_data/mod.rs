@@ -40,8 +40,6 @@ struct Services {
 	sync: Arc<sync::Service>,
 }
 
-impl crate::Service for Service {}
-
 impl Service {
 	pub(crate) fn build(
 		db: &Arc<Database>,

@@ -34,8 +34,6 @@ struct Services {
 	users: Arc<users::Service>,
 }
 
-impl crate::Service for Service {}
-
 impl Service {
 	pub(crate) fn build(
 		server: &Arc<Server>,

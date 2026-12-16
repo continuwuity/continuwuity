@@ -34,8 +34,6 @@ struct Services {
 	state_cache: Arc<rooms::state_cache::Service>,
 }
 
-impl crate::Service for Service {}
-
 impl Service {
 	pub(crate) fn build(
 		db: Arc<Data>,

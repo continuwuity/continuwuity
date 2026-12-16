@@ -14,8 +14,6 @@ struct Services {
 	pub config: Arc<config::Service>,
 }
 
-impl crate::Service for Service {}
-
 impl Service {
 	pub(crate) fn build(config: Arc<config::Service>) -> Result<Arc<Self>> {
 		Ok(Arc::new(Self { services: Services { config } }))

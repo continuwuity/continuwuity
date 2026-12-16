@@ -5,7 +5,6 @@ mod user_can;
 
 use std::{collections::HashSet, sync::Arc};
 
-use async_trait::async_trait;
 use conduwuit::{
 	Event, Pdu, PduEvent, Result, err,
 	matrix::pdu::UnsignedContext,
@@ -50,9 +49,6 @@ struct Services {
 	state_compressor: Arc<rooms::state_compressor::Service>,
 	timeline: Arc<rooms::timeline::Data>,
 }
-
-#[async_trait]
-impl crate::Service for Service {}
 
 impl Service {
 	pub(crate) fn build(

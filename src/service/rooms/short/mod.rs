@@ -34,8 +34,6 @@ struct Services {
 
 pub type ShortStateHash = ShortId;
 
-impl crate::Service for Service {}
-
 impl Service {
 	pub(crate) fn build(db: &Arc<Database>, globals: Arc<globals::Service>) -> Result<Arc<Self>> {
 		Ok(Arc::new(Self {
