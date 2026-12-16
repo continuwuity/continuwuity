@@ -537,7 +537,7 @@ impl crate::Context<'_> {
 				)
 				.await
 			{
-				| Ok(_res) => {
+				| Ok(()) => {
 					successful_joins = successful_joins.saturating_add(1);
 				},
 				| Err(e) => {
@@ -626,7 +626,7 @@ impl crate::Context<'_> {
 				)
 				.await
 			{
-				| Ok(_res) => {
+				| Ok(()) => {
 					successful_joins = successful_joins.saturating_add(1);
 				},
 				| Err(e) => {
