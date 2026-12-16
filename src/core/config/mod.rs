@@ -805,15 +805,14 @@ pub struct Config {
 	#[serde(default = "default_unauthenticated_request_ratelimit")]
 	pub unauthenticated_request_ratelimit: PerMinuteRatelimiter<IpAddr>,
 
-	/// Enables registration. If set to false, no users can register on this
-	/// server.
+	/// Enables registration. If set to false, no users can register new
+	/// accounts on this server.
 	///
-	/// If set to true without a token configured, users can register with no
-	/// form of 2nd-step only if you set the following option to true:
-	/// `yes_i_am_very_very_sure_i_want_an_open_registration_server_prone_to_abuse`
+	/// If set to true without any additional configuration, users can only
+	/// register with an admin-issued token.
 	///
-	/// If you would like registration only via token reg, please configure
-	/// `registration_token`.
+	/// See https://continuwuity.org/authentication/internal#registration for more
+	/// details on the available registration modes.
 	#[serde(default = "true_fn")]
 	pub allow_registration: bool,
 
