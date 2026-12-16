@@ -842,9 +842,9 @@ pub struct Config {
 	/// allows scripted bots and other malicious actors to sign up en masse and
 	/// conduct attacks using your infrastructure.
 	///
-	/// DO NOT ENABLE THIS SETTING ANYWHERE IN YOUR PRODUCTION SERVER. Using this in
-	/// combination with `suspend_on_register` set to true is **not** an alternative,
-	/// as suspended accounts can still propagate some abuse.
+	/// DO NOT ENABLE THIS SETTING ANYWHERE IN YOUR PRODUCTION SERVER. Using
+	/// this in combination with `suspend_on_register` set to true is **not** an
+	/// alternative, as suspended accounts can still propagate some abuse.
 	#[serde(default)]
 	pub yes_i_am_very_very_sure_i_want_an_open_registration_server_prone_to_abuse: bool,
 
