@@ -1,11 +1,7 @@
-use std::{
-	collections::BTreeMap,
-	fmt::Write,
-	sync::{Arc, Weak},
-};
+use std::{fmt::Write, sync::Arc};
 
 use async_trait::async_trait;
-use conduwuit::{Result, SyncRwLock};
+use conduwuit::Result;
 
 /// Abstract interface for a Service
 #[async_trait]
@@ -38,8 +34,3 @@ pub(crate) trait Service: Send + Sync {
 	/// starvation.
 	fn unconstrained(&self) -> bool { false }
 }
-
-pub(crate) type Map = SyncRwLock<MapType>;
-pub(crate) type MapType = BTreeMap<MapKey, MapVal>;
-pub(crate) type MapVal = Weak<dyn Service>;
-pub(crate) type MapKey = String;

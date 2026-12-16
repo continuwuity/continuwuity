@@ -1,7 +1,7 @@
-use std::{collections::BTreeMap, sync::Arc};
+use std::sync::{Arc, Weak};
 
 use conduwuit::{
-	Result, Server, SyncRwLock, debug, debug_info, error, info, trace, utils::stream::IterStream,
+	Result, Server, debug, debug_info, error, info, trace, utils::stream::IterStream,
 };
 use database::Database;
 use futures::{Stream, StreamExt, TryStreamExt};
@@ -9,12 +9,9 @@ use tokio::sync::Mutex;
 
 use crate::{
 	account_data, admin, announcements, antispam, appservice, client, config, emergency,
-	federation, firstrun, globals, key_backups, mailer,
-	manager::Manager,
-	media, moderation, oauth, oidc, presence, pusher, registration_tokens, rendezvous, rooms,
-	sending, server_keys,
-	service::{Map, Service},
-	sync, threepid, transactions, uiaa, users,
+	federation, firstrun, globals, key_backups, mailer, manager::Manager, media, moderation,
+	oauth, oidc, presence, pusher, registration_tokens, rendezvous, rooms, sending, server_keys,
+	service::Service, sync, threepid, transactions, uiaa, users,
 };
 
 pub struct Services {
@@ -49,7 +46,7 @@ pub struct Services {
 	pub antispam: Arc<antispam::Service>,
 
 	manager: Mutex<Option<Arc<Manager>>>,
-	pub(crate) service: Arc<Map>,
+	pub(crate) lifecycle: Arc<[Weak<dyn Service>]>,
 	pub server: Arc<Server>,
 	pub db: Arc<Database>,
 }
@@ -58,11 +55,13 @@ impl Services {
 	#[allow(clippy::cognitive_complexity)]
 	pub async fn build(server: Arc<Server>) -> Result<Arc<Self>> {
 		let db = Database::open(&server).await?;
-		let service: Arc<Map> = Arc::new(SyncRwLock::new(BTreeMap::new()));
+		let mut lifecycle: Vec<Weak<dyn Service>> = Vec::new();
 		macro_rules! register {
 			($expr:expr) => {{
 				let built = $expr?;
-				add_service(&service, built.clone());
+				let s: Arc<dyn Service> = built.clone();
+				trace!("built service #{}: {:?}", lifecycle.len(), s.name());
+				lifecycle.push(Arc::downgrade(&s));
 				built
 			}};
 		}
@@ -477,7 +476,7 @@ impl Services {
 			antispam,
 
 			manager: Mutex::new(None),
-			service,
+			lifecycle: lifecycle.into(),
 			server,
 			db,
 		});
@@ -563,31 +562,19 @@ impl Services {
 
 	fn interrupt(&self) {
 		debug!("Interrupting services...");
-		for (name, service) in self.service.read().iter() {
-			if let Some(service) = service.upgrade() {
-				trace!("Interrupting {name}");
-				service.interrupt();
-			}
+		for service in self.lifecycle.iter().filter_map(Weak::upgrade) {
+			trace!("Interrupting {}", service.name());
+			service.interrupt();
 		}
 	}
 
-	/// Iterate from snapshot of the services map
+	/// Iterate over lifecycle services
 	fn services(&self) -> impl Stream<Item = Arc<dyn Service>> + Send {
-		self.service
-			.read()
-			.values()
-			.filter_map(std::sync::Weak::upgrade)
+		self.lifecycle
+			.iter()
+			.filter_map(Weak::upgrade)
 			.collect::<Vec<_>>()
 			.into_iter()
 			.stream()
 	}
-}
-
-#[allow(clippy::needless_pass_by_value)]
-fn add_service(map: &Arc<Map>, s: Arc<dyn Service>) {
-	let name = s.name();
-	let len = map.read().len();
-
-	trace!("built service #{len}: {name:?}");
-	map.write().insert(name.to_owned(), Arc::downgrade(&s));
 }

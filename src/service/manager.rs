@@ -1,4 +1,8 @@
-use std::{panic::AssertUnwindSafe, sync::Arc, time::Duration};
+use std::{
+	panic::AssertUnwindSafe,
+	sync::{Arc, Weak},
+	time::Duration,
+};
 
 use conduwuit::{Err, Error, Result, Server, debug, debug_warn, error, trace, utils::time, warn};
 use futures::{FutureExt, TryFutureExt};
@@ -8,13 +12,13 @@ use tokio::{
 	time::sleep,
 };
 
-use crate::{Services, service, service::Service};
+use crate::{Services, service::Service};
 
 pub(crate) struct Manager {
 	manager: Mutex<Option<JoinHandle<Result<()>>>>,
 	workers: Mutex<Workers>,
 	server: Arc<Server>,
-	service: Arc<service::Map>,
+	services: Arc<[Weak<dyn Service>]>,
 }
 
 type Workers = JoinSet<WorkerResult>;
@@ -29,7 +33,7 @@ impl Manager {
 			manager: Mutex::new(None),
 			workers: Mutex::new(JoinSet::new()),
 			server: services.server.clone(),
-			service: services.service.clone(),
+			services: services.lifecycle.clone(),
 		})
 	}
 
@@ -53,13 +57,10 @@ impl Manager {
 				.spawn(async move { self_.worker().await }),
 		);
 
-		// we can't hold the lock during the iteration with start_worker so the
-		// values are snapshotted here
 		let services: Vec<Arc<dyn Service>> = self
-			.service
-			.read()
-			.values()
-			.map(std::sync::Weak::upgrade)
+			.services
+			.iter()
+			.map(Weak::upgrade)
 			.map(|arc| arc.expect("services available for manager startup"))
 			.collect();
 
