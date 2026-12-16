@@ -2,12 +2,13 @@ mod admin;
 mod build_info;
 mod config;
 mod debug;
+mod deps;
 mod refutable;
 mod utils;
 
 use proc_macro::TokenStream;
 use syn::{
-	Error, Item, ItemEnum, ItemFn, ItemStruct, Meta,
+	DeriveInput, Error, Item, ItemEnum, ItemFn, ItemStruct, Meta,
 	parse::{Parse, Parser},
 	parse_macro_input,
 };
@@ -32,6 +33,14 @@ pub fn refutable(args: TokenStream, input: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn config_example_generator(args: TokenStream, input: TokenStream) -> TokenStream {
 	attribute_macro::<ItemStruct, _>(args, input, config::example_generator)
+}
+
+#[proc_macro_derive(FromDeps, attributes(from_deps))]
+pub fn from_deps(input: TokenStream) -> TokenStream {
+	let input = parse_macro_input!(input as DeriveInput);
+	deps::derive(input)
+		.unwrap_or_else(Error::into_compile_error)
+		.into()
 }
 
 #[proc_macro]
