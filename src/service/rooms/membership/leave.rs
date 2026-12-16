@@ -48,10 +48,7 @@ impl super::Service {
 			.unwrap_or(MembershipState::Leave);
 
 		if matches!(current_membership, MembershipState::Ban | MembershipState::Leave) {
-			info!(
-				?current_membership,
-				"User cannot leave the room as they are not joined, invited, or knocking on it"
-			);
+			info!(?current_membership, "User has already left or been banned from the room");
 
 			return Ok(());
 		}
@@ -69,6 +66,7 @@ impl super::Service {
 		let leave_pdu = if is_banned || is_disabled {
 			// Case 1: We aren't federating with this room, so we can't send an
 			// event to leave it.
+			info!("Room is banned or disabled, not creating a leave event");
 			None
 		} else if is_participant {
 			// Case 2: We're participating in the room and can send a
@@ -87,7 +85,7 @@ impl super::Service {
 				.await
 				.inspect_err(|err| error!("Failed to send leave event: {err}"))?;
 
-			info!("Successfully left room");
+			info!("Successfully left room locally");
 
 			// `build_and_append_pdu` will call `mark_as_left` for us, so we're
 			// done here.
@@ -106,7 +104,7 @@ impl super::Service {
 				.await;
 
 			if servers.is_empty() {
-				error!("No servers could assist with leaving the room");
+				warn!("No servers could assist with leaving the room");
 				None
 			} else {
 				match self
@@ -118,7 +116,7 @@ impl super::Service {
 						// We failed to leave remotely. We still need to mark
 						// the room as left locally, but we don't have a leave
 						// event to use for it.
-						error!("Failed to leave room remotely: {err}");
+						warn!("Failed to leave room over federation: {err}");
 						None
 					},
 				}
@@ -138,7 +136,6 @@ impl super::Service {
 	}
 
 	/// Remove a local user from a room this server is not participating in.
-	#[tracing::instrument(level = "info", skip(self))]
 	async fn leave_remote_room(
 		&self,
 		sender_user: &UserId,
@@ -146,6 +143,8 @@ impl super::Service {
 		reason: Option<String>,
 		servers: HashSet<OwnedServerName>,
 	) -> Result<Pdu> {
+		info!(?servers, "Asking candidate servers to provide a leave event");
+
 		let content = assign!(RoomMemberEventContent::new(MembershipState::Leave), { reason });
 
 		let RemoteMembershipEvent {
@@ -161,6 +160,12 @@ impl super::Service {
 				content,
 			)
 			.await?;
+
+		info!(
+			?assisting_server,
+			?leave_event_id,
+			"Asking assisting server to send leave event"
+		);
 
 		self.services
 			.sending
@@ -178,8 +183,7 @@ impl super::Service {
 			.await
 			.map_err(|err| {
 				err!(BadServerResponse(
-					"Leave-assisting server {assisting_server} failed to send leave event for \
-					 us: {err}"
+					"Assisting server {assisting_server} failed to send leave event: {err}"
 				))
 			})?;
 
@@ -187,7 +191,7 @@ impl super::Service {
 			.outlier
 			.add_pdu_outlier(&leave_event_id, &leave_event);
 
-		info!(?assisting_server, "Successfully left room remotely");
+		info!(?assisting_server, "Successfully left room over federation");
 
 		Ok(Pdu::from_id_val(&leave_event_id, leave_event)
 			.expect("should be able to build Pdu from leave event"))
@@ -195,6 +199,7 @@ impl super::Service {
 
 	/// Make a user leave all their joined rooms, rescinds knocks, forgets all
 	/// rooms, and ignores errors
+	#[tracing::instrument(skip(self), level = "info")]
 	pub async fn leave_all_rooms(&self, user_id: &UserId) {
 		let rooms_joined = self.services.state_cache.rooms_joined(user_id);
 

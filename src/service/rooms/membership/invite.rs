@@ -1,5 +1,5 @@
 use conduwuit::{
-	Err, Event, Result, err, info, metrics::KeyValue, pdu::PartialPdu,
+	Err, Event, Result, err, error, info, metrics::KeyValue, pdu::PartialPdu,
 	utils::to_canonical_object, warn,
 };
 use ruma::{
@@ -15,6 +15,7 @@ use crate::rooms::membership::RemoteSelfSignedEvent;
 impl super::Service {
 	/// Invite another user to a room. We must be a resident of the room
 	/// already.
+	#[tracing::instrument(skip(self), level = "info")]
 	pub async fn invite_to_room(
 		&self,
 		sender_user: &UserId,
@@ -55,14 +56,11 @@ impl super::Service {
 		if !self.services.users.is_admin(sender_user).await
 			&& self.services.config.block_non_admin_invites
 		{
-			info!(
-				"User {sender_user} is not an admin and attempted to send an invite to room \
-				 {room_id}"
-			);
+			info!("Invite blocked, user is not an admin");
 			return Err!(Request(Forbidden("Invites are not allowed on this server.")));
 		}
 
-		if let Err(e) = self
+		if let Err(err) = self
 			.services
 			.antispam
 			.user_may_invite(
@@ -72,10 +70,7 @@ impl super::Service {
 			)
 			.await
 		{
-			warn!(
-				"Invite from {} to {} in room {} blocked by antispam: {e:?}",
-				sender_user, recipient_user, room_id
-			);
+			warn!("Invite blocked by antispam service: {err}");
 			return Err!(Request(Forbidden("Invite blocked by antispam service.")));
 		}
 
@@ -138,6 +133,8 @@ impl super::Service {
 			// to sign our invite event.
 
 			let recipient_server = recipient_user.server_name();
+
+			info!(?recipient_server, "Requesting recipient server's signature on this invite");
 
 			let invite_room_state = self
 				.services
@@ -206,7 +203,10 @@ impl super::Service {
 		self.services
 			.timeline
 			.append_local_pdu(invite_event, invite_event_json, &state_lock)
-			.await?;
+			.await
+			.inspect_err(|err| error!("Failed to send invite: {err}"))?;
+
+		info!("Successfully sent invite");
 
 		Ok(())
 	}

@@ -72,7 +72,7 @@ pub enum LocalJoinAuth {
 
 impl super::Service {
 	/// Join a local user to a room.
-	#[tracing::instrument(skip_all, fields(%sender_user, %room_id, ?reason), level = "info")]
+	#[tracing::instrument(skip(self, additional_vias), level = "info")]
 	pub async fn join_room(
 		&self,
 		sender_user: &UserId,
@@ -97,22 +97,7 @@ impl super::Service {
 			.await
 			.unwrap_or(MembershipState::Leave);
 
-		let servers = self
-			.collect_remote_membership_vias(
-				sender_user,
-				room_id,
-				&current_membership,
-				additional_vias,
-			)
-			.await;
-
-		if !server_in_room && servers.is_empty() {
-			return Err!(Request(NotFound(
-				"No servers could be found to assist with joining this room."
-			)));
-		}
-
-		if let Err(e) = self
+		if let Err(err) = self
 			.services
 			.antispam
 			.user_may_join_room(
@@ -125,13 +110,13 @@ impl super::Service {
 			)
 			.await
 		{
-			warn!("Antispam prevented user {} from joining room {}: {}", sender_user, room_id, e);
+			warn!("Join blocked by antispam service: {err}");
 			return Err!(Request(Forbidden("You are not allowed to join this room.")));
 		}
 
 		let local_join_auth = if server_in_room {
 			Some(
-				self.can_authorize_join(sender_user, room_id, current_membership, &state_lock)
+				self.can_authorize_join(sender_user, room_id, &current_membership, &state_lock)
 					.await?,
 			)
 		} else {
@@ -156,7 +141,7 @@ impl super::Service {
 				.await
 				.inspect_err(|err| error!("Failed to join room locally: {err}"))?;
 
-			info!("Successfully joined room locally.");
+			info!("Successfully joined room locally");
 
 			return Ok(());
 		}
@@ -165,6 +150,21 @@ impl super::Service {
 
 		// If we aren't a resident of the room, or can't authorize a join
 		// locally, try to join over federation.
+
+		let servers = self
+			.collect_remote_membership_vias(
+				sender_user,
+				room_id,
+				&current_membership,
+				additional_vias,
+			)
+			.await;
+
+		if servers.is_empty() {
+			return Err!(Request(NotFound(
+				"No servers could be found to assist with joining this room."
+			)));
+		}
 
 		self.join_remote_room(sender_user, room_id, reason, servers, local_join_auth.is_some())
 			.boxed()
@@ -183,7 +183,7 @@ impl super::Service {
 		&self,
 		sender_user: &UserId,
 		room_id: &RoomId,
-		current_membership: MembershipState,
+		current_membership: &MembershipState,
 		state_lock: &RoomMutexGuard,
 	) -> Result<LocalJoinAuth> {
 		if self.services.antispam.check_all_joins() {
@@ -302,7 +302,7 @@ impl super::Service {
 		}
 	}
 
-	#[tracing::instrument(skip_all, fields(%sender_user, %room_id), name = "join_remote_room", level = "info")]
+	#[tracing::instrument(skip_all, fields(%could_not_authorize_local_join), name = "join_remote_room", level = "info")]
 	async fn join_remote_room(
 		&self,
 		sender_user: &UserId,
@@ -362,12 +362,10 @@ impl super::Service {
 				),
 			)
 			.await
-			.inspect_err(|err| {
-				error!(
-					?assisting_server,
-					?join_event_id,
-					"Assisting server failed to send join event: {err}"
-				);
+			.map_err(|err| {
+				err!(BadServerResponse(
+					"Assisting server {assisting_server} failed to send join event: {err}"
+				))
 			})?;
 
 		info!("Assisting server successfully sent join event");
@@ -657,7 +655,7 @@ impl super::Service {
 			.process_pending_join_pdus(room_id)
 			.await;
 
-		info!(?assisting_server, "Successfully join room over federation.");
+		info!(?assisting_server, "Successfully joined room over federation");
 
 		Ok(())
 	}
