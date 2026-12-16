@@ -24,6 +24,7 @@ pub(crate) struct Data {
 	readreceiptid_readreceipt: Arc<Map>,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	globals: Arc<globals::Service>,
 }
@@ -31,12 +32,13 @@ struct Services {
 pub(crate) type ReceiptItem = (OwnedUserId, u64, Raw<AnySyncEphemeralRoomEvent>);
 
 impl Data {
-	pub(crate) fn new(db: &Arc<Database>, globals: Arc<globals::Service>) -> Arc<Self> {
+	pub(crate) fn new(ctx: &crate::BuildCtx) -> Arc<Self> {
+		let db: Arc<Database> = ctx.get();
 		Arc::new(Self {
 			roomuserid_privateread: db["roomuserid_privateread"].clone(),
 			roomuserid_lastprivatereadupdate: db["roomuserid_lastprivatereadupdate"].clone(),
 			readreceiptid_readreceipt: db["readreceiptid_readreceipt"].clone(),
-			services: Services { globals },
+			services: crate::FromDeps::from_deps(ctx),
 		})
 	}
 

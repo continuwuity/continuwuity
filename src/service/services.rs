@@ -9,9 +9,12 @@ use tokio::sync::Mutex;
 
 use crate::{
 	account_data, admin, announcements, antispam, appservice, client, config, emergency,
-	federation, firstrun, globals, key_backups, mailer, manager::Manager, media, moderation,
-	oauth, oidc, presence, pusher, registration_tokens, rendezvous, rooms, sending, server_keys,
-	service::Service, sync, threepid, transactions, uiaa, users,
+	federation, firstrun, globals, key_backups, mailer,
+	manager::Manager,
+	media, moderation, oauth, oidc, presence, pusher, registration_tokens, rendezvous, rooms,
+	sending, server_keys,
+	service::{BuildCtx, FromDeps, Service},
+	sync, threepid, transactions, uiaa, users,
 };
 
 pub struct Services {
@@ -52,431 +55,115 @@ pub struct Services {
 }
 
 impl Services {
-	#[allow(clippy::cognitive_complexity)]
 	pub async fn build(server: Arc<Server>) -> Result<Arc<Self>> {
 		let db = Database::open(&server).await?;
-		let mut lifecycle: Vec<Weak<dyn Service>> = Vec::new();
-		macro_rules! register {
-			($expr:expr) => {{
-				let built = $expr?;
-				let s: Arc<dyn Service> = built.clone();
-				trace!("built service #{}: {:?}", lifecycle.len(), s.name());
-				lifecycle.push(Arc::downgrade(&s));
-				built
-			}};
-		}
+		let mut ctx = BuildCtx::new();
+		ctx.insert(server.clone());
+		ctx.insert(db.clone());
 
 		// Layer 0 (leaf services with zero service dependencies)
-		let config = register!(config::Service::build(&server));
-		let globals = register!(globals::Service::build(&server, &db));
-		let client = register!(client::Service::build(&server));
-		let mailer = register!(mailer::Service::build(&server));
-		let rendezvous = rendezvous::Service::build()?;
-		let sync = sync::Service::build()?;
-		let rooms_directory = rooms::directory::Service::build(&db)?;
-		let rooms_lazy_loading = rooms::lazy_loading::Service::build(&db)?;
-		let rooms_outlier = rooms::outlier::Service::build(&db)?;
+		ctx.register(config::Service::build(&ctx)?);
+		ctx.register(globals::Service::build(&ctx)?);
+		ctx.register(client::Service::build(&ctx)?);
+		ctx.register(mailer::Service::build(&ctx)?);
+		ctx.insert(rendezvous::Service::build()?);
+		ctx.insert(sync::Service::build()?);
+		ctx.insert(rooms::directory::Service::build(&ctx)?);
+		ctx.insert(rooms::lazy_loading::Service::build(&ctx)?);
+		ctx.insert(rooms::outlier::Service::build(&ctx)?);
 
 		// Layer 1 (depend only on Layer 0 / earlier Layer 1)
-		let rooms_short = rooms::short::Service::build(&db, globals.clone())?;
-		let rooms_metadata = rooms::metadata::Service::build(&db, rooms_short.clone())?;
-		let rooms_state_compressor = register!(rooms::state_compressor::Service::build(
-			&server,
-			&db,
-			globals.clone(),
-			rooms_short.clone(),
-		));
-		let pdu_store = rooms::timeline::Data::new(&db, rooms_short.clone());
-		let rooms_auth_chain = rooms::auth_chain::Service::build(
-			&server,
-			&db,
-			rooms_short.clone(),
-			pdu_store.clone(),
-		)?;
-		let rooms_user = rooms::user::Service::build(&db, globals.clone())?;
-		let account_data = account_data::Service::build(&db, globals.clone(), sync.clone())?;
-		let users_store = users::Data::new(&db, globals.clone(), account_data.clone());
-		let oauth_store = oauth::Data::new(&db);
-		let sending_store = sending::Data::new(&db, globals.clone());
-		let appservice_registry = appservice::Registry::new();
-		let read_receipt_store = rooms::read_receipt::Data::new(&db, globals.clone());
-		let alias_store = rooms::alias::Data::new(&db);
-		let state_store = rooms::state::Data::new(&db);
-		let state_cache_store = rooms::state_cache::Data::new(&db);
-		let threads_store = rooms::threads::Data::new(&db, pdu_store.clone());
-		let moderation = moderation::Service::build(config.clone())?;
-		let antispam = antispam::Service::build(&server, client.clone(), config.clone())?;
-		let key_backups = key_backups::Service::build(&db, globals.clone())?;
-		let threepid = threepid::Service::build(&db, config.clone(), mailer.clone())?;
-		let transactions = register!(transactions::Service::build(&db, config.clone()));
+		ctx.insert(rooms::short::Service::build(&ctx)?);
+		ctx.insert(rooms::metadata::Service::build(&ctx)?);
+		ctx.register(rooms::state_compressor::Service::build(&ctx)?);
+		ctx.insert(rooms::timeline::Data::new(&ctx));
+		ctx.insert(rooms::auth_chain::Service::build(&ctx)?);
+		ctx.insert(rooms::user::Service::build(&ctx)?);
+		ctx.insert(account_data::Service::build(&ctx)?);
+		ctx.insert(users::Data::new(&ctx));
+		ctx.insert(oauth::Data::new(&ctx));
+		ctx.insert(sending::Data::new(&ctx));
+		ctx.insert(appservice::Registry::new());
+		ctx.insert(rooms::read_receipt::Data::new(&ctx));
+		ctx.insert(rooms::alias::Data::new(&ctx));
+		ctx.insert(rooms::state::Data::new(&ctx));
+		ctx.insert(rooms::state_cache::Data::new(&ctx));
+		ctx.insert(rooms::threads::Data::new(&ctx));
+		ctx.insert(moderation::Service::build(&ctx)?);
+		ctx.insert(antispam::Service::build(&ctx)?);
+		ctx.insert(key_backups::Service::build(&ctx)?);
+		ctx.insert(threepid::Service::build(&ctx)?);
+		ctx.register(transactions::Service::build(&ctx)?);
 
 		let (keypair, verify_keys) = server_keys::keypair::init(&db)?;
-		let federation = register!(federation::Service::build(
-			&server,
-			client.clone(),
-			moderation.clone(),
-			keypair.clone(),
-		));
-		let server_keys = register!(server_keys::Service::build(
-			&server,
-			&db,
-			globals.clone(),
-			federation.clone(),
-			keypair,
-			verify_keys,
-		));
+		ctx.insert(keypair);
+		ctx.register(federation::Service::build(&ctx)?);
+		ctx.register(server_keys::Service::build(&ctx, verify_keys)?);
 
-		let media = register!(media::Service::build(
-			&server,
-			&db,
-			client.clone(),
-			globals.clone(),
-			federation.clone(),
-			moderation.clone(),
-		));
-		let rooms_state_accessor = rooms::state_accessor::Service::build(
-			rooms_short.clone(),
-			state_store.clone(),
-			state_cache_store.clone(),
-			rooms_state_compressor.clone(),
-			pdu_store.clone(),
-		)?;
-		let rooms_state_cache = rooms::state_cache::Service::build(
-			state_cache_store,
-			account_data.clone(),
-			config.clone(),
-			globals.clone(),
-			rooms_metadata.clone(),
-			rooms_state_accessor.clone(),
-			users_store.clone(),
-		)?;
-		let rooms_pdu_metadata = rooms::pdu_metadata::Service::build(
-			&server,
-			&db,
-			rooms_short.clone(),
-			rooms_state_accessor.clone(),
-			threads_store.clone(),
-			pdu_store.clone(),
-			users_store.clone(),
-		)?;
-		let rooms_state = register!(rooms::state::Service::build(
-			state_store.clone(),
-			rooms_auth_chain.clone(),
-			globals.clone(),
-			rooms_pdu_metadata.clone(),
-			rooms_short.clone(),
-			rooms_state_cache.clone(),
-			rooms_state_accessor.clone(),
-			rooms_state_compressor.clone(),
-			sync.clone(),
-			pdu_store.clone(),
-		));
-		let pusher = pusher::Service::build(
-			&server,
-			&db,
-			globals.clone(),
-			account_data.clone(),
-			client.clone(),
-			config.clone(),
-			rooms_state_accessor.clone(),
-			rooms_state_cache.clone(),
-			users_store.clone(),
-			sending_store.clone(),
-		)?;
-		let rooms_threads = rooms::threads::Service::build(
-			threads_store,
-			rooms_short.clone(),
-			rooms_pdu_metadata.clone(),
-			rooms_state_accessor.clone(),
-			pdu_store.clone(),
-		)?;
-		let rooms_search = rooms::search::Service::build(
-			&db,
-			rooms_short.clone(),
-			rooms_state_accessor.clone(),
-			rooms_pdu_metadata.clone(),
-			pdu_store.clone(),
-		)?;
-		let sending = register!(sending::Service::build(
-			&server,
-			sending_store.clone(),
-			alias_store.clone(),
-			client.clone(),
-			globals.clone(),
-			rooms_state_cache.clone(),
-			rooms_user.clone(),
-			users_store.clone(),
-			read_receipt_store.clone(),
-			pdu_store.clone(),
-			account_data.clone(),
-			appservice_registry.clone(),
-			pusher.clone(),
-			federation.clone(),
-		));
-		let rooms_read_receipt = rooms::read_receipt::Service::build(
-			read_receipt_store,
-			sending.clone(),
-			rooms_short.clone(),
-			rooms_state_cache.clone(),
-			sync.clone(),
-			pdu_store.clone(),
-		)?;
-		let presence = register!(presence::Service::build(
-			&server,
-			&db,
-			globals.clone(),
-			users_store.clone(),
-			account_data.clone(),
-			federation.clone(),
-			sending.clone(),
-			rooms_state_accessor.clone(),
-			rooms_state_cache.clone(),
-			config.clone(),
-		));
-		let (admin_handle, admin_receiver) = admin::Handle::new(
-			&server,
-			alias_store.clone(),
-			globals.clone(),
-			rooms_state_cache.clone(),
-		);
-		let rooms_alias = rooms::alias::Service::build(
-			alias_store,
-			admin_handle.clone(),
-			appservice_registry.clone(),
-			globals.clone(),
-			federation.clone(),
-			sending.clone(),
-			rooms_state_accessor.clone(),
-			rooms_state_cache.clone(),
-		)?;
-		let rooms_timeline = register!(rooms::timeline::Service::build(
-			&server,
-			pdu_store,
-			account_data.clone(),
-			appservice_registry.clone(),
-			admin_handle.clone(),
-			rooms_alias.clone(),
-			config.clone(),
-			globals.clone(),
-			rooms_pdu_metadata.clone(),
-			pusher.clone(),
-			rooms_read_receipt.clone(),
-			rooms_search.clone(),
-			federation.clone(),
-			sending.clone(),
-			server_keys.clone(),
-			rooms_short.clone(),
-			rooms_state.clone(),
-			rooms_state_accessor.clone(),
-			rooms_state_compressor.clone(),
-			rooms_state_cache.clone(),
-			sync.clone(),
-			rooms_threads.clone(),
-			rooms_user.clone(),
-			users_store.clone(),
-		));
-		let rooms_event_handler = register!(rooms::event_handler::Service::build(
-			&server,
-			globals.clone(),
-			federation.clone(),
-			rooms_auth_chain.clone(),
-			rooms_metadata.clone(),
-			rooms_outlier.clone(),
-			rooms_pdu_metadata.clone(),
-			server_keys.clone(),
-			rooms_short.clone(),
-			rooms_state.clone(),
-			rooms_state_cache.clone(),
-			rooms_state_accessor.clone(),
-			rooms_timeline.clone(),
-		));
-		let rooms_membership = rooms::membership::Service::build(
-			&server,
-			&db,
-			antispam.clone(),
-			rooms_event_handler.clone(),
-			globals.clone(),
-			rooms_metadata.clone(),
-			rooms_outlier.clone(),
-			rooms_pdu_metadata.clone(),
-			federation.clone(),
-			server_keys.clone(),
-			rooms_short.clone(),
-			rooms_state.clone(),
-			rooms_state_accessor.clone(),
-			rooms_state_cache.clone(),
-			rooms_state_compressor.clone(),
-			sync.clone(),
-			rooms_timeline.clone(),
-			users_store.clone(),
-		)?;
-		let rooms_delayed_events = register!(rooms::delayed_events::Service::build(
-			&server,
-			&db,
-			config.clone(),
-			rooms_state.clone(),
-			rooms_timeline.clone(),
-			transactions.clone(),
-			users_store.clone(),
-		));
-		let admin = register!(admin::Service::build(
-			&server,
-			admin_handle,
-			admin_receiver,
-			config.clone(),
-			globals.clone(),
-			rooms_timeline.clone(),
-			rooms_state.clone(),
-			rooms_state_cache.clone(),
-			rooms_state_accessor.clone(),
-			account_data.clone(),
-			media.clone(),
-		));
-		let firstrun = register!(firstrun::Service::build(
-			config.clone(),
-			users_store.clone(),
-			globals.clone(),
-			admin.clone(),
-		));
-		let registration_tokens =
-			registration_tokens::Service::build(&server, &db, config.clone(), firstrun.clone())?;
-		let users = users::Service::build(
-			users_store,
-			account_data.clone(),
-			admin.clone(),
-			rooms_alias.clone(),
-			appservice_registry.clone(),
-			config.clone(),
-			rooms_delayed_events.clone(),
-			firstrun.clone(),
-			globals.clone(),
-			rooms_membership.clone(),
-			oauth_store.clone(),
-			presence.clone(),
-			rooms_state.clone(),
-			rooms_state_accessor.clone(),
-			rooms_state_cache.clone(),
-			sync.clone(),
-			threepid.clone(),
-			rooms_timeline.clone(),
-		)?;
-		let appservice = register!(appservice::Service::build(
-			&db,
-			appservice_registry,
-			globals.clone(),
-			sending_store,
-			users.clone(),
-		));
-		let oauth =
-			oauth::Service::build(oauth_store, admin.clone(), users.clone(), config.clone())?;
-		let announcements = register!(announcements::Service::build(
-			&server,
-			&db,
-			admin.clone(),
-			client.clone(),
-			globals.clone(),
-		));
-		let emergency = register!(emergency::Service::build(
-			account_data.clone(),
-			config.clone(),
-			globals.clone(),
-			users.clone(),
-		));
-		let oidc = register!(oidc::Service::build(
-			&server,
-			&db,
-			&client,
-			config.clone(),
-			globals.clone(),
-			media.clone(),
-			threepid.clone(),
-			users.clone(),
-		));
-		let uiaa = uiaa::Service::build(
-			config.clone(),
-			client.clone(),
-			firstrun.clone(),
-			globals.clone(),
-			oauth.clone(),
-			registration_tokens.clone(),
-			threepid.clone(),
-			users.clone(),
-		)?;
-		let rooms_summary = rooms::summary::Service::build(
-			rooms_event_handler.clone(),
-			globals.clone(),
-			rooms_membership.clone(),
-			federation.clone(),
-			state_store,
-			rooms_state_accessor.clone(),
-			rooms_state_cache.clone(),
-			rooms_timeline.clone(),
-		)?;
-		let rooms_typing = rooms::typing::Service::build(
-			&server,
-			globals.clone(),
-			sending.clone(),
-			rooms_state_cache.clone(),
-			sync.clone(),
-			users.clone(),
-		)?;
+		ctx.register(media::Service::build(&ctx)?);
+		ctx.insert(rooms::state_accessor::Service::build(&ctx)?);
+		ctx.insert(rooms::state_cache::Service::build(&ctx)?);
+		ctx.insert(rooms::pdu_metadata::Service::build(&ctx)?);
+		ctx.register(rooms::state::Service::build(&ctx)?);
+		ctx.insert(pusher::Service::build(&ctx)?);
+		ctx.insert(rooms::threads::Service::build(&ctx)?);
+		ctx.insert(rooms::search::Service::build(&ctx)?);
+		ctx.register(sending::Service::build(&ctx)?);
+		ctx.insert(rooms::read_receipt::Service::build(&ctx)?);
+		ctx.register(presence::Service::build(&ctx)?);
+		let (admin_handle, admin_receiver) = admin::Handle::new(&ctx);
+		ctx.insert(admin_handle);
+		ctx.insert(rooms::alias::Service::build(&ctx)?);
+		ctx.register(rooms::timeline::Service::build(&ctx)?);
+		ctx.register(rooms::event_handler::Service::build(&ctx)?);
+		ctx.insert(rooms::membership::Service::build(&ctx)?);
+		ctx.register(rooms::delayed_events::Service::build(&ctx)?);
+		ctx.register(admin::Service::build(&ctx, admin_receiver)?);
+		ctx.register(firstrun::Service::build(&ctx)?);
+		ctx.insert(registration_tokens::Service::build(&ctx)?);
+		ctx.insert(users::Service::build(&ctx)?);
+		ctx.register(appservice::Service::build(&ctx)?);
+		ctx.insert(oauth::Service::build(&ctx)?);
+		ctx.register(announcements::Service::build(&ctx)?);
+		ctx.register(emergency::Service::build(&ctx)?);
+		ctx.register(oidc::Service::build(&ctx)?);
+		ctx.insert(uiaa::Service::build(&ctx)?);
+		ctx.insert(rooms::summary::Service::build(&ctx)?);
+		ctx.insert(rooms::typing::Service::build(&ctx)?);
 
 		let services = Arc::new(Self {
-			firstrun,
-			account_data,
-			admin,
-			appservice,
-			client,
-			config,
-			emergency,
-			globals,
-			key_backups,
-			media,
-			oauth,
-			oidc,
-			mailer,
-			presence,
-			pusher,
-			registration_tokens,
-			rendezvous,
-			rooms: rooms::Service {
-				alias: rooms_alias,
-				auth_chain: rooms_auth_chain,
-				delayed_events: rooms_delayed_events,
-				directory: rooms_directory,
-				event_handler: rooms_event_handler,
-				lazy_loading: rooms_lazy_loading,
-				membership: rooms_membership,
-				metadata: rooms_metadata,
-				outlier: rooms_outlier,
-				pdu_metadata: rooms_pdu_metadata,
-				read_receipt: rooms_read_receipt,
-				search: rooms_search,
-				short: rooms_short,
-				state: rooms_state,
-				state_accessor: rooms_state_accessor,
-				state_cache: rooms_state_cache,
-				state_compressor: rooms_state_compressor,
-				summary: rooms_summary,
-				threads: rooms_threads,
-				timeline: rooms_timeline,
-				typing: rooms_typing,
-				user: rooms_user,
-			},
-			federation,
-			sending,
-			server_keys,
-			sync,
-			threepid,
-			transactions,
-			uiaa,
-			users,
-			moderation,
-			announcements,
-			antispam,
+			firstrun: ctx.get(),
+			account_data: ctx.get(),
+			admin: ctx.get(),
+			appservice: ctx.get(),
+			client: ctx.get(),
+			config: ctx.get(),
+			emergency: ctx.get(),
+			globals: ctx.get(),
+			key_backups: ctx.get(),
+			media: ctx.get(),
+			oauth: ctx.get(),
+			oidc: ctx.get(),
+			mailer: ctx.get(),
+			presence: ctx.get(),
+			pusher: ctx.get(),
+			registration_tokens: ctx.get(),
+			rendezvous: ctx.get(),
+			rooms: rooms::Service::from_deps(&ctx),
+			federation: ctx.get(),
+			sending: ctx.get(),
+			server_keys: ctx.get(),
+			sync: ctx.get(),
+			threepid: ctx.get(),
+			transactions: ctx.get(),
+			uiaa: ctx.get(),
+			users: ctx.get(),
+			moderation: ctx.get(),
+			announcements: ctx.get(),
+			antispam: ctx.get(),
 
 			manager: Mutex::new(None),
-			lifecycle: lifecycle.into(),
+			lifecycle: ctx.into_lifecycle(),
 			server,
 			db,
 		});

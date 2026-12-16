@@ -54,11 +54,12 @@ impl crate::Service for Service {
 }
 
 impl Service {
-	pub(crate) fn build(server: &Arc<Server>) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+		let server: Arc<Server> = ctx.get();
 		let config = &server.config;
 
 		// Regular DNS resolver
-		let tokio_dns_resolver = get_dns_resolver(server)?;
+		let tokio_dns_resolver = get_dns_resolver(&server)?;
 
 		let cidr_range_denylist: Arc<[_]> = Arc::from(
 			config

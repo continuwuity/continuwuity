@@ -25,19 +25,21 @@ struct Data {
 	backupkeyid_backup: Arc<Map>,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	globals: Arc<globals::Service>,
 }
 
 impl Service {
-	pub(crate) fn build(db: &Arc<Database>, globals: Arc<globals::Service>) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+		let db: Arc<Database> = ctx.get();
 		Ok(Arc::new(Self {
 			db: Data {
 				backupid_algorithm: db["backupid_algorithm"].clone(),
 				backupid_etag: db["backupid_etag"].clone(),
 				backupkeyid_backup: db["backupkeyid_backup"].clone(),
 			},
-			services: Services { globals },
+			services: crate::FromDeps::from_deps(ctx),
 		}))
 	}
 

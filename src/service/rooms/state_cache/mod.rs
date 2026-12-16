@@ -33,6 +33,7 @@ pub struct Service {
 	db: Arc<Data>,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	account_data: Arc<account_data::Service>,
 	config: Arc<config::Service>,
@@ -46,26 +47,11 @@ type AppServiceInRoomCache = SyncRwLock<HashMap<OwnedRoomId, HashMap<String, boo
 type StrippedStateEventItem = (OwnedRoomId, Vec<Raw<AnyStrippedStateEvent>>);
 
 impl Service {
-	pub(crate) fn build(
-		db: Arc<Data>,
-		account_data: Arc<account_data::Service>,
-		config: Arc<config::Service>,
-		globals: Arc<globals::Service>,
-		metadata: Arc<rooms::metadata::Service>,
-		state_accessor: Arc<rooms::state_accessor::Service>,
-		users: Arc<users::Data>,
-	) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
 		Ok(Arc::new(Self {
 			appservice_in_room_cache: SyncRwLock::new(HashMap::new()),
-			services: Services {
-				account_data,
-				config,
-				globals,
-				metadata,
-				state_accessor,
-				users,
-			},
-			db,
+			services: crate::FromDeps::from_deps(ctx),
+			db: ctx.get(),
 		}))
 	}
 

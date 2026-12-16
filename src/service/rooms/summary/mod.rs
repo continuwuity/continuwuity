@@ -39,6 +39,7 @@ pub struct Service {
 	services: Services,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	event_handler: Arc<rooms::event_handler::Service>,
 	globals: Arc<globals::Service>,
@@ -78,28 +79,9 @@ pub struct RoomStrippedState {
 }
 
 impl Service {
-	#[allow(clippy::too_many_arguments)]
-	pub(crate) fn build(
-		event_handler: Arc<rooms::event_handler::Service>,
-		globals: Arc<globals::Service>,
-		membership: Arc<rooms::membership::Service>,
-		federation: Arc<federation::Service>,
-		state: Arc<rooms::state::Data>,
-		state_accessor: Arc<rooms::state_accessor::Service>,
-		state_cache: Arc<rooms::state_cache::Service>,
-		timeline: Arc<rooms::timeline::Service>,
-	) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
 		Ok(Arc::new(Self {
-			services: Services {
-				event_handler,
-				globals,
-				membership,
-				federation,
-				state,
-				state_accessor,
-				state_cache,
-				timeline,
-			},
+			services: crate::FromDeps::from_deps(ctx),
 		}))
 	}
 

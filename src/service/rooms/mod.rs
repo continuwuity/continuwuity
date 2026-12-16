@@ -23,6 +23,7 @@ pub mod user;
 
 use std::sync::Arc;
 
+#[derive(conduwuit_macros::FromDeps)]
 pub struct Service {
 	pub alias: Arc<alias::Service>,
 	pub auth_chain: Arc<auth_chain::Service>,

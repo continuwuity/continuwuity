@@ -14,7 +14,8 @@ struct Data {
 }
 
 impl Service {
-	pub(crate) fn build(db: &Arc<Database>) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+		let db: Arc<Database> = ctx.get();
 		Ok(Arc::new(Self {
 			db: Data {
 				publicroomids: db["publicroomids"].clone(),

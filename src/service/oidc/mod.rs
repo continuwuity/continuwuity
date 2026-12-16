@@ -49,6 +49,7 @@ struct Data {
 	openidsubject_localpart: Arc<Map>,
 	openidsubjectprofilefield_url: Arc<Map>,
 }
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	config: Arc<config::Service>,
 	globals: Arc<globals::Service>,
@@ -152,19 +153,12 @@ impl Service {
 	const SERVER_MISCONFIGURED: &str =
 		"Identity server is misconfigured. Contact your homeserver's administrator.";
 
-	#[allow(clippy::too_many_arguments)]
-	pub(crate) fn build(
-		server: &Arc<Server>,
-		db: &Arc<Database>,
-		client: &Arc<client::Service>,
-		config: Arc<config::Service>,
-		globals: Arc<globals::Service>,
-		media: Arc<media::Service>,
-		threepid: Arc<threepid::Service>,
-		users: Arc<users::Service>,
-	) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+		let server: Arc<Server> = ctx.get();
+		let db: Arc<Database> = ctx.get();
+		let client: Arc<client::Service> = ctx.get();
 		Ok(Arc::new(Self {
-			services: Services { config, globals, media, threepid, users },
+			services: crate::FromDeps::from_deps(ctx),
 			runtime: server.runtime().clone(),
 			db: Data {
 				openidsubject_localpart: db["openidsubject_localpart"].clone(),

@@ -35,19 +35,17 @@ struct Data {
 	roomusertype_roomuserdataid: Arc<Map>,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	globals: Arc<globals::Service>,
 	sync: Arc<sync::Service>,
 }
 
 impl Service {
-	pub(crate) fn build(
-		db: &Arc<Database>,
-		globals: Arc<globals::Service>,
-		sync: Arc<sync::Service>,
-	) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+		let db: Arc<Database> = ctx.get();
 		Ok(Arc::new(Self {
-			services: Services { globals, sync },
+			services: crate::FromDeps::from_deps(ctx),
 			db: Data {
 				roomuserdataid_accountdata: db["roomuserdataid_accountdata"].clone(),
 				roomusertype_roomuserdataid: db["roomusertype_roomuserdataid"].clone(),

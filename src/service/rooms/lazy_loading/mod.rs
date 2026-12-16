@@ -43,11 +43,12 @@ pub type MemberSet = HashSet<OwnedUserId>;
 type Key<'a> = (&'a UserId, Option<&'a DeviceId>, &'a RoomId, &'a UserId);
 
 impl Service {
-	pub(crate) fn build(db: &Arc<Database>) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+		let db: Arc<Database> = ctx.get();
 		Ok(Arc::new(Self {
 			db: Data {
 				lazyloadedids: db["lazyloadedids"].clone(),
-				db: db.clone(),
+				db,
 			},
 		}))
 	}

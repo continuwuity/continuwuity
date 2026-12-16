@@ -27,6 +27,7 @@ pub struct Service {
 	db: Data,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	short: Arc<rooms::short::Service>,
 	timeline: Arc<rooms::timeline::Data>,
@@ -35,15 +36,12 @@ struct Services {
 type Bucket<'a> = BTreeSet<(u64, &'a EventId)>;
 
 impl Service {
-	pub(crate) fn build(
-		server: &Arc<Server>,
-		db: &Arc<Database>,
-		short: Arc<rooms::short::Service>,
-		timeline: Arc<rooms::timeline::Data>,
-	) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+		let server: Arc<Server> = ctx.get();
+		let db: Arc<Database> = ctx.get();
 		Ok(Arc::new(Self {
-			services: Services { short, timeline },
-			db: Data::new(server, db),
+			services: crate::FromDeps::from_deps(ctx),
+			db: Data::new(&server, &db),
 		}))
 	}
 

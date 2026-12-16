@@ -28,6 +28,7 @@ pub struct Service {
 	services: Services,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	globals: Arc<globals::Service>,
 	short: Arc<rooms::short::Service>,
@@ -99,12 +100,9 @@ impl crate::Service for Service {
 }
 
 impl Service {
-	pub(crate) fn build(
-		server: &Arc<Server>,
-		db: &Arc<Database>,
-		globals: Arc<globals::Service>,
-		short: Arc<rooms::short::Service>,
-	) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+		let server: Arc<Server> = ctx.get();
+		let db: Arc<Database> = ctx.get();
 		let config = &server.config;
 		let cache_capacity =
 			f64::from(config.stateinfo_cache_capacity) * config.cache_capacity_modifier;
@@ -114,7 +112,7 @@ impl Service {
 				shortstatehash_statediff: db["shortstatehash_statediff"].clone(),
 				roomid_shortstatehash: db["roomid_shortstatehash"].clone(),
 			},
-			services: Services { globals, short },
+			services: crate::FromDeps::from_deps(ctx),
 		}))
 	}
 

@@ -25,18 +25,20 @@ pub struct Data {
 	services: Services,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	globals: Arc<globals::Service>,
 }
 
 impl Data {
-	pub(crate) fn new(db: &Arc<Database>, globals: Arc<globals::Service>) -> Arc<Self> {
+	pub(crate) fn new(ctx: &crate::BuildCtx) -> Arc<Self> {
+		let db: Arc<Database> = ctx.get();
 		Arc::new(Self {
 			servercurrentevent_data: db["servercurrentevent_data"].clone(),
 			servernameevent_data: db["servernameevent_data"].clone(),
 			servername_educount: db["servername_educount"].clone(),
-			db: db.clone(),
-			services: Services { globals },
+			db,
+			services: crate::FromDeps::from_deps(ctx),
 		})
 	}
 

@@ -17,18 +17,13 @@ pub(crate) struct Handle {
 }
 
 impl Handle {
-	pub(crate) fn new(
-		server: &Arc<Server>,
-		alias: Arc<rooms::alias::Data>,
-		globals: Arc<globals::Service>,
-		state_cache: Arc<rooms::state_cache::Service>,
-	) -> (Arc<Self>, Receiver<CommandInput>) {
+	pub(crate) fn new(ctx: &crate::BuildCtx) -> (Arc<Self>, Receiver<CommandInput>) {
 		let (sender, receiver) = loole::bounded(COMMAND_QUEUE_LIMIT);
 		let handle = Arc::new(Self {
-			server: server.clone(),
-			alias,
-			globals,
-			state_cache,
+			server: ctx.get(),
+			alias: ctx.get(),
+			globals: ctx.get(),
+			state_cache: ctx.get(),
 			sender,
 		});
 		(handle, receiver)

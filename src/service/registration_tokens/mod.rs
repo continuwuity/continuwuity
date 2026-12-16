@@ -23,6 +23,7 @@ pub struct Service {
 	registration_tokens_from_file: Vec<String>,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	config: Arc<config::Service>,
 	firstrun: Arc<firstrun::Service>,
@@ -74,12 +75,9 @@ impl std::fmt::Display for ValidTokenSource {
 impl Service {
 	const RANDOM_TOKEN_LENGTH: usize = 16;
 
-	pub(crate) fn build(
-		server: &Arc<Server>,
-		db: &Arc<Database>,
-		config: Arc<config::Service>,
-		firstrun: Arc<firstrun::Service>,
-	) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+		let server: Arc<Server> = ctx.get();
+		let db: Arc<Database> = ctx.get();
 		let registration_tokens_from_file = server
 			.config
 			.registration_token_file
@@ -100,8 +98,8 @@ impl Service {
 			})?;
 
 		Ok(Arc::new(Self {
-			db: Data::new(db),
-			services: Services { config, firstrun },
+			db: Data::new(&db),
+			services: crate::FromDeps::from_deps(ctx),
 			registration_tokens_from_file,
 		}))
 	}

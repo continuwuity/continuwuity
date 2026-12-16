@@ -38,8 +38,8 @@ impl Deref for Service {
 }
 
 impl Service {
-	pub(crate) fn build(server: &Arc<Server>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self { server: server.clone() }))
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self { server: ctx.get() }))
 	}
 
 	/// Get the registration token set in the config file, if it exists.

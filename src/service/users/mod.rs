@@ -53,6 +53,7 @@ pub struct Service {
 	db: Arc<Data>,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	account_data: Arc<account_data::Service>,
 	admin: Arc<admin::Service>,
@@ -74,48 +75,10 @@ struct Services {
 }
 
 impl Service {
-	#[allow(clippy::too_many_arguments)]
-	pub(crate) fn build(
-		db: Arc<Data>,
-		account_data: Arc<account_data::Service>,
-		admin: Arc<admin::Service>,
-		alias: Arc<alias::Service>,
-		appservice: Arc<appservice::Registry>,
-		config: Arc<config::Service>,
-		delayed_events: Arc<rooms::delayed_events::Service>,
-		firstrun: Arc<firstrun::Service>,
-		globals: Arc<globals::Service>,
-		membership: Arc<membership::Service>,
-		oauth: Arc<oauth::Data>,
-		presence: Arc<presence::Service>,
-		state: Arc<rooms::state::Service>,
-		state_accessor: Arc<rooms::state_accessor::Service>,
-		state_cache: Arc<rooms::state_cache::Service>,
-		sync: Arc<sync::Service>,
-		threepid: Arc<threepid::Service>,
-		timeline: Arc<rooms::timeline::Service>,
-	) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
 		Ok(Arc::new(Self {
-			services: Services {
-				account_data,
-				admin,
-				alias,
-				appservice,
-				config,
-				delayed_events,
-				firstrun,
-				globals,
-				membership,
-				oauth,
-				presence,
-				state,
-				state_accessor,
-				state_cache,
-				sync,
-				threepid,
-				timeline,
-			},
-			db,
+			services: crate::FromDeps::from_deps(ctx),
+			db: ctx.get(),
 		}))
 	}
 }

@@ -41,6 +41,7 @@ pub struct Service {
 	first_account_token: String,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	config: Arc<config::Service>,
 	users: Arc<users::Data>,
@@ -78,14 +79,9 @@ impl crate::Service for Service {
 }
 
 impl Service {
-	pub(crate) fn build(
-		config: Arc<config::Service>,
-		users: Arc<users::Data>,
-		globals: Arc<globals::Service>,
-		admin: Arc<admin::Service>,
-	) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
 		Ok(Arc::new(Self {
-			services: Services { config, users, globals, admin },
+			services: crate::FromDeps::from_deps(ctx),
 			// marker starts in an indeterminate state
 			first_run_marker: OnceLock::new(),
 			first_account_token: registration_tokens::Service::generate_token_string(),

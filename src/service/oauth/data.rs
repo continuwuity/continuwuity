@@ -23,7 +23,8 @@ pub(crate) struct Data {
 }
 
 impl Data {
-	pub(crate) fn new(db: &Arc<Database>) -> Arc<Self> {
+	pub(crate) fn new(ctx: &crate::BuildCtx) -> Arc<Self> {
+		let db: Arc<Database> = ctx.get();
 		Arc::new(Self {
 			clientid_clientmetadata: db["clientid_clientmetadata"].clone(),
 			userdeviceid_oauthsessioninfo: db["userdeviceid_oauthsessioninfo"].clone(),

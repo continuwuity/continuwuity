@@ -36,17 +36,15 @@ pub(crate) struct Data {
 	pub(super) services: DataServices,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 pub(super) struct DataServices {
 	pub(super) globals: Arc<globals::Service>,
 	pub(super) account_data: Arc<account_data::Service>,
 }
 
 impl Data {
-	pub(crate) fn new(
-		db: &Arc<Database>,
-		globals: Arc<globals::Service>,
-		account_data: Arc<account_data::Service>,
-	) -> Arc<Self> {
+	pub(crate) fn new(ctx: &crate::BuildCtx) -> Arc<Self> {
+		let db: Arc<Database> = ctx.get();
 		Arc::new(Self {
 			keychangeid_userid: db["keychangeid_userid"].clone(),
 			keyid_key: db["keyid_key"].clone(),
@@ -76,7 +74,7 @@ impl Data {
 			userid_usersigningkeyid: db["userid_usersigningkeyid"].clone(),
 			useridprofilekey_value: db["useridprofilekey_value"].clone(),
 			userdeviceid_tokenexpires: db["userdeviceid_tokenexpires"].clone(),
-			services: DataServices { globals, account_data },
+			services: crate::FromDeps::from_deps(ctx),
 		})
 	}
 }

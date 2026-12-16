@@ -36,6 +36,7 @@ pub struct Service {
 	uiaa_sessions: Mutex<HashMap<String, UiaaSession>>,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	config: Arc<config::Service>,
 	client: Arc<client::Service>,
@@ -75,28 +76,9 @@ impl FlowStatus {
 }
 
 impl Service {
-	#[allow(clippy::too_many_arguments)]
-	pub(crate) fn build(
-		config: Arc<config::Service>,
-		client: Arc<client::Service>,
-		firstrun: Arc<firstrun::Service>,
-		globals: Arc<globals::Service>,
-		oauth: Arc<oauth::Service>,
-		registration_tokens: Arc<registration_tokens::Service>,
-		threepid: Arc<threepid::Service>,
-		users: Arc<users::Service>,
-	) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
 		Ok(Arc::new(Self {
-			services: Services {
-				config,
-				client,
-				firstrun,
-				globals,
-				oauth,
-				registration_tokens,
-				threepid,
-				users,
-			},
+			services: crate::FromDeps::from_deps(ctx),
 			uiaa_sessions: Mutex::new(HashMap::new()),
 		}))
 	}

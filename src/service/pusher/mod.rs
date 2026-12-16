@@ -57,6 +57,7 @@ pub struct Service {
 	vapid: Vapid,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	server: Arc<Server>,
 	globals: Arc<globals::Service>,
@@ -77,20 +78,10 @@ struct Data {
 }
 
 impl Service {
-	#[allow(clippy::too_many_arguments)]
-	pub(crate) fn build(
-		server: &Arc<Server>,
-		db: &Arc<Database>,
-		globals: Arc<globals::Service>,
-		account_data: Arc<account_data::Service>,
-		client: Arc<client::Service>,
-		config: Arc<config::Service>,
-		state_accessor: Arc<rooms::state_accessor::Service>,
-		state_cache: Arc<rooms::state_cache::Service>,
-		users: Arc<users::Data>,
-		sending: Arc<sending::Data>,
-	) -> Result<Arc<Self>> {
-		let vapid = Vapid::init(db, server.config.webpush_vapid_contact().to_string())?;
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+		let server: Arc<Server> = ctx.get();
+		let db: Arc<Database> = ctx.get();
+		let vapid = Vapid::init(&db, server.config.webpush_vapid_contact().to_string())?;
 
 		Ok(Arc::new_cyclic(|me| Self {
 			db: Data {
@@ -99,17 +90,7 @@ impl Service {
 				senderkey_webpushstate: db["senderkey_webpushstate"].clone(),
 				pushkey_deviceid: db["pushkey_deviceid"].clone(),
 			},
-			services: Services {
-				server: server.clone(),
-				globals,
-				account_data,
-				client,
-				config,
-				state_accessor,
-				state_cache,
-				users,
-				sending,
-			},
+			services: crate::FromDeps::from_deps(ctx),
 			me: me.clone(),
 			vapid,
 		}))

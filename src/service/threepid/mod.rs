@@ -56,6 +56,7 @@ struct Data {
 	email_localpart: Arc<Map>,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	config: Arc<config::Service>,
 	mailer: Arc<mailer::Service>,
@@ -70,17 +71,14 @@ impl Service {
 		Quota::per_minute(nonzero!(10_u32)).allow_burst(nonzero!(2_u32));
 	const VALIDATION_URL_PATH: &str = "/_continuwuity/3pid/email/validate";
 
-	pub(crate) fn build(
-		db: &Arc<Database>,
-		config: Arc<config::Service>,
-		mailer: Arc<mailer::Service>,
-	) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+		let db: Arc<Database> = ctx.get();
 		Ok(Arc::new(Self {
 			db: Data {
 				email_localpart: db["email_localpart"].clone(),
 				localpart_email: db["localpart_email"].clone(),
 			},
-			services: Services { config, mailer },
+			services: crate::FromDeps::from_deps(ctx),
 			sessions: SyncMutex::default(),
 			send_attempts: SyncMutex::default(),
 			ratelimiter: RateLimiter::keyed(Self::EMAIL_RATELIMIT),

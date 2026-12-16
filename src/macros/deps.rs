@@ -4,7 +4,7 @@ use syn::{Data, DeriveInput, Error, Fields, spanned::Spanned};
 
 use crate::Result;
 
-pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
+pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream> {
 	let ident = &input.ident;
 	let Data::Struct(data) = &input.data else {
 		return Err(Error::new(input.span(), "FromDeps can only be derived for structs"));

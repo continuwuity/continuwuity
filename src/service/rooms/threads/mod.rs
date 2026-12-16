@@ -28,6 +28,7 @@ pub struct Service {
 	services: Services,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	short: Arc<rooms::short::Service>,
 	pdu_metadata: Arc<rooms::pdu_metadata::Service>,
@@ -36,21 +37,10 @@ struct Services {
 }
 
 impl Service {
-	pub(crate) fn build(
-		db: Arc<Data>,
-		short: Arc<rooms::short::Service>,
-		pdu_metadata: Arc<rooms::pdu_metadata::Service>,
-		state_accessor: Arc<rooms::state_accessor::Service>,
-		timeline: Arc<rooms::timeline::Data>,
-	) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
 		Ok(Arc::new(Self {
-			db,
-			services: Services {
-				short,
-				pdu_metadata,
-				state_accessor,
-				timeline,
-			},
+			db: ctx.get(),
+			services: crate::FromDeps::from_deps(ctx),
 		}))
 	}
 

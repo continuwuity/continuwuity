@@ -34,6 +34,7 @@ pub(crate) struct Data {
 	services: Services,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	short: Arc<rooms::short::Service>,
 }
@@ -47,7 +48,8 @@ pub(super) struct UnredactedContent {
 }
 
 impl Data {
-	pub(crate) fn new(db: &Arc<Database>, short: Arc<rooms::short::Service>) -> Arc<Self> {
+	pub(crate) fn new(ctx: &crate::BuildCtx) -> Arc<Self> {
+		let db: Arc<Database> = ctx.get();
 		Arc::new(Self {
 			eventid_outlierpdu: db["eventid_outlierpdu"].clone(),
 			eventid_pduid: db["eventid_pduid"].clone(),
@@ -57,8 +59,8 @@ impl Data {
 			roomts_pduid: db["roomts_pduid"].clone(),
 			userroomid_highlightcount: db["userroomid_highlightcount"].clone(),
 			userroomid_notificationcount: db["userroomid_notificationcount"].clone(),
-			db: db.clone(),
-			services: Services { short },
+			db,
+			services: crate::FromDeps::from_deps(ctx),
 		})
 	}
 

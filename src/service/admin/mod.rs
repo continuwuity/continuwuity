@@ -46,6 +46,7 @@ pub struct Service {
 	pub console: Arc<console::Console>,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	server: Arc<Server>,
 	config: Arc<config::Service>,
@@ -55,6 +56,7 @@ struct Services {
 	state_cache: Arc<rooms::state_cache::Service>,
 	state_accessor: Arc<rooms::state_accessor::Service>,
 	account_data: Arc<account_data::Service>,
+	#[from_deps(default)]
 	services: SyncRwLock<Option<Weak<crate::Services>>>,
 	media: Arc<crate::media::Service>,
 }
@@ -153,38 +155,20 @@ impl crate::Service for Service {
 impl Service {
 	#[allow(clippy::too_many_arguments)]
 	pub(crate) fn build(
-		server: &Arc<Server>,
-		admin_handle: Arc<Handle>,
+		ctx: &crate::BuildCtx,
 		receiver: Receiver<CommandInput>,
-		config: Arc<config::Service>,
-		globals: Arc<globals::Service>,
-		timeline: Arc<rooms::timeline::Service>,
-		state: Arc<rooms::state::Service>,
-		state_cache: Arc<rooms::state_cache::Service>,
-		state_accessor: Arc<rooms::state_accessor::Service>,
-		account_data: Arc<account_data::Service>,
-		media: Arc<crate::media::Service>,
 	) -> Result<Arc<Self>> {
+		#[cfg(feature = "console")]
+		let server: Arc<Server> = ctx.get();
 		Ok(Arc::new_cyclic(
 			|#[cfg_attr(not(feature = "console"), allow(unused_variables))] weak| Self {
-				admin_handle,
-				services: Services {
-					server: server.clone(),
-					config,
-					globals,
-					timeline,
-					state,
-					state_cache,
-					state_accessor,
-					account_data,
-					services: None.into(),
-					media,
-				},
+				admin_handle: ctx.get(),
+				services: crate::FromDeps::from_deps(ctx),
 				receiver,
 				handle: SyncRwLock::new(None),
 				complete: SyncRwLock::new(None),
 				#[cfg(feature = "console")]
-				console: console::Console::new(server, weak.clone()),
+				console: console::Console::new(&server, weak.clone()),
 			},
 		))
 	}

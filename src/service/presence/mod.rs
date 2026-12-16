@@ -50,6 +50,7 @@ pub struct Service {
 	services: Services,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	server: Arc<Server>,
 	db: Arc<Database>,
@@ -98,19 +99,9 @@ impl crate::Service for Service {
 }
 
 impl Service {
-	#[allow(clippy::too_many_arguments)]
-	pub(crate) fn build(
-		server: &Arc<Server>,
-		db: &Arc<Database>,
-		globals: Arc<globals::Service>,
-		users: Arc<users::Data>,
-		account_data: Arc<account_data::Service>,
-		federation: Arc<federation::Service>,
-		sending: Arc<sending::Service>,
-		state_accessor: Arc<rooms::state_accessor::Service>,
-		state_cache: Arc<rooms::state_cache::Service>,
-		config: Arc<config::Service>,
-	) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+		let server: Arc<Server> = ctx.get();
+		let db: Arc<Database> = ctx.get();
 		let cfg = &server.config;
 		let idle_timeout_s = cfg.presence_idle_timeout_s;
 		let offline_timeout_s = cfg.presence_offline_timeout_s;
@@ -119,19 +110,8 @@ impl Service {
 			timeout_remote_users: cfg.presence_timeout_remote_users,
 			idle_timeout: checked!(idle_timeout_s * 1_000)?,
 			offline_timeout: checked!(offline_timeout_s * 1_000)?,
-			db: Data::new(db, globals.clone(), users.clone()),
-			services: Services {
-				server: server.clone(),
-				db: db.clone(),
-				globals,
-				users,
-				account_data,
-				federation,
-				sending,
-				state_accessor,
-				state_cache,
-				config,
-			},
+			db: Data::new(&db, ctx.get(), ctx.get()),
+			services: crate::FromDeps::from_deps(ctx),
 		}))
 	}
 

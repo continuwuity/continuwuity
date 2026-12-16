@@ -51,6 +51,7 @@ pub struct Service {
 	workers_alive: AtomicUsize,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	alias: Arc<rooms::alias::Data>,
 	client: Arc<client::Service>,
@@ -166,41 +167,13 @@ impl crate::Service for Service {
 }
 
 impl Service {
-	#[allow(clippy::too_many_arguments)]
-	pub(crate) fn build(
-		server: &Arc<Server>,
-		db: Arc<Data>,
-		alias: Arc<rooms::alias::Data>,
-		client: Arc<client::Service>,
-		globals: Arc<globals::Service>,
-		state_cache: Arc<rooms::state_cache::Service>,
-		user: Arc<rooms::user::Service>,
-		users: Arc<users::Data>,
-		read_receipt: Arc<rooms::read_receipt::Data>,
-		timeline: Arc<rooms::timeline::Data>,
-		account_data: Arc<account_data::Service>,
-		appservice: Arc<crate::appservice::Registry>,
-		pusher: Arc<pusher::Service>,
-		federation: Arc<federation::Service>,
-	) -> Result<Arc<Self>> {
-		let num_senders = num_senders(server);
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+		let server: Arc<Server> = ctx.get();
+		let num_senders = num_senders(&server);
 		Ok(Arc::new(Self {
-			db,
-			server: server.clone(),
-			services: Services {
-				alias,
-				client,
-				globals,
-				state_cache,
-				user,
-				users,
-				read_receipt,
-				timeline,
-				account_data,
-				appservice,
-				pusher,
-				federation,
-			},
+			db: ctx.get(),
+			server,
+			services: crate::FromDeps::from_deps(ctx),
 			channels: (0..num_senders).map(|_| loole::unbounded()).collect(),
 			workers_alive: AtomicUsize::new(0),
 		}))

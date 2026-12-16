@@ -44,6 +44,7 @@ pub struct Service {
 	db: Data,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	server: Arc<Server>,
 	short: Arc<rooms::short::Service>,
@@ -54,25 +55,11 @@ struct Services {
 }
 
 impl Service {
-	pub(crate) fn build(
-		server: &Arc<Server>,
-		db: &Arc<Database>,
-		short: Arc<rooms::short::Service>,
-		state_accessor: Arc<rooms::state_accessor::Service>,
-		threads: Arc<rooms::threads::Data>,
-		timeline: Arc<rooms::timeline::Data>,
-		users: Arc<users::Data>,
-	) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+		let db: Arc<Database> = ctx.get();
 		Ok(Arc::new(Self {
-			services: Services {
-				server: server.clone(),
-				short,
-				state_accessor,
-				threads,
-				timeline: timeline.clone(),
-				users,
-			},
-			db: Data::new(db, timeline),
+			services: crate::FromDeps::from_deps(ctx),
+			db: Data::new(&db, ctx.get()),
 		}))
 	}
 

@@ -32,6 +32,7 @@ struct Data {
 	tokenids: Arc<Map>,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	short: Arc<rooms::short::Service>,
 	state_accessor: Arc<rooms::state_accessor::Service>,
@@ -55,21 +56,11 @@ const TOKEN_ID_MAX_LEN: usize =
 const WORD_MAX_LEN: usize = 50;
 
 impl Service {
-	pub(crate) fn build(
-		db: &Arc<Database>,
-		short: Arc<rooms::short::Service>,
-		state_accessor: Arc<rooms::state_accessor::Service>,
-		pdu_metadata: Arc<rooms::pdu_metadata::Service>,
-		timeline: Arc<rooms::timeline::Data>,
-	) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+		let db: Arc<Database> = ctx.get();
 		Ok(Arc::new(Self {
 			db: Data { tokenids: db["tokenids"].clone() },
-			services: Services {
-				short,
-				state_accessor,
-				timeline,
-				pdu_metadata,
-			},
+			services: crate::FromDeps::from_deps(ctx),
 		}))
 	}
 

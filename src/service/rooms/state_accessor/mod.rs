@@ -42,6 +42,7 @@ pub struct Service {
 	services: Services,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	short: Arc<rooms::short::Service>,
 	state: Arc<rooms::state::Data>,
@@ -51,21 +52,9 @@ struct Services {
 }
 
 impl Service {
-	pub(crate) fn build(
-		short: Arc<rooms::short::Service>,
-		state: Arc<rooms::state::Data>,
-		state_cache: Arc<rooms::state_cache::Data>,
-		state_compressor: Arc<rooms::state_compressor::Service>,
-		timeline: Arc<rooms::timeline::Data>,
-	) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
 		Ok(Arc::new(Self {
-			services: Services {
-				short,
-				state,
-				state_cache,
-				state_compressor,
-				timeline,
-			},
+			services: crate::FromDeps::from_deps(ctx),
 		}))
 	}
 

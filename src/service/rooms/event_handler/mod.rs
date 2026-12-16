@@ -45,6 +45,7 @@ pub struct Service {
 	me: std::sync::Weak<Self>,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	globals: Arc<globals::Service>,
 	federation: Arc<federation::Service>,
@@ -90,22 +91,7 @@ impl crate::Service for Service {
 }
 
 impl Service {
-	#[allow(clippy::too_many_arguments)]
-	pub(crate) fn build(
-		server: &Arc<Server>,
-		globals: Arc<globals::Service>,
-		federation: Arc<federation::Service>,
-		auth_chain: Arc<rooms::auth_chain::Service>,
-		metadata: Arc<rooms::metadata::Service>,
-		outlier: Arc<rooms::outlier::Service>,
-		pdu_metadata: Arc<rooms::pdu_metadata::Service>,
-		server_keys: Arc<server_keys::Service>,
-		short: Arc<rooms::short::Service>,
-		state: Arc<rooms::state::Service>,
-		state_cache: Arc<rooms::state_cache::Service>,
-		state_accessor: Arc<rooms::state_accessor::Service>,
-		timeline: Arc<rooms::timeline::Service>,
-	) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
 		Ok(Arc::new_cyclic(|s| Self {
 			me: s.clone(),
 			mutex_federation: RoomMutexMap::new(),
@@ -113,21 +99,7 @@ impl Service {
 			extremity_squashers: SyncRwLock::new(HashMap::new()),
 			failed_pdu_pulls: SyncRwLock::new(HashMap::new()),
 			joining_rooms: HashMap::new().into(),
-			services: Services {
-				globals,
-				federation,
-				auth_chain,
-				metadata,
-				outlier,
-				server_keys,
-				pdu_metadata,
-				short,
-				state,
-				state_cache,
-				state_accessor,
-				timeline,
-				server: server.clone(),
-			},
+			services: crate::FromDeps::from_deps(ctx),
 			server_shutdown: Notify::new(),
 		}))
 	}

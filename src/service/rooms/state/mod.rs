@@ -39,6 +39,7 @@ pub struct Service {
 	db: Arc<Data>,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	auth_chain: Arc<rooms::auth_chain::Service>,
 	globals: Arc<globals::Service>,
@@ -65,33 +66,11 @@ impl crate::Service for Service {
 }
 
 impl Service {
-	#[allow(clippy::too_many_arguments)]
-	pub(crate) fn build(
-		db: Arc<Data>,
-		auth_chain: Arc<rooms::auth_chain::Service>,
-		globals: Arc<globals::Service>,
-		pdu_metadata: Arc<rooms::pdu_metadata::Service>,
-		short: Arc<rooms::short::Service>,
-		state_cache: Arc<rooms::state_cache::Service>,
-		state_accessor: Arc<rooms::state_accessor::Service>,
-		state_compressor: Arc<rooms::state_compressor::Service>,
-		sync: Arc<sync::Service>,
-		timeline: Arc<rooms::timeline::Data>,
-	) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
 		Ok(Arc::new(Self {
 			mutex: RoomMutexMap::new(),
-			services: Services {
-				auth_chain,
-				globals,
-				pdu_metadata,
-				short,
-				state_cache,
-				state_accessor,
-				state_compressor,
-				sync,
-				timeline,
-			},
-			db,
+			services: crate::FromDeps::from_deps(ctx),
+			db: ctx.get(),
 		}))
 	}
 

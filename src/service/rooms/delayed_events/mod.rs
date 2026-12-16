@@ -56,6 +56,7 @@ struct Data {
 	useridfinalizedtsdelayid: Arc<Map>,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	server: Arc<Server>,
 	config: Arc<config::Service>,
@@ -93,15 +94,8 @@ impl crate::Service for Service {
 }
 
 impl Service {
-	pub(crate) fn build(
-		server: &Arc<Server>,
-		db: &Arc<Database>,
-		config: Arc<config::Service>,
-		state: Arc<rooms::state::Service>,
-		timeline: Arc<rooms::timeline::Service>,
-		transactions: Arc<transactions::Service>,
-		users: Arc<users::Data>,
-	) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+		let db: Arc<Database> = ctx.get();
 		let (sender, receiver) = loole::unbounded();
 		let (interrupt_sender, interrupt_receiver) = loole::bounded(1);
 
@@ -112,14 +106,7 @@ impl Service {
 				useriddelayid: db["useriddelayid"].clone(),
 				useridfinalizedtsdelayid: db["useridfinalizedtsdelayid"].clone(),
 			},
-			services: Services {
-				server: server.clone(),
-				config,
-				state,
-				timeline,
-				transactions,
-				users,
-			},
+			services: crate::FromDeps::from_deps(ctx),
 			event_locks: MutexMap::new(),
 			transaction_locks: MutexMap::new(),
 			submission_queue: Mutex::new(SubmissionQueue::new(receiver, interrupt_receiver)),

@@ -9,6 +9,7 @@ use ruminuwuity::{draupnir_antispam, meowlnir_antispam};
 
 use crate::{client, config, rooms::membership::JoinConditionResult, sending};
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	server: Arc<Server>,
 	config: Arc<config::Service>,
@@ -20,13 +21,9 @@ pub struct Service {
 }
 
 impl Service {
-	pub(crate) fn build(
-		server: &Arc<Server>,
-		client: Arc<client::Service>,
-		config: Arc<config::Service>,
-	) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
 		Ok(Arc::new(Self {
-			services: Services { server: server.clone(), client, config },
+			services: crate::FromDeps::from_deps(ctx),
 		}))
 	}
 

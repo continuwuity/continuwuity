@@ -1,7 +1,12 @@
-use std::{fmt::Write, sync::Arc};
+use std::{
+	any::{Any, TypeId, type_name},
+	collections::HashMap,
+	fmt::Write,
+	sync::{Arc, Weak},
+};
 
 use async_trait::async_trait;
-use conduwuit::Result;
+use conduwuit::{Result, trace};
 
 /// Abstract interface for a Service
 #[async_trait]
@@ -33,4 +38,45 @@ pub(crate) trait Service: Send + Sync {
 	/// budgeting. This can reduce tail latency at the risk of event loop
 	/// starvation.
 	fn unconstrained(&self) -> bool { false }
+}
+
+pub(crate) trait FromDeps: Sized {
+	fn from_deps(ctx: &BuildCtx) -> Self;
+}
+
+pub(crate) struct BuildCtx {
+	map: HashMap<TypeId, Box<dyn Any>>,
+	lifecycle: Vec<Weak<dyn Service>>,
+}
+
+impl BuildCtx {
+	pub(crate) fn new() -> Self {
+		Self {
+			map: HashMap::new(),
+			lifecycle: Vec::new(),
+		}
+	}
+
+	pub(crate) fn insert<T: Clone + 'static>(&mut self, val: T) -> T {
+		let prev = self.map.insert(TypeId::of::<T>(), Box::new(val.clone()));
+		assert!(prev.is_none(), "duplicate BuildCtx entry for {}", type_name::<T>());
+		val
+	}
+
+	pub(crate) fn register<S: Service + 'static>(&mut self, service: Arc<S>) -> Arc<S> {
+		let dyn_service: Arc<dyn Service> = service.clone();
+		trace!("built service #{}: {:?}", self.lifecycle.len(), dyn_service.name());
+		self.lifecycle.push(Arc::downgrade(&dyn_service));
+		self.insert(service)
+	}
+
+	pub(crate) fn get<T: Clone + 'static>(&self) -> T {
+		self.map
+			.get(&TypeId::of::<T>())
+			.and_then(|v| v.downcast_ref::<T>())
+			.unwrap_or_else(|| panic!("missing BuildCtx dependency: {}", type_name::<T>()))
+			.clone()
+	}
+
+	pub(crate) fn into_lifecycle(self) -> Arc<[Weak<dyn Service>]> { self.lifecycle.into() }
 }

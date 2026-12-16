@@ -53,6 +53,7 @@ pub struct Service {
 	pub mutex_insert: RoomMutexMap,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	server: Arc<Server>,
 	account_data: Arc<account_data::Service>,
@@ -120,60 +121,10 @@ impl crate::Service for Service {
 }
 
 impl Service {
-	#[allow(clippy::too_many_arguments)]
-	pub(crate) fn build(
-		server: &Arc<Server>,
-		db: Arc<Data>,
-		account_data: Arc<account_data::Service>,
-		appservice: Arc<appservice::Registry>,
-		admin: Arc<admin::Handle>,
-		alias: Arc<rooms::alias::Service>,
-		config: Arc<config::Service>,
-		globals: Arc<globals::Service>,
-		pdu_metadata: Arc<rooms::pdu_metadata::Service>,
-		pusher: Arc<pusher::Service>,
-		read_receipt: Arc<rooms::read_receipt::Service>,
-		search: Arc<rooms::search::Service>,
-		federation: Arc<federation::Service>,
-		sending: Arc<sending::Service>,
-		server_keys: Arc<server_keys::Service>,
-		short: Arc<rooms::short::Service>,
-		state: Arc<rooms::state::Service>,
-		state_accessor: Arc<rooms::state_accessor::Service>,
-		state_compressor: Arc<rooms::state_compressor::Service>,
-		state_cache: Arc<rooms::state_cache::Service>,
-		sync: Arc<sync::Service>,
-		threads: Arc<rooms::threads::Service>,
-		user: Arc<rooms::user::Service>,
-		users: Arc<users::Data>,
-	) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
 		Ok(Arc::new(Self {
-			services: Services {
-				server: server.clone(),
-				account_data,
-				appservice,
-				admin,
-				alias,
-				config,
-				globals,
-				pdu_metadata,
-				pusher,
-				read_receipt,
-				search,
-				federation,
-				sending,
-				server_keys,
-				short,
-				state,
-				state_accessor,
-				state_compressor,
-				state_cache,
-				sync,
-				threads,
-				user,
-				users,
-			},
-			db,
+			services: crate::FromDeps::from_deps(ctx),
+			db: ctx.get(),
 			mutex_insert: RoomMutexMap::new(),
 			interrupt: Notify::new(),
 		}))

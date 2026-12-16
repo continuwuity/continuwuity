@@ -34,6 +34,7 @@ pub struct Service {
 	db: Arc<Data>,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	sending: Arc<sending::Service>,
 	short: Arc<rooms::short::Service>,
@@ -43,23 +44,10 @@ struct Services {
 }
 
 impl Service {
-	pub(crate) fn build(
-		db: Arc<Data>,
-		sending: Arc<sending::Service>,
-		short: Arc<rooms::short::Service>,
-		state_cache: Arc<rooms::state_cache::Service>,
-		sync: Arc<sync::Service>,
-		timeline: Arc<rooms::timeline::Data>,
-	) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
 		Ok(Arc::new(Self {
-			services: Services {
-				sending,
-				short,
-				state_cache,
-				sync,
-				timeline,
-			},
-			db,
+			services: crate::FromDeps::from_deps(ctx),
+			db: ctx.get(),
 		}))
 	}
 

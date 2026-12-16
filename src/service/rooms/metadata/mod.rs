@@ -20,15 +20,14 @@ struct Data {
 	roomid_mindepth: Arc<Map>,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	short: Arc<rooms::short::Service>,
 }
 
 impl Service {
-	pub(crate) fn build(
-		db: &Arc<Database>,
-		short: Arc<rooms::short::Service>,
-	) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+		let db: Arc<Database> = ctx.get();
 		Ok(Arc::new(Self {
 			db: Data {
 				disabledroomids: db["disabledroomids"].clone(),
@@ -37,7 +36,7 @@ impl Service {
 				pduid_pdu: db["pduid_pdu"].clone(),
 				roomid_mindepth: db["roomid_mindepth"].clone(),
 			},
-			services: Services { short },
+			services: crate::FromDeps::from_deps(ctx),
 		}))
 	}
 

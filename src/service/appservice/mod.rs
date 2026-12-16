@@ -21,6 +21,7 @@ pub struct Service {
 	db: Data,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	globals: Arc<globals::Service>,
 	sending: Arc<sending::Data>,
@@ -82,16 +83,11 @@ impl crate::Service for Service {
 }
 
 impl Service {
-	pub(crate) fn build(
-		db: &Arc<Database>,
-		registration_info: Arc<Registry>,
-		globals: Arc<globals::Service>,
-		sending: Arc<sending::Data>,
-		users: Arc<users::Service>,
-	) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+		let db: Arc<Database> = ctx.get();
 		Ok(Arc::new(Self {
-			registration_info,
-			services: Services { globals, sending, users },
+			registration_info: ctx.get(),
+			services: crate::FromDeps::from_deps(ctx),
 			db: Data {
 				id_appserviceregistrations: db["id_appserviceregistrations"].clone(),
 			},

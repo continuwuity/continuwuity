@@ -40,6 +40,7 @@ pub struct Service {
 	services: Services,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	admin: Arc<admin::Service>,
 	client: Arc<client::Service>,
@@ -111,23 +112,13 @@ impl crate::Service for Service {
 }
 
 impl Service {
-	pub(crate) fn build(
-		server: &Arc<Server>,
-		db: &Arc<Database>,
-		admin: Arc<admin::Service>,
-		client: Arc<client::Service>,
-		globals: Arc<globals::Service>,
-	) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+		let db: Arc<Database> = ctx.get();
 		Ok(Arc::new(Self {
 			interval: Duration::from_secs(CHECK_FOR_ANNOUNCEMENTS_INTERVAL),
 			interrupt: Notify::new(),
 			db: db["global"].clone(),
-			services: Services {
-				admin,
-				client,
-				globals,
-				server: server.clone(),
-			},
+			services: crate::FromDeps::from_deps(ctx),
 		}))
 	}
 

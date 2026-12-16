@@ -91,6 +91,7 @@ pub struct Service {
 	last_cleanup: AtomicU64,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	config: Arc<config::Service>,
 }
@@ -109,9 +110,10 @@ impl crate::Service for Service {
 }
 
 impl Service {
-	pub(crate) fn build(db: &Arc<Database>, config: Arc<config::Service>) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+		let db: Arc<Database> = ctx.get();
 		Ok(Arc::new(Self {
-			services: Services { config },
+			services: crate::FromDeps::from_deps(ctx),
 			db: Data {
 				userdevicetxnid_response: db["userdevicetxnid_response"].clone(),
 			},

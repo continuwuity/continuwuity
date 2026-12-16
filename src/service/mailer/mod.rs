@@ -41,7 +41,8 @@ impl crate::Service for Service {
 }
 
 impl Service {
-	pub(crate) fn build(server: &Arc<Server>) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+		let server: Arc<Server> = ctx.get();
 		let transport = server
 			.config
 			.smtp

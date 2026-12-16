@@ -26,6 +26,7 @@ pub struct Service {
 	pub last_typing_update: SyncRwLock<BTreeMap<OwnedRoomId, u64>>,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	globals: Arc<globals::Service>,
 	sending: Arc<sending::Service>,
@@ -35,23 +36,10 @@ struct Services {
 }
 
 impl Service {
-	pub(crate) fn build(
-		server: &Arc<Server>,
-		globals: Arc<globals::Service>,
-		sending: Arc<sending::Service>,
-		state_cache: Arc<rooms::state_cache::Service>,
-		sync: Arc<sync::Service>,
-		users: Arc<users::Service>,
-	) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
 		Ok(Arc::new(Self {
-			server: server.clone(),
-			services: Services {
-				globals,
-				sending,
-				state_cache,
-				sync,
-				users,
-			},
+			server: ctx.get(),
+			services: crate::FromDeps::from_deps(ctx),
 			typing: SyncRwLock::new(BTreeMap::new()),
 			last_typing_update: SyncRwLock::new(BTreeMap::new()),
 		}))

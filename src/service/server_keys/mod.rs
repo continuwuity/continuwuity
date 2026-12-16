@@ -44,6 +44,7 @@ pub struct Service {
 	last_lookup: SyncRwLock<HashMap<OwnedServerName, Instant>>,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	globals: Arc<globals::Service>,
 	federation: Arc<federation::Service>,
@@ -64,24 +65,14 @@ impl crate::Service for Service {
 }
 
 impl Service {
-	pub(crate) fn build(
-		server: &Arc<Server>,
-		db: &Arc<Database>,
-		globals: Arc<globals::Service>,
-		federation: Arc<federation::Service>,
-		keypair: Arc<Ed25519KeyPair>,
-		verify_keys: VerifyKeys,
-	) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx, verify_keys: VerifyKeys) -> Result<Arc<Self>> {
 		debug_assert!(verify_keys.len() == 1, "only one active verify_key supported");
+		let db: Arc<Database> = ctx.get();
 
 		Ok(Arc::new(Self {
-			keypair,
+			keypair: ctx.get(),
 			verify_keys,
-			services: Services {
-				globals,
-				federation,
-				server: server.clone(),
-			},
+			services: crate::FromDeps::from_deps(ctx),
 			db: Data {
 				servernamekeyid_response: db["servernamekeyid_response"].clone(),
 			},

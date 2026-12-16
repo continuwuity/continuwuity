@@ -24,6 +24,7 @@ pub struct Service {
 	services: Services,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	admin: Arc<admin::Handle>,
 	appservice: Arc<appservice::Registry>,
@@ -35,27 +36,10 @@ struct Services {
 }
 
 impl Service {
-	pub(crate) fn build(
-		db: Arc<Data>,
-		admin: Arc<admin::Handle>,
-		appservice: Arc<appservice::Registry>,
-		globals: Arc<globals::Service>,
-		federation: Arc<federation::Service>,
-		sending: Arc<sending::Service>,
-		state_accessor: Arc<rooms::state_accessor::Service>,
-		state_cache: Arc<rooms::state_cache::Service>,
-	) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
 		Ok(Arc::new(Self {
-			db,
-			services: Services {
-				admin,
-				appservice,
-				globals,
-				federation,
-				sending,
-				state_accessor,
-				state_cache,
-			},
+			db: ctx.get(),
+			services: crate::FromDeps::from_deps(ctx),
 		}))
 	}
 

@@ -70,6 +70,7 @@ pub struct Service {
 	services: Services,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	server: Arc<Server>,
 	db: Arc<Database>,
@@ -92,48 +93,9 @@ struct Services {
 }
 
 impl Service {
-	#[allow(clippy::too_many_arguments)]
-	pub(crate) fn build(
-		server: &Arc<Server>,
-		db: &Arc<Database>,
-		antispam: Arc<antispam::Service>,
-		event_handler: Arc<event_handler::Service>,
-		globals: Arc<globals::Service>,
-		metadata: Arc<metadata::Service>,
-		outlier: Arc<outlier::Service>,
-		pdu_metadata: Arc<pdu_metadata::Service>,
-		federation: Arc<federation_service::Service>,
-		server_keys: Arc<server_keys::Service>,
-		short: Arc<short::Service>,
-		state: Arc<state::Service>,
-		state_accessor: Arc<state_accessor::Service>,
-		state_cache: Arc<state_cache::Service>,
-		state_compressor: Arc<state_compressor::Service>,
-		sync: Arc<sync::Service>,
-		timeline: Arc<timeline::Service>,
-		users: Arc<users::Data>,
-	) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
 		Ok(Arc::new(Self {
-			services: Services {
-				server: server.clone(),
-				db: db.clone(),
-				antispam,
-				event_handler,
-				globals,
-				metadata,
-				outlier,
-				pdu_metadata,
-				federation,
-				server_keys,
-				short,
-				state,
-				state_accessor,
-				state_cache,
-				state_compressor,
-				sync,
-				timeline,
-				users,
-			},
+			services: crate::FromDeps::from_deps(ctx),
 		}))
 	}
 

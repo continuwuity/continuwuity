@@ -38,7 +38,7 @@ pub fn config_example_generator(args: TokenStream, input: TokenStream) -> TokenS
 #[proc_macro_derive(FromDeps, attributes(from_deps))]
 pub fn from_deps(input: TokenStream) -> TokenStream {
 	let input = parse_macro_input!(input as DeriveInput);
-	deps::derive(input)
+	deps::derive(&input)
 		.unwrap_or_else(Error::into_compile_error)
 		.into()
 }

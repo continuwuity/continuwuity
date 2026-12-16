@@ -12,10 +12,11 @@ pub(crate) struct Data {
 }
 
 impl Data {
-	pub(crate) fn new(db: &Arc<Database>, timeline: Arc<rooms::timeline::Data>) -> Arc<Self> {
+	pub(crate) fn new(ctx: &crate::BuildCtx) -> Arc<Self> {
+		let db: Arc<Database> = ctx.get();
 		Arc::new(Self {
 			threadid_userids: db["threadid_userids"].clone(),
-			timeline,
+			timeline: ctx.get(),
 		})
 	}
 

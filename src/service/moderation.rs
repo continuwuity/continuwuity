@@ -9,14 +9,17 @@ pub struct Service {
 	services: Services,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	// pub server: Arc<Server>,
 	pub config: Arc<config::Service>,
 }
 
 impl Service {
-	pub(crate) fn build(config: Arc<config::Service>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self { services: Services { config } }))
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self {
+			services: crate::FromDeps::from_deps(ctx),
+		}))
 	}
 
 	/// Returns true if the remote server is *ignored*. Ignored server names are

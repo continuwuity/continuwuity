@@ -28,6 +28,7 @@ struct Data {
 	statehash_shortstatehash: Arc<Map>,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	globals: Arc<globals::Service>,
 }
@@ -35,7 +36,8 @@ struct Services {
 pub type ShortStateHash = ShortId;
 
 impl Service {
-	pub(crate) fn build(db: &Arc<Database>, globals: Arc<globals::Service>) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+		let db: Arc<Database> = ctx.get();
 		Ok(Arc::new(Self {
 			db: Data {
 				eventid_shorteventid: db["eventid_shorteventid"].clone(),
@@ -45,7 +47,7 @@ impl Service {
 				roomid_shortroomid: db["roomid_shortroomid"].clone(),
 				statehash_shortstatehash: db["statehash_shortstatehash"].clone(),
 			},
-			services: Services { globals },
+			services: crate::FromDeps::from_deps(ctx),
 		}))
 	}
 

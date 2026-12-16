@@ -48,6 +48,7 @@ pub struct Service {
 	client_credential_sessions: SyncMutex<HashMap<String, ClientCredentialsSession>>,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	admin: Arc<admin::Service>,
 	users: Arc<users::Service>,
@@ -187,15 +188,10 @@ impl Service {
 	const USER_CODE_CHARACTERS: &[char] = &['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
 	const USER_CODE_LENGTH: usize = 6;
 
-	pub(crate) fn build(
-		db: Arc<Data>,
-		admin: Arc<admin::Service>,
-		users: Arc<users::Service>,
-		config: Arc<config::Service>,
-	) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
 		Ok(Arc::new(Self {
-			services: Services { admin, users, config },
-			db,
+			services: crate::FromDeps::from_deps(ctx),
+			db: ctx.get(),
 			tickets: SyncMutex::default(),
 			pending_auth_code_grants: SyncMutex::new(LruCache::new(Self::MAX_PENDING_GRANTS)),
 			pending_device_code_grants: SyncMutex::new(LruCache::new(Self::MAX_PENDING_GRANTS)),

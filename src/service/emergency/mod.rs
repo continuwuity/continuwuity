@@ -18,6 +18,7 @@ pub struct Service {
 	services: Services,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	account_data: Arc<account_data::Service>,
 	config: Arc<config::Service>,
@@ -35,14 +36,9 @@ impl crate::Service for Service {
 }
 
 impl Service {
-	pub(crate) fn build(
-		account_data: Arc<account_data::Service>,
-		config: Arc<config::Service>,
-		globals: Arc<globals::Service>,
-		users: Arc<users::Service>,
-	) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
 		Ok(Arc::new(Self {
-			services: Services { account_data, config, globals, users },
+			services: crate::FromDeps::from_deps(ctx),
 		}))
 	}
 

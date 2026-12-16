@@ -43,8 +43,10 @@ impl crate::Service for Service {
 }
 
 impl Service {
-	pub(crate) fn build(server: &Arc<Server>, db: &Arc<Database>) -> Result<Arc<Self>> {
-		let db = Data::new(db);
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+		let server: Arc<Server> = ctx.get();
+		let db: Arc<Database> = ctx.get();
+		let db = Data::new(&db);
 		let config = &server.config;
 
 		let turn_secret = config.turn_secret_file.as_ref().map_or_else(
@@ -61,12 +63,12 @@ impl Service {
 
 		Ok(Arc::new(Self {
 			db,
-			server: server.clone(),
 			bad_event_ratelimiter: Arc::new(SyncRwLock::new(HashMap::new())),
 			admin_alias: OwnedRoomAliasId::try_from(format!("#admins:{}", server.name))
 				.expect("#admins:server_name is valid alias name"),
 			server_user: UserId::parse_with_server_name(String::from("conduit"), &server.name)
 				.expect("@conduit:server_name is valid"),
+			server,
 			turn_secret,
 		}))
 	}

@@ -13,7 +13,8 @@ pub(crate) struct Data {
 }
 
 impl Data {
-	pub(crate) fn new(db: &Arc<Database>) -> Arc<Self> {
+	pub(crate) fn new(ctx: &crate::BuildCtx) -> Arc<Self> {
+		let db: Arc<Database> = ctx.get();
 		Arc::new(Self {
 			shorteventid_shortstatehash: db["shorteventid_shortstatehash"].clone(),
 			roomid_shortstatehash: db["roomid_shortstatehash"].clone(),

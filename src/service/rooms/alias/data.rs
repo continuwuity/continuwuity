@@ -12,7 +12,8 @@ pub(crate) struct Data {
 }
 
 impl Data {
-	pub(crate) fn new(db: &Arc<Database>) -> Arc<Self> {
+	pub(crate) fn new(ctx: &crate::BuildCtx) -> Arc<Self> {
+		let db: Arc<Database> = ctx.get();
 		Arc::new(Self {
 			alias_userid: db["alias_userid"].clone(),
 			alias_roomid: db["alias_roomid"].clone(),

@@ -17,19 +17,21 @@ struct Data {
 	roomuserid_lastnotificationread: Arc<Map>,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	globals: Arc<globals::Service>,
 }
 
 impl Service {
-	pub(crate) fn build(db: &Arc<Database>, globals: Arc<globals::Service>) -> Result<Arc<Self>> {
+	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+		let db: Arc<Database> = ctx.get();
 		Ok(Arc::new(Self {
 			db: Data {
 				userroomid_notificationcount: db["userroomid_notificationcount"].clone(),
 				userroomid_highlightcount: db["userroomid_highlightcount"].clone(),
 				roomuserid_lastnotificationread: db["roomuserid_lastnotificationread"].clone(),
 			},
-			services: Services { globals },
+			services: crate::FromDeps::from_deps(ctx),
 		}))
 	}
 
