@@ -6,12 +6,12 @@ use ruma::{api::federation::discovery::VerifyKey, serde::Base64, signatures::Ed2
 
 use super::VerifyKeys;
 
-pub(super) fn init(db: &Arc<Database>) -> Result<(Box<Ed25519KeyPair>, VerifyKeys)> {
-	let keypair = load(db).inspect_err(|_e| {
+pub(crate) fn init(db: &Arc<Database>) -> Result<(Arc<Ed25519KeyPair>, VerifyKeys)> {
+	let keypair: Arc<Ed25519KeyPair> = Arc::from(load(db).inspect_err(|_e| {
 		error!("Keypair invalid. Deleting...");
 		let global = &db["global"];
 		global.remove(b"keypair");
-	})?;
+	})?);
 
 	let verify_key = VerifyKey::new(Base64::new(keypair.public_key().to_vec()));
 

@@ -108,6 +108,22 @@ impl Services {
 		let threepid = register!(threepid::Service::build(&db, config.clone(), mailer.clone()));
 		let transactions = register!(transactions::Service::build(&db, config.clone()));
 
+		let (keypair, verify_keys) = server_keys::keypair::init(&db)?;
+		let federation = register!(federation::Service::build(
+			&server,
+			client.clone(),
+			moderation.clone(),
+			keypair.clone(),
+		));
+		let server_keys = register!(server_keys::Service::build(
+			&server,
+			&db,
+			globals.clone(),
+			federation.clone(),
+			keypair,
+			verify_keys,
+		));
+
 		let services = Arc::new(Self {
 			// firstrun service should be built first so other services
 			// can check first-run state
@@ -152,9 +168,9 @@ impl Services {
 				typing: build!(rooms::typing::Service),
 				user: rooms_user,
 			},
-			federation: build!(federation::Service),
+			federation,
 			sending: build!(sending::Service),
-			server_keys: build!(server_keys::Service),
+			server_keys,
 			sync,
 			threepid,
 			transactions,

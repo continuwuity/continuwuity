@@ -100,7 +100,7 @@ impl super::Service {
 		let authentication = XMatrixSigningInput::new(
 			self.services.server.name.clone(),
 			dest.to_owned(),
-			self.services.server_keys.keypair(),
+			&self.services.keypair,
 		);
 
 		self.execute_on(client, dest, request, authentication).await

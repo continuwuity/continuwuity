@@ -17,9 +17,10 @@ use http::StatusCode;
 use ruma::{
 	OwnedServerName, ServerName,
 	api::error::{ErrorKind, LimitExceededErrorData, RetryAfter},
+	signatures::Ed25519KeyPair,
 };
 
-use crate::{Dep, client, moderation, server_keys};
+use crate::{client, moderation};
 
 pub struct Service {
 	services: Services,
@@ -29,26 +30,13 @@ pub struct Service {
 
 struct Services {
 	server: Arc<Server>,
-	client: Dep<client::Service>,
-	server_keys: Dep<server_keys::Service>,
-	moderation: Dep<moderation::Service>,
+	client: Arc<client::Service>,
+	keypair: Arc<Ed25519KeyPair>,
+	moderation: Arc<moderation::Service>,
 }
 
 #[async_trait]
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			services: Services {
-				server: args.server.clone(),
-				client: args.depend::<client::Service>("client"),
-				server_keys: args.depend::<server_keys::Service>("server_keys"),
-				moderation: args.depend::<moderation::Service>("moderation"),
-			},
-			remote_health: SyncRwLock::new(HashMap::new()),
-			stale_destinations: SyncRwLock::new(HashSet::new()),
-		}))
-	}
-
 	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 
 	async fn clear_cache(&self) {
@@ -58,6 +46,24 @@ impl crate::Service for Service {
 }
 
 impl Service {
+	pub(crate) fn build(
+		server: &Arc<Server>,
+		client: Arc<client::Service>,
+		moderation: Arc<moderation::Service>,
+		keypair: Arc<Ed25519KeyPair>,
+	) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self {
+			services: Services {
+				server: server.clone(),
+				client,
+				keypair,
+				moderation,
+			},
+			remote_health: SyncRwLock::new(HashMap::new()),
+			stale_destinations: SyncRwLock::new(HashSet::new()),
+		}))
+	}
+
 	/// Checks if a remote is "healthy". "Healthy" is defined by either:
 	///
 	/// * The remote has not been marked as having a failed request, OR

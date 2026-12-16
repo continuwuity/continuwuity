@@ -50,8 +50,8 @@ impl super::Service {
 			.insert(target.clone(), Instant::now());
 		let raw_server_key = self
 			.services
-			.sending
-			.send_unauthenticated_request(&target, Request::new())
+			.federation
+			.execute_unauthenticated(&target, Request::new())
 			.await
 			.map(|response| response.server_key)?;
 
@@ -123,8 +123,8 @@ impl super::Service {
 			.map_or_default(|nk| nk.verify_keys().to_owned());
 		let keys = self
 			.services
-			.sending
-			.send_unauthenticated_request(notary, request)
+			.federation
+			.execute_unauthenticated(notary, request)
 			.await
 			.map(|response| Self::parse_notary_response(&response))?
 			.into_iter()

@@ -1,5 +1,5 @@
 mod get;
-mod keypair;
+pub(crate) mod keypair;
 mod request;
 mod sign;
 mod util;
@@ -17,7 +17,7 @@ use conduwuit::{
 	Result, Server, SyncRwLock, debug_info,
 	utils::{IterStream, ReadyExt, stream::TryIgnore, timepoint_from_now, to_canonical_object},
 };
-use database::{Deserialized, Ignore, Interfix, Json, Map};
+use database::{Database, Deserialized, Ignore, Interfix, Json, Map};
 use futures::{Stream, StreamExt};
 pub use request::in_one_week;
 use ruma::{
@@ -32,12 +32,12 @@ use serde_json::value::to_raw_value;
 use verify::IncomingServerKeys;
 pub use verify::strip_extraneous_signatures;
 
-use crate::{Dep, globals, sending, server_keys::util::required_keys};
+use crate::{federation, globals, server_keys::util::required_keys};
 
 const VALID_UNTIL_TS_DURATION: Duration = Duration::from_hours(12);
 
 pub struct Service {
-	keypair: Box<Ed25519KeyPair>,
+	keypair: Arc<Ed25519KeyPair>,
 	verify_keys: VerifyKeys,
 	services: Services,
 	db: Data,
@@ -45,8 +45,8 @@ pub struct Service {
 }
 
 struct Services {
-	globals: Dep<globals::Service>,
-	sending: Dep<sending::Service>,
+	globals: Arc<globals::Service>,
+	federation: Arc<federation::Service>,
 	server: Arc<Server>,
 }
 
@@ -60,31 +60,37 @@ pub type PubKeys = PublicKeySet;
 
 #[async_trait]
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		let (keypair, verify_keys) = keypair::init(args.db)?;
-		debug_assert!(verify_keys.len() == 1, "only one active verify_key supported");
-
-		Ok(Arc::new(Self {
-			keypair,
-			verify_keys,
-			services: Services {
-				globals: args.depend::<globals::Service>("globals"),
-				sending: args.depend::<sending::Service>("sending"),
-				server: args.server.clone(),
-			},
-			db: Data {
-				servernamekeyid_response: args.db["servernamekeyid_response"].clone(),
-			},
-			last_lookup: SyncRwLock::new(HashMap::new()),
-		}))
-	}
-
 	async fn clear_cache(&self) { self.last_lookup.write().clear(); }
 
 	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 }
 
 impl Service {
+	pub(crate) fn build(
+		server: &Arc<Server>,
+		db: &Arc<Database>,
+		globals: Arc<globals::Service>,
+		federation: Arc<federation::Service>,
+		keypair: Arc<Ed25519KeyPair>,
+		verify_keys: VerifyKeys,
+	) -> Result<Arc<Self>> {
+		debug_assert!(verify_keys.len() == 1, "only one active verify_key supported");
+
+		Ok(Arc::new(Self {
+			keypair,
+			verify_keys,
+			services: Services {
+				globals,
+				federation,
+				server: server.clone(),
+			},
+			db: Data {
+				servernamekeyid_response: db["servernamekeyid_response"].clone(),
+			},
+			last_lookup: SyncRwLock::new(HashMap::new()),
+		}))
+	}
+
 	/// Fetches the server's active keypair.
 	pub fn keypair(&self) -> &Ed25519KeyPair { &self.keypair }
 
