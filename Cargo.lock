@@ -932,7 +932,6 @@ dependencies = [
  "axum",
  "base64 0.23.1",
  "bytes",
- "client-ip",
  "conduwuit_core",
  "conduwuit_macros",
  "conduwuit_service",
