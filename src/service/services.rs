@@ -11,8 +11,8 @@ use crate::{
 	account_data, admin, announcements, antispam, appservice, client, config, emergency,
 	federation, firstrun, globals, key_backups, mailer,
 	manager::Manager,
-	media, moderation, oauth, oidc, presence, pusher, registration_tokens, rooms, sending,
-	server_keys,
+	media, moderation, oauth, oidc, presence, pusher, registration_tokens, rendezvous, rooms,
+	sending, server_keys,
 	service::{self, Args, Map, Service},
 	sync, threepid, transactions, uiaa, users,
 };
@@ -33,6 +33,7 @@ pub struct Services {
 	pub presence: Arc<presence::Service>,
 	pub pusher: Arc<pusher::Service>,
 	pub registration_tokens: Arc<registration_tokens::Service>,
+	pub rendezvous: Arc<rendezvous::Service>,
 	pub rooms: rooms::Service,
 	pub federation: Arc<federation::Service>,
 	pub firstrun: Arc<firstrun::Service>,
@@ -89,9 +90,11 @@ impl Services {
 			presence: build!(presence::Service),
 			pusher: build!(pusher::Service),
 			registration_tokens: build!(registration_tokens::Service),
+			rendezvous: build!(rendezvous::Service),
 			rooms: rooms::Service {
 				alias: build!(rooms::alias::Service),
 				auth_chain: build!(rooms::auth_chain::Service),
+				delayed_events: build!(rooms::delayed_events::Service),
 				directory: build!(rooms::directory::Service),
 				event_handler: build!(rooms::event_handler::Service),
 				lazy_loading: build!(rooms::lazy_loading::Service),
@@ -142,13 +145,8 @@ impl Services {
 		super::migrations::migrations(self)
 			.await
 			.inspect_err(|e| error!("Migrations failed: {e}"))?;
-		self.manager
-			.lock()
-			.await
-			.insert(Manager::new(self))
-			.clone()
-			.start()
-			.await?;
+		let manager = self.manager.lock().await.insert(Manager::new(self)).clone();
+		manager.start().await?;
 
 		// reset dormant online/away statuses to offline, and set the server
 		// user as online
@@ -177,7 +175,8 @@ impl Services {
 		}
 
 		self.interrupt();
-		if let Some(manager) = self.manager.lock().await.as_ref() {
+		let manager = self.manager.lock().await.clone();
+		if let Some(manager) = manager {
 			manager.stop().await;
 		}
 
@@ -187,7 +186,8 @@ impl Services {
 	}
 
 	pub async fn poll(&self) -> Result<()> {
-		if let Some(manager) = self.manager.lock().await.as_ref() {
+		let manager = self.manager.lock().await.clone();
+		if let Some(manager) = manager {
 			return manager.poll().await;
 		}
 

@@ -154,6 +154,11 @@ pub(super) static MAPS: &[Descriptor] = &[
 		..descriptor::SEQUENTIAL
 	},
 	Descriptor {
+		name: "pduid_unredactedcontent",
+		key_size_hint: Some(16),
+		..descriptor::SEQUENTIAL
+	},
+	Descriptor {
 		name: "publicroomids",
 		..descriptor::RANDOM_SMALL
 	},
@@ -164,6 +169,10 @@ pub(super) static MAPS: &[Descriptor] = &[
 	Descriptor {
 		name: "presenceid_presence",
 		..descriptor::SEQUENTIAL_SMALL
+	},
+	Descriptor {
+		name: "userid_presencerecipients",
+		..descriptor::RANDOM
 	},
 	Descriptor {
 		name: "readreceiptid_readreceipt",
@@ -226,6 +235,10 @@ pub(super) static MAPS: &[Descriptor] = &[
 	Descriptor {
 		name: "roomsynctoken_shortstatehash",
 		..descriptor::DROPPED
+	},
+	Descriptor {
+		name: "roomts_pduid",
+		..descriptor::SEQUENTIAL_SMALL
 	},
 	Descriptor {
 		name: "roomuserdataid_accountdata",
@@ -373,8 +386,8 @@ pub(super) static MAPS: &[Descriptor] = &[
 	},
 	Descriptor {
 		name: "tofrom_relation",
-		key_size_hint: Some(8),
-		val_size_hint: Some(8),
+		key_size_hint: Some(16),
+		val_size_hint: Some(12),
 		..descriptor::RANDOM_SMALL
 	},
 	Descriptor {
@@ -396,6 +409,10 @@ pub(super) static MAPS: &[Descriptor] = &[
 	},
 	Descriptor {
 		name: "userdeviceid_token",
+		..descriptor::RANDOM_SMALL
+	},
+	Descriptor {
+		name: "userdeviceid_previoustoken",
 		..descriptor::RANDOM_SMALL
 	},
 	Descriptor {
@@ -528,6 +545,22 @@ pub(super) static MAPS: &[Descriptor] = &[
 	},
 	Descriptor {
 		name: "websessionid_session",
+		..descriptor::RANDOM_SMALL
+	},
+	Descriptor {
+		name: "delayid_scheduleddelayedevent",
+		..descriptor::RANDOM_SMALL
+	},
+	Descriptor {
+		name: "delayid_finalizeddelayedevent",
+		..descriptor::RANDOM_SMALL
+	},
+	Descriptor {
+		name: "useriddelayid",
+		..descriptor::RANDOM_SMALL
+	},
+	Descriptor {
+		name: "useridfinalizedtsdelayid",
 		..descriptor::RANDOM_SMALL
 	},
 ];

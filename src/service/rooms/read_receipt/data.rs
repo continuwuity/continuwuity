@@ -8,7 +8,10 @@ use database::{Deserialized, Json, Map};
 use futures::{Stream, StreamExt};
 use ruma::{
 	CanonicalJsonObject, OwnedRoomId, OwnedUserId, RoomId, UserId,
-	events::{AnySyncEphemeralRoomEvent, receipt::ReceiptEvent},
+	events::{
+		AnySyncEphemeralRoomEvent,
+		receipt::{ReceiptEvent, ReceiptType},
+	},
 	serde::Raw,
 };
 
@@ -45,20 +48,57 @@ impl Data {
 		user_id: &UserId,
 		room_id: &RoomId,
 		event: &ReceiptEvent,
-	) {
-		// Remove old entry
+	) -> bool {
+		let Some((new_event, new_receipt)) =
+			event.content.user_receipt(user_id, ReceiptType::Read)
+		else {
+			return false;
+		};
+
+		// Find old entries for this user in this room
 		let last_possible_key = (room_id, u64::MAX);
+		let mut old_entries = Vec::new();
 		self.readreceiptid_readreceipt
-			.rev_keys_from_raw(&last_possible_key)
+			.rev_stream_from_raw(&last_possible_key)
 			.ignore_err()
-			.ready_take_while(|key| key.starts_with(room_id.as_bytes()))
-			.ready_filter_map(|key| key.ends_with(user_id.as_bytes()).then_some(key))
-			.ready_for_each(|key| self.readreceiptid_readreceipt.del(key))
+			.ready_take_while(|(key, _)| key.starts_with(room_id.as_bytes()))
+			.ready_filter_map(|(key, val)| {
+				key.ends_with(user_id.as_bytes())
+					.then(|| (key.to_vec(), serde_json::from_slice::<ReceiptEvent>(val).ok()))
+			})
+			.ready_for_each(|entry| old_entries.push(entry))
 			.await;
+
+		let mut to_del = Vec::new();
+
+		for (key, existing) in old_entries {
+			let Some(existing) = existing else {
+				to_del.push(key);
+				continue;
+			};
+			let Some((old_event, old_receipt)) =
+				existing.content.user_receipt(user_id, ReceiptType::Read)
+			else {
+				to_del.push(key);
+				continue;
+			};
+
+			if old_receipt.thread == new_receipt.thread {
+				if old_event == new_event {
+					return false;
+				}
+				to_del.push(key);
+			}
+		}
+
+		for key in to_del {
+			self.readreceiptid_readreceipt.del(&key);
+		}
 
 		let count = self.services.globals.next_count().unwrap();
 		let latest_id = (room_id, count, user_id);
 		self.readreceiptid_readreceipt.put(latest_id, Json(event));
+		true
 	}
 
 	pub(super) fn readreceipts_since<'a>(
@@ -86,12 +126,28 @@ impl Data {
 			.ignore_err()
 	}
 
-	pub(super) fn private_read_set(&self, room_id: &RoomId, user_id: &UserId, pdu_count: u64) {
+	pub(super) async fn private_read_set(
+		&self,
+		room_id: &RoomId,
+		user_id: &UserId,
+		pdu_count: u64,
+	) -> bool {
 		let key = (room_id, user_id);
-		let next_count = self.services.globals.next_count().unwrap();
+		if let Ok(current) = self
+			.roomuserid_privateread
+			.qry(&key)
+			.await
+			.deserialized::<u64>()
+		{
+			if current == pdu_count {
+				return false;
+			}
+		}
 
+		let next_count = self.services.globals.next_count().unwrap();
 		self.roomuserid_privateread.put(key, pdu_count);
 		self.roomuserid_lastprivatereadupdate.put(key, next_count);
+		true
 	}
 
 	pub(super) async fn private_read_get_count(

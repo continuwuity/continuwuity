@@ -112,6 +112,11 @@ impl Service {
 			if let Some(summary) = self.build_local_room_summary(room_id).await {
 				// We have this room locally.
 
+				// Check if the room is visible to the querying user.
+				if !self.user_may_see_summary(querying_user, room_id).await {
+					return Ok(Accessibility::Inaccessible);
+				}
+
 				summary
 			} else if let Some((SpaceHierarchyParentSummary { summary, .. }, _)) =
 				self.fetch_remote_room_summary(room_id, via, false).await
@@ -125,11 +130,6 @@ impl Service {
 				return Ok(Accessibility::NotFound);
 			}
 		};
-
-		// Check if the room is visible to the querying user.
-		if !self.user_may_see_summary(querying_user, room_id).await {
-			return Ok(Accessibility::Inaccessible);
-		}
 
 		Ok(Accessibility::Accessible(summary))
 	}
@@ -146,10 +146,18 @@ impl Service {
 		via: Option<&[OwnedServerName]>,
 		suggested_only: bool,
 	) -> Result<Accessibility<SpaceSummaryAndChildren>> {
-		let (mut summary, inaccessible_children) = {
+		let (summary, inaccessible_children) = {
 			if let Some(summary) = self.build_local_room_summary(room_id).await {
 				// We have this room locally.
-				let children_state = self.get_space_child_events(room_id, suggested_only).await;
+				if !self.user_may_see_summary(querying_user, room_id).await {
+					return Ok(Accessibility::Inaccessible);
+				}
+
+				let children_state = if matches!(summary.room_type, Some(RoomType::Space)) {
+					self.get_space_child_events(room_id, suggested_only).await
+				} else {
+					vec![]
+				};
 
 				// All of the room's children are accessible to this server
 				// (because we have the full room and its state), although
@@ -172,15 +180,6 @@ impl Service {
 				return Ok(Accessibility::NotFound);
 			}
 		};
-
-		// Check if the room is visible to the querying user.
-		if !self.user_may_see_summary(querying_user, room_id).await {
-			return Ok(Accessibility::Inaccessible);
-		}
-
-		if !matches!(summary.summary.room_type.as_ref(), Some(RoomType::Space)) {
-			summary.children_state.clear();
-		}
 
 		let mut children: Vec<_> = summary
 			.children_state
@@ -301,11 +300,12 @@ impl Service {
 			summaries.push(summary.summary);
 			inaccessible_children.extend(summary.inaccessible_children);
 
-			// Bail out if queue length exceeds 50 to keep cycles in the space
-			// graph from blowing up the traversal. If you actually have over
-			// fifty nested spaces, and you're looking at this function to
-			// figure out what the issue is, I suggest you reconsider some of
-			// the choices you made which led you to this point.
+			// Bail out if more than fifty rooms are queued to prevent a DOS
+			// when traversing incredibly large hierarchies. If you
+			// actually have over fifty nested rooms, and you're
+			// looking at this function to figure out what the issue
+			// is, I suggest you reconsider some of the choices you
+			// made which led you to this point.
 			if queue.len() > 50 {
 				return Err!(Request(TooLarge("Space hierarchy is unreasonably large")));
 			}
@@ -666,7 +666,7 @@ impl Service {
 			return Accessibility::NotFound;
 		}
 
-		let request = assign!(get_stripped_state::unstable::Request::new(room_id.to_owned()), {
+		let request = assign!(get_stripped_state::msc4560::Request::new(room_id.to_owned()), {
 			state: state.to_owned(),
 			num_joined_members
 		});
@@ -745,7 +745,7 @@ impl Service {
 				.get_member(room_id, querying_user)
 				.await
 				.ok()
-				.map_or_else(|| MembershipState::Leave, |content| content.membership);
+				.map_or(MembershipState::Leave, |content| content.membership);
 
 			if matches!(membership, MembershipState::Join | MembershipState::Invite) {
 				return true;
@@ -756,11 +756,13 @@ impl Service {
 		let join_rule = self.services.state_accessor.get_join_rules(room_id).await;
 
 		match (join_rule, querying_user) {
-			// Anyone can view summaries for `public`, `knock`, and `knock_restricted` rooms.
+			// Anyone can view summaries for `public`, `knock`, and
+			// `knock_restricted` rooms.
 			| (JoinRule::Public | JoinRule::Knock | JoinRule::KnockRestricted(_), _) => true,
 
-			// The user may be able to view the summary for a `restricted` room, even if they
-			// aren't invited, provided they fulfill the join rules.
+			// The user may be able to view the summary for a `restricted` room,
+			// even if they aren't invited, provided they fulfill the join
+			// rules.
 			| (JoinRule::Restricted(conditions), Some(querying_user)) =>
 				self.services
 					.membership
@@ -791,8 +793,9 @@ impl Service {
 		}
 
 		// Servers may always see summaries if any of their users are
-		// participating in the room. It's the requesting server's job to
-		// restrict visibility on a per-user basis.
+		// participating in the room. The server really should have generated a
+		// summary itself, instead of asking us for it, but we might as
+		// well save ourselves a bit of time checking the other rules.
 		if self
 			.services
 			.state_cache

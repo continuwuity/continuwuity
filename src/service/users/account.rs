@@ -4,7 +4,9 @@ use std::{
 };
 
 use conduwuit::{
-	Err, Result, debug, debug_error, debug_warn, err, error, info, trace,
+	Err, Result,
+	config::experiments::ToggledExperiment,
+	debug, debug_error, debug_warn, err, error, info, trace,
 	utils::{self, stream::TryIgnore},
 	warn,
 };
@@ -64,17 +66,24 @@ impl super::Service {
 	/// Returns true/false based on whether the recipient/receiving user has
 	/// ignored the sender.
 	pub async fn user_is_ignored(&self, sender_user: &UserId, recipient_user: &UserId) -> bool {
+		self.ignored_users(recipient_user)
+			.await
+			.iter()
+			.any(|blocked_user| blocked_user == sender_user)
+	}
+
+	/// The users `user_id` has ignored
+	pub async fn ignored_users(&self, user_id: &UserId) -> Vec<OwnedUserId> {
 		self.services
 			.account_data
-			.get_global(recipient_user, GlobalAccountDataEventType::IgnoredUserList)
+			.get_global(user_id, GlobalAccountDataEventType::IgnoredUserList)
 			.await
-			.is_ok_and(|ignored: IgnoredUserListEvent| {
-				ignored
-					.content
-					.ignored_users
-					.keys()
-					.any(|blocked_user| blocked_user == sender_user)
-			})
+			.map_or_else(
+				|_| Vec::new(),
+				|ignored: IgnoredUserListEvent| {
+					ignored.content.ignored_users.into_keys().collect()
+				},
+			)
 	}
 
 	/// Returns the recipient's filter level for an invite from the sender.
@@ -107,6 +116,27 @@ impl super::Service {
 			if stable.is_err() && unstable.is_err() {
 				return FilterLevel::Default;
 			}
+			let msc4494_enabled = self.services.config.experiments.msc4494.is_enabled();
+			if !self.services.config.experiments.msc4155.is_enabled() {
+				// Only MSC4380 should be checked here, since it's in spec.
+				let Some(action) = stable.ok().and_then(|c| c.content.default_action) else {
+					return FilterLevel::Default;
+				};
+				return match action {
+					| InvitePermissionAction::Block => FilterLevel::Block,
+					| InvitePermissionAction::DenyPublic if msc4494_enabled => {
+						if !self
+							.check_msc4494_mutual_room(sender_user, recipient_user)
+							.await
+						{
+							FilterLevel::Block
+						} else {
+							FilterLevel::Default
+						}
+					},
+					| _ => FilterLevel::Allow,
+				};
+			}
 			let content = stable.unwrap_or_else(|_| unstable.unwrap()).content;
 			let verdict = content.user_filter_level(sender_user);
 			if verdict != FilterLevel::Default {
@@ -114,7 +144,8 @@ impl super::Service {
 			}
 			// Apply other layers of invite blocking first, so that user/server
 			// denies take priority over implicit allows.
-			if content.default_action == Some(InvitePermissionAction::DenyPublic)
+			if msc4494_enabled
+				&& content.default_action == Some(InvitePermissionAction::DenyPublic)
 				&& !self
 					.check_msc4494_mutual_room(sender_user, recipient_user)
 					.await
@@ -405,11 +436,7 @@ impl super::Service {
 						"Username is not in this appservice's namespace."
 					)));
 				}
-			} else if self
-				.services
-				.appservice
-				.is_exclusive_user_id(&user_id)
-				.await
+			} else if self.services.appservice.is_exclusive_user_id(&user_id)
 				&& !emergency_mode_enabled
 			{
 				return Err!(Request(Exclusive("Username is reserved by an appservice.")));
@@ -445,6 +472,12 @@ impl super::Service {
 
 		// Mark user as deactivated
 		self.db.userid_deactivated.insert(user_id, "");
+
+		// Delayed events must not be sent after deactivation
+		self.services
+			.delayed_events
+			.remove_all_for_user(user_id)
+			.await;
 
 		// TODO: Unhook 3PID
 		Ok(())
@@ -611,6 +644,12 @@ impl super::Service {
 				return Some((user_id, device_id, AccessTokenStatus::Expired));
 			}
 		}
+
+		// Discard this device's previous token entry if the current token
+		// isn't expired.
+		self.db
+			.userdeviceid_previoustoken
+			.del((&user_id, &device_id));
 
 		Some((user_id, device_id, AccessTokenStatus::Valid))
 	}

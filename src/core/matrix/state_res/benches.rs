@@ -16,6 +16,7 @@ use ruma::{
 		room::{
 			join_rules::{JoinRule, RoomJoinRulesEventContent},
 			member::{MembershipState, RoomMemberEventContent},
+			power_levels::UserPowerLevel,
 		},
 	},
 	int, room_id, uint, user_id,
@@ -25,6 +26,7 @@ use serde_json::{
 	value::{RawValue as RawJsonValue, to_raw_value as to_raw_json_value},
 };
 
+use super::test_utils::not_rejected;
 use crate::{
 	matrix::{Event, Pdu, pdu::EventHash},
 	state_res::{self as state_res, Error, Result, StateMap},
@@ -45,7 +47,7 @@ fn lexico_topo_sort(c: &mut test::Bencher) {
 
 	c.iter(|| {
 		let _ = state_res::lexicographical_topological_sort(&graph, &|_| {
-			future::ok((int!(0), MilliSecondsSinceUnixEpoch(uint!(0))))
+			future::ok((UserPowerLevel::Int(int!(0)), MilliSecondsSinceUnixEpoch(uint!(0))))
 		});
 	});
 }
@@ -78,6 +80,7 @@ fn resolution_shallow_auth_chain(c: &mut test::Bencher) {
 			&auth_chain_sets,
 			&fetch,
 			&exists,
+			&not_rejected,
 		)
 		.await
 		{
@@ -151,6 +154,7 @@ fn resolve_deeper_event_set(c: &mut test::Bencher) {
 			&auth_chain_sets,
 			&fetch,
 			&exists,
+			&not_rejected,
 		)
 		.await
 		{

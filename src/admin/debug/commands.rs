@@ -14,7 +14,7 @@ use conduwuit::{
 	state_res::EventTypeExt,
 	trace, utils,
 	utils::{
-		stream::{IterStream, ReadyExt},
+		stream::{BroadbandExt, IterStream, ReadyExt},
 		string::EMPTY,
 		to_canonical_object,
 	},
@@ -28,7 +28,7 @@ use resolvematrix::{
 };
 use ruma::{
 	CanonicalJsonObject, CanonicalJsonValue, EventId, OwnedEventId, OwnedRoomId,
-	OwnedRoomOrAliasId, OwnedServerName, RoomId, RoomVersionId, UInt,
+	OwnedRoomOrAliasId, OwnedServerName, OwnedUserId, RoomId, RoomVersionId, UInt,
 	api::federation::event::get_room_state,
 	events::{AnyStateEvent, StateEventType},
 	serde::Raw,
@@ -982,7 +982,8 @@ impl crate::Context<'_> {
 		let resolver: &MatrixResolver = if no_cache {
 			&MatrixResolverBuilder::new()
 				.dangerous_tls_accept_invalid_certs(self.services.server.config.allow_invalid_tls_certificates_yes_i_know_what_the_fuck_i_am_doing_with_this_and_i_know_this_is_insecure)
-				.http_client(self.services.client.dns.clone())
+				.http_client(self.services.client.matrix_http_client.clone())
+				.dns_resolver(self.services.client.dns_resolver.clone())
 				.build()?
 		} else {
 			&self.services.client.matrix_resolver
@@ -1005,7 +1006,7 @@ impl crate::Context<'_> {
 	pub(super) async fn memory_stats(&self, opts: Option<String>) -> Result {
 		const OPTS: &str = "abcdefghijklmnopqrstuvwxyz";
 
-		let opts: String = OPTS
+		let mut mapped_opts: String = OPTS
 			.chars()
 			.filter(|&c| {
 				let allow_any = opts.as_ref().is_some_and(|opts| opts == "*");
@@ -1016,7 +1017,11 @@ impl crate::Context<'_> {
 			})
 			.collect();
 
-		let stats = conduwuit::alloc::memory_stats(&opts).unwrap_or_default();
+		if opts.as_ref().is_some_and(|opts| opts.contains('J')) {
+			mapped_opts.push('J');
+		}
+
+		let stats = conduwuit::alloc::memory_stats(&mapped_opts).unwrap_or_default();
 
 		self.write_str("```\n").await?;
 		self.write_str(&stats).await?;
@@ -1067,7 +1072,7 @@ impl crate::Context<'_> {
 
 	pub(super) async fn time(&self) -> Result {
 		let now = SystemTime::now();
-		let now = utils::time::format(now, "%+");
+		let now = utils::time::rfc2822_from_system_time(now);
 
 		self.write_str(&now).await
 	}
@@ -1206,6 +1211,46 @@ impl crate::Context<'_> {
 		.await
 	}
 
+	pub(super) async fn room_extremities(&self, room_id: OwnedRoomId) -> Result {
+		let mut extremities = self
+			.services
+			.rooms
+			.state
+			.get_forward_extremities(&room_id)
+			.broad_filter_map(|event_id| async move {
+				self.services.rooms.timeline.get_pdu(&event_id).await.ok()
+			})
+			.collect::<Vec<_>>()
+			.await;
+		extremities.sort_by_key(|pdu| (pdu.depth, pdu.origin_server_ts));
+		if extremities.is_empty() {
+			return Err!("No room extremities.");
+		}
+		self.write_str("| Event ID | Kind | Sender | Timestamp | Depth |\n")
+			.await?;
+		self.write_str("| -------- | ---- | ------ | --------- | ----- |\n")
+			.await?;
+		for pdu in extremities {
+			let url = format!(
+				"https://matrix.to/#/{}/{}?via={}",
+				room_id,
+				pdu.event_id(),
+				self.services.server.name
+			);
+			self.write_str(&format!(
+				"| [`{}`]({url}) | `{}` | `{}` | `{}` | `{}` |\n",
+				pdu.event_id(),
+				pdu.kind(),
+				pdu.sender(),
+				pdu.origin_server_ts,
+				pdu.depth
+			))
+			.await?;
+		}
+
+		Ok(())
+	}
+
 	pub(super) async fn servers_in_backoff(
 		&self,
 		room_id: Option<OwnedRoomId>,
@@ -1257,6 +1302,29 @@ impl crate::Context<'_> {
 			let is_stale = if stale_map.contains(server_name) { "Yes" } else { "No" };
 			self.write_str(&format!("| {server_name} | {retries} | {retry_at} | {is_stale} |\n"))
 				.await?;
+		}
+
+		Ok(())
+	}
+
+	pub(super) async fn recalculate_presence_recipients(&self, user_id: OwnedUserId) -> Result {
+		match self
+			.services
+			.presence
+			.calculate_and_persist_recipient_users(&user_id)
+			.await
+		{
+			| Some((stream_id, delta)) => {
+				self.write_str(&format!(
+					"Recalculated presence recipients for {user_id} at stream ID {stream_id}."
+				))
+				.await?;
+				self.write_str(&format!("Delta:\n{delta:#?}")).await?;
+			},
+			| None => {
+				self.write_str(&format!("No changes to presence recipients for {user_id}."))
+					.await?;
+			},
 		}
 
 		Ok(())

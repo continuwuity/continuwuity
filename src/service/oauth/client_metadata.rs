@@ -81,6 +81,15 @@ impl ClientMetadata {
 					if !uri.username().is_empty() || uri.password().is_some() {
 						return Err("HTTPS redirect URIs must not contain credentials.");
 					}
+
+					if !uri
+						.domain()
+						.is_some_and(|domain| is_subdomain(domain, client_domain))
+					{
+						return Err(
+							"All HTTPS redirect URIs must be subdomains of the client URI."
+						);
+					}
 				},
 				| "http" if self.application_type == ApplicationType::Native => {
 					if uri
@@ -116,6 +125,12 @@ impl ClientMetadata {
 			}
 		}
 
+		if self.grant_types.contains(&GrantType::ClientCredentials) {
+			return Err(
+				"Dynamically registered clients may not use the client credentials grant."
+			);
+		}
+
 		Ok(())
 	}
 }
@@ -135,6 +150,7 @@ pub enum GrantType {
 	#[serde(rename = "urn:ietf:params:oauth:grant-type:device_code")]
 	DeviceCode,
 	RefreshToken,
+	ClientCredentials,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Deserialize, Serialize)]

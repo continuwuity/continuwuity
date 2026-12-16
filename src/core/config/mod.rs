@@ -5,7 +5,10 @@ pub mod proxy;
 
 use std::{
 	collections::{BTreeMap, BTreeSet, HashMap},
+	hash::Hash,
 	net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
+	num::NonZero,
+	ops::Deref,
 	path::PathBuf,
 	time::Duration,
 };
@@ -15,8 +18,10 @@ use either::{
 	Either,
 	Either::{Left, Right},
 };
+pub use experiments::Experiments;
 use figment::providers::{Env, Format, Toml};
 pub use figment::{Figment, value::Value as FigmentValue};
+use governor::{DefaultKeyedRateLimiter, Quota, RateLimiter};
 use lettre::message::Mailbox;
 use openidconnect::{Audience, ClientId, ClientSecret, Scope};
 use regex::RegexSet;
@@ -24,6 +29,7 @@ use ruma::{
 	OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName, OwnedServerSigningKeyId, OwnedUserId,
 	RoomVersionId, ServerName,
 	api::{
+		OAuthClientScope,
 		client::{discovery::discover_support::ContactRole, rtc::RtcTransport},
 		federation::discovery::OldVerifyKey,
 	},
@@ -40,7 +46,7 @@ use crate::{Result, err, error::Error, utils::sys};
 /// All the config options for continuwuity.
 #[allow(clippy::struct_excessive_bools)]
 #[allow(rustdoc::broken_intra_doc_links, rustdoc::bare_urls)]
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Debug, Deserialize)]
 #[config_example_generator(
 	filename = "conduwuit-example.toml",
 	section = "global",
@@ -65,8 +71,8 @@ use crate::{Result, err, error::Error, utils::sys};
 	ignore = "config_paths catchall"
 )]
 pub struct Config {
-	// Paths to config file(s). Not supposed to be set manually in the config file,
-	// only updated dynamically from the --config option given at runtime.
+	// Paths to config file(s). Not supposed to be set manually in the config
+	// file, only updated dynamically from the --config option given at runtime.
 	pub config_paths: Option<Vec<PathBuf>>,
 
 	/// The server_name is the pretty name of this server. It is used as a
@@ -190,7 +196,7 @@ pub struct Config {
 	/// announcements or major updates. This is not an update check endpoint.
 	///
 	/// default: true
-	#[serde(alias = "allow_check_for_updates", default = "true_fn")]
+	#[serde(default = "true_fn")]
 	pub allow_announcements_check: bool,
 
 	/// Set this to any float value to multiply continuwuity's in-memory LRU
@@ -485,7 +491,7 @@ pub struct Config {
 	#[serde(default = "default_ip_lookup_strategy")]
 	pub ip_lookup_strategy: u8,
 
-	/// The preferred source to use for getting the real client IP.
+	/// DEPRECATED: The preferred source to use for getting the real client IP.
 	///
 	/// Takes any of the following options:
 	///
@@ -504,9 +510,10 @@ pub struct Config {
 	/// to set this header" check; if the header selected is present, it is
 	/// used.
 	///
-	/// Ignored if `accepted_ip_sources` is set.
+	/// Ignored if `accepted_ip_sources` is set. `accepted_ip_sources` is
+	/// the preferred alternative.
 	///
-	/// If not set set, `direct` is used. Additionally, `direct` is used
+	/// If not set, `direct` is used. Additionally, `direct` is used
 	/// as a fallback if the chosen header is not found.
 	#[serde(default)]
 	pub request_ip_source: Option<String>,
@@ -790,6 +797,14 @@ pub struct Config {
 	#[serde(default = "default_sender_shutdown_timeout")]
 	pub sender_shutdown_timeout: u64,
 
+	/// Maximum number of requests per minute that unauthenticated clients
+	/// may make to ratelimited client-server API routes. This ratelimit is
+	/// global across all endpoints for each IP.
+	///
+	/// default: 30
+	#[serde(default = "default_unauthenticated_request_ratelimit")]
+	pub unauthenticated_request_ratelimit: PerMinuteRatelimiter<IpAddr>,
+
 	/// Enables registration. If set to false, no users can register on this
 	/// server.
 	///
@@ -906,13 +921,48 @@ pub struct Config {
 	#[serde(default)]
 	pub forget_forced_upon_leave: bool,
 
-	/// Set this to true to require authentication on the normally
-	/// unauthenticated profile retrieval endpoints (GET)
-	/// "/_matrix/client/v3/profile/{userId}".
+	/// The maximum delay in milliseconds for delayed events (MSC4140). Setting
+	/// this or `delayed_events_max_scheduled` to 0 disables delayed events.
 	///
-	/// This can prevent profile scraping.
+	/// default: 604800000
+	#[serde(default = "default_delayed_events_max_delay_ms")]
+	pub delayed_events_max_delay_ms: u64,
+
+	/// The maximum number of delayed events each user can have scheduled at
+	/// once. Setting this or `delayed_events_max_delay_ms` to 0 disables
+	/// delayed events.
+	///
+	/// default: 100
+	#[serde(default = "default_delayed_events_max_scheduled")]
+	pub delayed_events_max_scheduled: u64,
+
+	/// Set this to true to require authentication when looking up user profiles
+	/// through this server.
+	///
+	/// By default this is false, allowing tools such as matrix.to to access
+	/// profiles of users on this server and on other servers.
+	/// Setting this to true will block those tools, and may block automated
+	/// crawlers from scraping users' profiles, although it will not block
+	/// other homeservers from accessing users' profiles.
+	///
+	/// default: false
 	#[serde(default)]
 	pub require_auth_for_profile_requests: bool,
+
+	/// Set this to true to require authentication to create a rendezvous
+	/// session. Rendezvous sessions are used for QR code login.
+	///
+	/// For QR code login, the device that shows the QR code is the one that
+	/// creates the rendezvous session. Therefore, this must be false to let
+	/// a logged-out device show a QR code.
+	///
+	/// By default this is false to allow logged-out desktop devices (which may
+	/// not have a camera) to show a QR code. Setting this to true will
+	/// require logged-out devices to scan the QR code instead.
+	///
+	/// default: false
+	#[serde(default)]
+	pub require_auth_for_rendezvous: bool,
 
 	/// Set this to true to allow your server's public room directory to be
 	/// federated. Set this to false to protect against /publicRooms spiders,
@@ -1120,10 +1170,7 @@ pub struct Config {
 	/// (trusted key notary servers), as well as serve as trusted servers for
 	/// other operations like backfill and event fetching.
 	///
-	/// Currently, continuwuity doesn't support inbound key requests, so
-	/// this list should only contain other Synapse servers.
-	///
-	/// example: ["matrix.org", "starstruck.systems"]
+	/// example: ["continuwuity.org", "matrix.org"]
 	///
 	/// It is possible to restrict which signing keys trusted servers are
 	/// allowed to sign responses with. Without configuring this, all responses
@@ -1160,7 +1207,7 @@ pub struct Config {
 	/// empty list (`[]`) to operate without trusted server assistance, but this
 	/// is discouraged for performance and reliability reasons.
 	///
-	/// default: ["matrix.org"]
+	/// default: ["continuwuity.org", "continuwuity.rocks", "matrix.org"]
 	#[serde(default = "default_trusted_servers")]
 	pub trusted_servers: Vec<TrustedServer>,
 
@@ -1756,14 +1803,6 @@ pub struct Config {
 	#[serde(default = "true_fn")]
 	pub allow_incoming_typing: bool,
 
-	/// Allow the use of unstable persistent "sticky events" ([MSC4354])
-	///
-	/// MSC4354: https://c10y.cc/MSC4354
-	///
-	/// default: false
-	#[serde(default)]
-	pub allow_sticky_events: bool,
-
 	/// Maximum time federation user can indicate typing.
 	///
 	/// default: 30
@@ -1813,31 +1852,6 @@ pub struct Config {
 	/// before deciding to enable this.
 	#[serde(default)]
 	pub brotli_compression: bool,
-
-	/// Enable the legacy unauthenticated Matrix media repository endpoints.
-	/// These endpoints consist of:
-	/// - /_matrix/media/*/config
-	/// - /_matrix/media/*/upload
-	/// - /_matrix/media/*/preview_url
-	/// - /_matrix/media/*/download/*
-	/// - /_matrix/media/*/thumbnail/*
-	///
-	/// The authenticated equivalent endpoints are always enabled.
-	///
-	/// Defaults to false, as unauthenticated media has been sunsetted.
-	///
-	/// default: false
-	#[serde(default)]
-	pub allow_legacy_media: bool,
-
-	/// If set to true, prevents fetching new legacy remote media.
-	///
-	/// Legacy media may still be accessible if it was already fetched
-	/// previously and allow_legacy_media is true.
-	///
-	/// default: true
-	#[serde(default = "true_fn")]
-	pub freeze_legacy_media: bool,
 
 	/// Check consistency of the media directory at startup:
 	/// 1. When `media_compat_file_link` is enabled, this check will upgrade
@@ -2466,6 +2480,12 @@ pub struct Config {
 	#[serde(default)]
 	pub matrix_rtc: MatrixRtcConfig,
 
+	/// Configuration for unstable features.
+	///
+	/// display: nested
+	#[serde(default)]
+	pub experiments: Experiments,
+
 	#[serde(flatten)]
 	#[allow(clippy::zero_sized_map_values)]
 	// this is a catchall, the map shouldn't be zero at runtime
@@ -2746,7 +2766,12 @@ pub struct OauthConfig {
 	compatibility_mode: OAuthMode,
 
 	/// display: hidden
+	#[serde(default)]
 	pub oidc: Option<OidcConfig>,
+
+	/// display: hidden
+	#[serde(default)]
+	pub clients: HashMap<String, OAuthClient>,
 }
 
 impl OauthConfig {
@@ -2816,10 +2841,12 @@ pub struct OidcConfig {
 
 	/// Additional scopes Continuwuity should request from the IDP. This may be
 	/// necessary to access certain claims. Continuwuity always requests the
-	/// `openid` scope.
+	/// `openid` scope, regardless of the contents of this option,
+	/// and will also request the `profile` scope by default if this option is
+	/// not set.
 	///
-	/// default: []
-	#[serde(default)]
+	/// default: ["profile"]
+	#[serde(default = "default_additional_scopes")]
 	pub additional_scopes: Vec<Scope>,
 
 	/// Additional trusted audiences that Continuwuity will accept in the `aud`
@@ -2960,12 +2987,91 @@ impl TrustedServerConfig {
 	}
 }
 
+#[derive(Debug)]
+pub struct PerMinuteRatelimiter<K: Hash + Eq + Clone> {
+	ratelimiter: DefaultKeyedRateLimiter<K>,
+}
+
+impl<K: Hash + Eq + Clone> PerMinuteRatelimiter<K> {
+	fn new(quota: Quota) -> Self { Self { ratelimiter: RateLimiter::keyed(quota) } }
+}
+
+impl<K: Hash + Eq + Clone> Deref for PerMinuteRatelimiter<K> {
+	type Target = DefaultKeyedRateLimiter<K>;
+
+	fn deref(&self) -> &Self::Target { &self.ratelimiter }
+}
+
+impl<'de, K: Hash + Eq + Clone> Deserialize<'de> for PerMinuteRatelimiter<K> {
+	fn deserialize<D>(deserializer: D) -> std::prelude::v1::Result<Self, D::Error>
+	where
+		D: serde::Deserializer<'de>,
+	{
+		let max_burst = NonZero::<u32>::deserialize(deserializer)?;
+
+		Ok(Self::new(Quota::per_minute(max_burst)))
+	}
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[config_example_generator(
+	filename = "conduwuit-example.toml",
+	section = "global.oauth.clients.\"$id\"",
+	optional = "true",
+	subheader = "\
+# Use this section to add static OAuth clients for bots and automation.
+# Clients added here may use the client credentials OAuth grant to authorize
+# themselves with Continuwuity.
+#
+# Make sure to replace `$id` in the header with your client ID of choice! You can
+# add more copies of this section with different IDs to add multiple clients.
+#
+# Because the client credentials grant authorizes the client as itself, without
+# an attached user, clients that use it will not be able to access most of the Matrix
+# client-server API. Administrative functionality that does not require a user
+# will still be available."
+)]
+pub struct OAuthClient {
+	/// The client's client secret.
+	///
+	/// This must be supplied as the `client_secret` parameter when requesting
+	/// an access token with the OAuth 2.0 token endpoint. Continuwuity does
+	/// not check the `Authorization` header for requests to this endpoint.
+	pub client_secret: String,
+
+	/// A list of scopes that the client may request. Continuwuity allows static
+	/// clients to request the following scopes:
+	///
+	/// - "urn:matrix:client:cc.c10y.msc4484.server_administration" (MSC4484):
+	///   This scope grants access to the Matrix server administration APIs, as
+	///   well as Continuwuity's internal admin API (currently a work in
+	///   progress).
+	/// - "urn:matrix:client:api:*": This scope grants access to the Matrix
+	///   client-server API. Most endpoints require an authenticated Matrix user
+	///   and thus will not be usable by static clients.
+	///
+	/// The `urn:matrix:client:device:<id>` scope may not be requested by static
+	/// clients.
+	///
+	/// Scopes listed here are not granted by default. The client must
+	/// explicitly include them in the `scope` parameter of its access token
+	/// request.
+	///
+	/// default: []
+	pub scopes: BTreeSet<OAuthClientScope>,
+}
+
 const DEPRECATED_KEYS: &[&str] = &[
+	"allow_check_for_updates",
+	"allow_moderators_to_view_redacted_content",
+	"allow_sticky_events",
 	"cache_capacity",
 	"conduit_cache_capacity_modifier",
 	"max_concurrent_requests",
 	"otlp_protocol",
+	"request_ip_source",
 	"roomid_spacehierarchy_cache_capacity",
+	"unredacted_content_max_age_secs",
 	"well_known_client",
 	"well_known_server",
 	"well_known_support_page",
@@ -3224,12 +3330,11 @@ fn default_otlp_filter() -> String {
 fn default_tracing_flame_output_path() -> String { "./tracing.folded".to_owned() }
 
 fn default_trusted_servers() -> Vec<TrustedServer> {
-	// TODO(nex): Once we can be a notary, add maintainer(?) homeservers here.
-	// Rationale: Users are already running our code, arguably that's a higher
-	// level of trust than is assigned to notaries in the first place.
-	// We should still remind everyone that notaries are evil and out to get you
-	// and to replace this list with servers they actually trust.
-	let trusted_servers = vec![ruma::owned_server_name!("matrix.org")];
+	let trusted_servers = vec![
+		ruma::owned_server_name!("continuwuity.org"),
+		ruma::owned_server_name!("continuwuity.rocks"),
+		ruma::owned_server_name!("matrix.org"),
+	];
 	trusted_servers
 		.into_iter()
 		.map(TrustedServer::Name)
@@ -3403,3 +3508,19 @@ fn default_preferred_username_claim() -> String { "preferred_username".to_owned(
 fn default_profile_key_map() -> HashMap<String, String> {
 	HashMap::from_iter([(ProfileFieldName::DisplayName.to_string(), "name".to_owned())])
 }
+
+fn default_unauthenticated_request_ratelimit<K: Hash + Eq + Clone>() -> PerMinuteRatelimiter<K> {
+	PerMinuteRatelimiter::new(Quota::per_minute(30.try_into().unwrap()))
+}
+
+fn default_delayed_events_max_delay_ms() -> u64 { 7 * 24 * 60 * 60 * 1000 }
+
+fn default_delayed_events_max_scheduled() -> u64 { 100 }
+
+fn default_additional_scopes() -> Vec<Scope> { vec![Scope::new("profile".to_owned())] }
+
+// NOTE: This must be declared *after* every config struct in this file. The
+// example config generator writes sections in macro expansion order, and the
+// `global` section truncates the file, so declaring this module any earlier
+// causes its sections to be wiped from the generated example config.
+pub mod experiments;

@@ -29,6 +29,7 @@
     --card-bg: oklch(from var(--panel-bg) var(--background-lightness) c h);
 
     --rp-home-background-bg: radial-gradient(42.12% 56.13% at 100% 0%, oklch(from var(--c2) var(--background-lightness) c h) 0%, #fff0 100%), radial-gradient(42.01% 79.63% at 52.86% 0%, #d9ff5333 0%, #fff0 100%), radial-gradient(79.67% 58.09% at 0% 0%, oklch(from var(--c1) var(--background-lightness) c h) 0%, #fff0 100%), var(--rp-c-bg);
+    --rp-banner-background: linear-gradient(279deg, var(--rp-c-brand-dark) 35.21%, var(--rp-c-brand-light) 63.34%);
 
     --rp-c-divider: rgba(0, 0, 0, 0.2);
     --rp-c-divider-light: rgba(0, 0, 0, 0.1);

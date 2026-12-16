@@ -412,7 +412,7 @@
 # env: CONTINUWUITY_IP_LOOKUP_STRATEGY
 #ip_lookup_strategy = 5
 
-# The preferred source to use for getting the real client IP.
+# DEPRECATED: The preferred source to use for getting the real client IP.
 #
 # Takes any of the following options:
 #
@@ -431,9 +431,10 @@
 # to set this header" check; if the header selected is present, it is
 # used.
 #
-# Ignored if `accepted_ip_sources` is set.
+# Ignored if `accepted_ip_sources` is set. `accepted_ip_sources` is
+# the preferred alternative.
 #
-# If not set set, `direct` is used. Additionally, `direct` is used
+# If not set, `direct` is used. Additionally, `direct` is used
 # as a fallback if the chosen header is not found.
 #
 # env: CONTINUWUITY_REQUEST_IP_SOURCE
@@ -685,6 +686,13 @@
 # env: CONTINUWUITY_SENDER_SHUTDOWN_TIMEOUT
 #sender_shutdown_timeout = 5
 
+# Maximum number of requests per minute that unauthenticated clients
+# may make to ratelimited client-server API routes. This ratelimit is
+# global across all endpoints for each IP.
+#
+# env: CONTINUWUITY_UNAUTHENTICATED_REQUEST_RATELIMIT
+#unauthenticated_request_ratelimit = 30
+
 # Enables registration. If set to false, no users can register on this
 # server.
 #
@@ -805,14 +813,44 @@
 # env: CONTINUWUITY_FORGET_FORCED_UPON_LEAVE
 #forget_forced_upon_leave = false
 
-# Set this to true to require authentication on the normally
-# unauthenticated profile retrieval endpoints (GET)
-# "/_matrix/client/v3/profile/{userId}".
+# The maximum delay in milliseconds for delayed events (MSC4140). Setting
+# this or `delayed_events_max_scheduled` to 0 disables delayed events.
 #
-# This can prevent profile scraping.
+# env: CONTINUWUITY_DELAYED_EVENTS_MAX_DELAY_MS
+#delayed_events_max_delay_ms = 604800000
+
+# The maximum number of delayed events each user can have scheduled at
+# once. Setting this or `delayed_events_max_delay_ms` to 0 disables
+# delayed events.
+#
+# env: CONTINUWUITY_DELAYED_EVENTS_MAX_SCHEDULED
+#delayed_events_max_scheduled = 100
+
+# Set this to true to require authentication when looking up user profiles
+# through this server.
+#
+# By default this is false, allowing tools such as matrix.to to access
+# profiles of users on this server and on other servers.
+# Setting this to true will block those tools, and may block automated
+# crawlers from scraping users' profiles, although it will not block
+# other homeservers from accessing users' profiles.
 #
 # env: CONTINUWUITY_REQUIRE_AUTH_FOR_PROFILE_REQUESTS
 #require_auth_for_profile_requests = false
+
+# Set this to true to require authentication to create a rendezvous
+# session. Rendezvous sessions are used for QR code login.
+#
+# For QR code login, the device that shows the QR code is the one that
+# creates the rendezvous session. Therefore, this must be false to let
+# a logged-out device show a QR code.
+#
+# By default this is false to allow logged-out desktop devices (which may
+# not have a camera) to show a QR code. Setting this to true will
+# require logged-out devices to scan the QR code instead.
+#
+# env: CONTINUWUITY_REQUIRE_AUTH_FOR_RENDEZVOUS
+#require_auth_for_rendezvous = false
 
 # Set this to true to allow your server's public room directory to be
 # federated. Set this to false to protect against /publicRooms spiders,
@@ -1018,10 +1056,7 @@
 # (trusted key notary servers), as well as serve as trusted servers for
 # other operations like backfill and event fetching.
 #
-# Currently, continuwuity doesn't support inbound key requests, so
-# this list should only contain other Synapse servers.
-#
-# example: ["matrix.org", "starstruck.systems"]
+# example: ["continuwuity.org", "matrix.org"]
 #
 # It is possible to restrict which signing keys trusted servers are
 # allowed to sign responses with. Without configuring this, all responses
@@ -1059,7 +1094,7 @@
 # is discouraged for performance and reliability reasons.
 #
 # env: CONTINUWUITY_TRUSTED_SERVERS
-#trusted_servers = ["matrix.org"]
+#trusted_servers = ["continuwuity.org", "continuwuity.rocks", "matrix.org"]
 
 # Whether to prioritise trusted server lookups over origin server lookups.
 #
@@ -1650,13 +1685,6 @@
 # env: CONTINUWUITY_ALLOW_INCOMING_TYPING
 #allow_incoming_typing = true
 
-# Allow the use of unstable persistent "sticky events" ([MSC4354])
-#
-# MSC4354: https://c10y.cc/MSC4354
-#
-# env: CONTINUWUITY_ALLOW_STICKY_EVENTS
-#allow_sticky_events = false
-
 # Maximum time federation user can indicate typing.
 #
 # env: CONTINUWUITY_TYPING_FEDERATION_TIMEOUT_S
@@ -1706,29 +1734,6 @@
 #
 # env: CONTINUWUITY_BROTLI_COMPRESSION
 #brotli_compression = false
-
-# Enable the legacy unauthenticated Matrix media repository endpoints.
-# These endpoints consist of:
-# - /_matrix/media/*/config
-# - /_matrix/media/*/upload
-# - /_matrix/media/*/preview_url
-# - /_matrix/media/*/download/*
-# - /_matrix/media/*/thumbnail/*
-#
-# The authenticated equivalent endpoints are always enabled.
-#
-# Defaults to false, as unauthenticated media has been sunsetted.
-#
-# env: CONTINUWUITY_ALLOW_LEGACY_MEDIA
-#allow_legacy_media = false
-
-# If set to true, prevents fetching new legacy remote media.
-#
-# Legacy media may still be accessible if it was already fetched
-# previously and allow_legacy_media is true.
-#
-# env: CONTINUWUITY_FREEZE_LEGACY_MEDIA
-#freeze_legacy_media = true
 
 # Check consistency of the media directory at startup:
 # 1. When `media_compat_file_link` is enabled, this check will upgrade
@@ -2587,10 +2592,12 @@
 
 # Additional scopes Continuwuity should request from the IDP. This may be
 # necessary to access certain claims. Continuwuity always requests the
-# `openid` scope.
+# `openid` scope, regardless of the contents of this option,
+# and will also request the `profile` scope by default if this option is
+# not set.
 #
 # env: CONTINUWUITY_OAUTH__OIDC__ADDITIONAL_SCOPES
-#additional_scopes = []
+#additional_scopes = ["profile"]
 
 # Additional trusted audiences that Continuwuity will accept in the `aud`
 # claim of the OIDC token returned by the IDP. If your identity
@@ -2680,3 +2687,231 @@
 #
 # env: CONTINUWUITY_OAUTH__OIDC__PROFILE_KEY_IMPORT_MODE
 #profile_key_import_mode = "on_registration"
+
+#[global.oauth.clients."$id"]
+# Use this section to add static OAuth clients for bots and automation.
+# Clients added here may use the client credentials OAuth grant to authorize
+# themselves with Continuwuity.
+#
+# Make sure to replace `$id` in the header with your client ID of choice! You can
+# add more copies of this section with different IDs to add multiple clients.
+#
+# Because the client credentials grant authorizes the client as itself, without
+# an attached user, clients that use it will not be able to access most of the Matrix
+# client-server API. Administrative functionality that does not require a user
+# will still be available.
+
+
+# The client's client secret.
+#
+# This must be supplied as the `client_secret` parameter when requesting
+# an access token with the OAuth 2.0 token endpoint. Continuwuity does
+# not check the `Authorization` header for requests to this endpoint.
+#
+# env: CONTINUWUITY_OAUTH__CLIENTS__"$ID"__CLIENT_SECRET
+#client_secret =
+
+# A list of scopes that the client may request. Continuwuity allows static
+# clients to request the following scopes:
+#
+# - "urn:matrix:client:cc.c10y.msc4484.server_administration" (MSC4484):
+#   This scope grants access to the Matrix server administration APIs, as
+#   well as Continuwuity's internal admin API (currently a work in
+#   progress).
+# - "urn:matrix:client:api:*": This scope grants access to the Matrix
+#   client-server API. Most endpoints require an authenticated Matrix user
+#   and thus will not be usable by static clients.
+#
+# The `urn:matrix:client:device:<id>` scope may not be requested by static
+# clients.
+#
+# Scopes listed here are not granted by default. The client must
+# explicitly include them in the `scope` parameter of its access token
+# request.
+#
+# env: CONTINUWUITY_OAUTH__CLIENTS__"$ID"__SCOPES
+#scopes = []
+
+[global.experiments]
+# Continuwuity's experimental features are frequently updated.
+# If you got this configuration via a package manager, chances are it's outdated.
+# Check out the configuration reference online to see a fresh version:
+# https://continuwuity.org/reference/config.html#:~:text=global.experiments
+#
+# Please keep in mind that experiments are used to enable unstable features.
+# You probably don't need to enable any of these unless you know what they are,
+# and consequently know why you should enable them.
+
+
+# MSC3814: Dehydrated devices with SSSS
+#
+# Enables server-side support for "dehydrated devices", which are
+# server-side devices (created by supporting clients) that can collect
+# encryption keys when there are no online devices, which supporting
+# clients can then "hydrate" to download any encryption keys that were
+# sent while they were offline.
+#
+# Important: this is NOT required to receive encrypted messages while you
+# are offline. Devices can still receive encrypted messages while they are
+# offline, but to share those keys with new devices, they have to be
+# online. Dehydrated devices work around this by providing a "shared"
+# device new sessions can bootstrap from, to receive keys from before they
+# logged in that haven't been uploaded to the server-side key backup yet.
+#
+# https://github.com/matrix-org/matrix-spec-proposals/pull/3814
+#
+# env: CONTINUWUITY_EXPERIMENTS__MSC3814
+#msc3814 = false
+
+# MSC4155: Invite filtering
+#
+# Provides advanced invite filtering rules for users, allowing complex
+# configurations that can allow, ignore, and reject invites from users and
+# servers broadly.
+#
+# Requires a supporting client to set up on an account.
+#
+# https://github.com/matrix-org/matrix-spec-proposals/pull/4155
+#
+# env: CONTINUWUITY_EXPERIMENTS__MSC4155
+#msc4155 = false
+
+# MSC4174: Web push
+#
+# Adds server-side support for web push, allowing web clients to receive
+# push notifications directly without the need for an intermediary push
+# gateway like Sygnal.
+#
+# https://github.com/matrix-org/matrix-spec-proposals/pull/4174
+#
+# env: CONTINUWUITY_EXPERIMENTS__MSC4174
+#msc4174 = false
+
+# MSC4406: `M_SENDER_IGNORED` error code
+#
+# Introduces a new error code that explicitly informs clients the reason
+# they cannot access an event if it is sent by an ignored user. Without
+# this proposal, clients will simply get a "not found" or "forbidden"
+# error when requesting events sent by users that have been ignored, which
+# leads to replies being shown as "this message could not be found".
+# The new error code allows clients to distinguish unknown/forbidden
+# events from ignored senders, allowing them to display an error message
+# like "you have blocked this sender" instead.
+#
+# Requires a supporting client to be useful.
+#
+# https://github.com/matrix-org/matrix-spec-proposals/pull/4406
+#
+# env: CONTINUWUITY_EXPERIMENTS__MSC4406
+#msc4406 = false
+
+# MSC4484: Server Administration OAuth Scope
+#
+# Adds a new OAuth2 scope that explicitly grants a token temporary
+# homeserver administrator privileges, granting temporary token access
+# to administrator endpoints like locking & suspension.
+#
+# https://github.com/matrix-org/matrix-spec-proposals/pull/4484
+#
+# env: CONTINUWUITY_EXPERIMENTS__MSC4484
+#msc4484 = false
+
+# MSC4494: Membership-based invite blocking
+#
+# Adds a new invite blocking action that will reject all invites coming
+# from users who do not share a room with the invitee that is not `public`
+# (the join rule).
+#
+# This is not related to MSC4155, this proposal instead builds on the
+# "invite blocking" proposal that landed in the specification in v1.17,
+# which simply allows enabling or disabling invites altogether.
+#
+# MSC4494 is a good middle-ground between the allowlisting possible with
+# MSC4155, and the general desire to block invites from users you may not
+# know.
+#
+# Requires a supporting client to enable on an account.
+#
+# https://github.com/matrix-org/matrix-spec-proposals/pull/4494
+#
+# env: CONTINUWUITY_EXPERIMENTS__MSC4494
+#msc4494 = false
+
+# MSC4495: Selective Presence
+#
+# Allows users to select which users should have access to their presence.
+# Selective Presence aims to improve both the performance of distributing
+# presence alongside giving users more control over their privacy.
+#
+# Requires a supporting client to be useful. Enabling Selective Presence
+# will disable presence sharing by default, so users will not send
+# presence to anyone unless they explicitly allowlist users.
+#
+# https://github.com/matrix-org/matrix-spec-proposals/pull/4495
+#
+# env: CONTINUWUITY_EXPERIMENTS__MSC4495
+#msc4495 = false
+
+# MSC4556: Notary request limits
+#
+# Creates a new key notary server route that has stricter limits on how
+# many signing keys can be requested in one query, to avoid a resource
+# exhaustion exploit vector in the existing key notary endpoint.
+#
+# Continuwuity mitigates the exploit vector in the old notary endpoint
+# anyway, so you do not need to enable this to be protected.
+#
+# Requires that remote servers support this MSC before it does anything.
+#
+# https://github.com/matrix-org/matrix-spec-proposals/pull/4556
+#
+# env: CONTINUWUITY_EXPERIMENTS__MSC4556
+#msc4556 = false
+
+# MSC4560: Stripped state requests over federation
+#
+# Implements a more efficient way for servers to acquire and serve
+# "stripped state" to clients, which is typically only used for displaying
+# rooms. The display of space hierarchies and room summaries is
+# significantly faster when this proposal is enabled and used.
+#
+# https://github.com/matrix-org/matrix-spec-proposals/pull/4560
+#
+# env: CONTINUWUITY_EXPERIMENTS__MSC4560
+#msc4560 = false
+
+# MSC4563: `direct_message` push rule
+#
+# Creates a new kind of push rule that creates a notification if a message
+# is received in a room that is in the user's direct message list. This
+# more accurately identifies direct messages, rather than relying on a "DM
+# room" only consisting of two members.
+#
+# https://github.com/matrix-org/matrix-spec-proposals/pull/4563
+#
+# env: CONTINUWUITY_EXPERIMENTS__MSC4563
+#msc4563 = false
+
+#[global.experiments.msc2815]
+# MSC2815: Proposal to allow room moderators to view redacted event content
+#
+# Allows the server to retain unredacted copies of events that have been
+# redacted for a limited period of time, which allows room moderators and
+# server administrators to reveal redacted contents. Useful for moderation
+# and investigating reports.
+#
+# Requires a supporting client to use.
+#
+# https://github.com/matrix-org/matrix-spec-proposals/pull/2815
+
+
+# Whether to enable MSC2815.
+#
+# env: CONTINUWUITY_EXPERIMENTS__MSC2815__ENABLED
+#enabled = false
+
+# How long, in seconds, to retain the original content of redacted
+# events before it is permanently erased. Defaults to 90 days.
+#
+# env: CONTINUWUITY_EXPERIMENTS__MSC2815__UNREDACTED_CONTENT_MAX_AGE_SECS
+#unredacted_content_max_age_secs = 7776000

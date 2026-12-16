@@ -1,9 +1,12 @@
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::HashSet, sync::Arc};
 
 use conduwuit::result::LogErr;
 use conduwuit_core::{
-	Event, Result, err,
-	matrix::pdu::{PduCount, PduEvent, PduId, RawPduId},
+	Err, Event, Result, err,
+	matrix::{
+		event::relation,
+		pdu::{PduCount, PduEvent, PduId, RawPduId},
+	},
 	utils::{
 		ReadyExt,
 		stream::{TryIgnore, WidebandExt},
@@ -12,11 +15,9 @@ use conduwuit_core::{
 use conduwuit_database::{Deserialized, Map};
 use futures::{Stream, StreamExt};
 use ruma::{
-	CanonicalJsonValue, EventId, OwnedUserId, RoomId, UserId,
-	api::client::threads::get_threads::v1::IncludeThreads, events::relation::BundledThread,
-	serde::Raw, uint,
+	EventId, OwnedUserId, RoomId, UserId, api::client::threads::get_threads::v1::IncludeThreads,
+	events::relation::RelationType,
 };
-use serde_json::json;
 
 use crate::{Dep, rooms, rooms::short::ShortRoomId};
 
@@ -27,6 +28,7 @@ pub struct Service {
 
 struct Services {
 	short: Dep<rooms::short::Service>,
+	pdu_metadata: Dep<rooms::pdu_metadata::Service>,
 	timeline: Dep<rooms::timeline::Service>,
 }
 
@@ -42,6 +44,7 @@ impl crate::Service for Service {
 			},
 			services: Services {
 				short: args.depend::<rooms::short::Service>("rooms::short"),
+				pdu_metadata: args.depend::<rooms::pdu_metadata::Service>("rooms::pdu_metadata"),
 				timeline: args.depend::<rooms::timeline::Service>("rooms::timeline"),
 			},
 		}))
@@ -51,6 +54,12 @@ impl crate::Service for Service {
 }
 
 impl Service {
+	/// Whether `root` can be the root of a thread, as events that are
+	/// themselves relations can't be
+	fn can_be_root(root: &PduEvent) -> bool { relation(root).is_none() }
+
+	/// Records that `event` was sent in the thread of `root_event_id`, so it's
+	/// listed as a thread. Its aggregation is computed when it's served.
 	pub async fn add_to_thread<E>(&self, root_event_id: &EventId, event: &E) -> Result
 	where
 		E: Event + Send + Sync,
@@ -71,72 +80,62 @@ impl Service {
 			.await
 			.map_err(|e| err!(Request(InvalidParam("Thread root not found: {e:?}"))))?;
 
-		let mut root_pdu_json = self
-			.services
-			.timeline
-			.get_pdu_json_from_id(&root_id)
-			.await
-			.map_err(|e| err!(Request(InvalidParam("Thread root pdu not found: {e:?}"))))?;
-
-		if let CanonicalJsonValue::Object(unsigned) = root_pdu_json
-			.entry("unsigned".to_owned())
-			.or_insert_with(|| CanonicalJsonValue::Object(BTreeMap::default()))
-		{
-			if let Some(mut relations) = unsigned
-				.get("m.relations")
-				.and_then(|r| r.as_object())
-				.and_then(|r| r.get("m.thread"))
-				.and_then(|relations| {
-					serde_json::from_value::<BundledThread>(relations.clone().into()).ok()
-				}) {
-				// Thread already existed
-				relations.count = relations.count.saturating_add(uint!(1));
-				relations.latest_event = Raw::from_json(event.content().to_owned());
-
-				let content = serde_json::to_value(relations).expect("to_value always works");
-
-				unsigned.insert(
-					"m.relations".to_owned(),
-					json!({ "m.thread": content })
-						.try_into()
-						.expect("thread is valid json"),
-				);
-			} else {
-				// New thread
-				let relations = BundledThread::new(
-					Raw::from_json(event.content().to_owned()),
-					uint!(1),
-					true,
-				);
-
-				let content = serde_json::to_value(relations).expect("to_value always works");
-
-				unsigned.insert(
-					"m.relations".to_owned(),
-					json!({ "m.thread": content })
-						.try_into()
-						.expect("thread is valid json"),
-				);
-			}
-
-			self.services
-				.timeline
-				.replace_pdu(&root_id, &root_pdu_json)
-				.await?;
+		if root_pdu.room_id_or_hash() != event.room_id_or_hash() {
+			return Err!(Request(InvalidParam("Thread root is in another room")));
 		}
 
-		let mut users = Vec::new();
-		match self.get_participants(&root_id).await {
-			| Ok(userids) => {
-				users.extend_from_slice(&userids);
-			},
-			| _ => {
-				users.push(root_pdu.sender().to_owned());
-			},
+		if !Self::can_be_root(&root_pdu) {
+			return Err!(Request(InvalidParam("Thread root is itself a relation")));
 		}
-		users.push(event.sender().to_owned());
+
+		let mut users: HashSet<_> = match self.get_participants(&root_id).await {
+			| Ok(userids) => userids.into_iter().collect(),
+			| _ => HashSet::from([root_pdu.sender().to_owned()]),
+		};
+		users.insert(event.sender().to_owned());
 
 		self.update_participants(&root_id, &users)
+	}
+
+	/// Stops listing the thread of `root_event_id` once it has no events left,
+	/// for events in the room `shortroomid`
+	pub async fn remove_if_empty(&self, root_event_id: &EventId, shortroomid: ShortRoomId) {
+		let Ok(root_id) = self.services.timeline.get_pdu_id(root_event_id).await else {
+			return;
+		};
+
+		// Events can't be in threads in other rooms, and the relations of
+		// backfilled roots aren't indexed
+		if root_id.shortroomid() != shortroomid.to_be_bytes()
+			|| matches!(root_id.pdu_count(), PduCount::Backfilled(_))
+		{
+			return;
+		}
+
+		if !self
+			.services
+			.pdu_metadata
+			.has_relations(&root_id, &RelationType::Thread)
+			.await
+		{
+			self.db.threadid_userids.remove(&root_id);
+		}
+	}
+
+	/// Whether `user_id` has participated in the thread of `root_event_id`, by
+	/// sending its root or an event in it
+	pub async fn is_participant(&self, root_event_id: &EventId, user_id: &UserId) -> bool {
+		let Ok(root_id) = self.services.timeline.get_pdu_id(root_event_id).await else {
+			return false;
+		};
+
+		self.get_participants(&root_id)
+			.await
+			.is_ok_and(|participants| {
+				participants
+					.iter()
+					.any(|participant| participant == user_id)
+			})
 	}
 
 	pub async fn threads_until<'a>(
@@ -181,7 +180,7 @@ impl Service {
 	pub(super) fn update_participants(
 		&self,
 		root_id: &RawPduId,
-		participants: &[OwnedUserId],
+		participants: &HashSet<OwnedUserId>,
 	) -> Result {
 		let users = participants
 			.iter()

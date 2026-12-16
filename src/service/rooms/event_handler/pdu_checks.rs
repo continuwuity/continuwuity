@@ -62,12 +62,6 @@ impl super::Service {
 			return Err!(Request(TooLarge("PDU is too large")));
 		}
 
-		if event_format.require_room_create_room_id {
-			if pdu_json.get("room_id").is_none() {
-				return Err!(Request(BadJson("Missing required PDU field: `room_id`")));
-			}
-		}
-
 		let auth_events = expect_event_id_array(pdu_json, "auth_events")?;
 		if auth_events.len() > 10 {
 			return Err!(Request(BadJson("PDU has too many auth events")));
@@ -90,6 +84,9 @@ impl super::Service {
 		let is_create_event = event_type == "m.room.create" && state_key == Some("");
 
 		if !is_create_event {
+			if pdu_json.get("room_id").is_none() {
+				return Err!(Request(BadJson("Missing required PDU field: `room_id`")));
+			}
 			let create_event_in_auth_events = auth_events.iter().any(|id| id == create_event_id);
 			if !event_format.allow_room_create_in_auth_events && create_event_in_auth_events {
 				return Err!(Request(BadJson("PDU references a create event")));
@@ -98,6 +95,8 @@ impl super::Service {
 			{
 				return Err!(Request(BadJson("PDU does not reference the room create event")));
 			}
+		} else if !event_format.require_room_create_room_id && pdu_json.get("room_id").is_some() {
+			return Err!(Request(BadJson("Unexpected PDU field: `room_id`")));
 		}
 
 		let prev_events = expect_event_id_array(pdu_json, "prev_events")?;
@@ -160,15 +159,9 @@ impl super::Service {
 			ready(auth_events_by_key.get(&key).map(ToOwned::to_owned))
 		};
 
-		state_res::event_auth::auth_check(
-			room_version_rules,
-			pdu,
-			None, // TODO: third party invite
-			state_fetch,
-			create_event,
-		)
-		.await
-		.map_err(|e| err!("Event self-authentication failed: {e:?}"))
+		state_res::event_auth::auth_check(room_version_rules, pdu, state_fetch, create_event)
+			.await
+			.map_err(|e| err!("Event self-authentication failed: {e:?}"))
 	}
 
 	/// Checks that the event passes PDU check 5, which ensures that the event
@@ -242,7 +235,6 @@ impl super::Service {
 		let auth_check = state_res::event_auth::auth_check(
 			room_version_rules,
 			incoming_pdu,
-			None, // TODO: third party invite
 			|ty, sk| state_fetch(ty.clone(), sk.into()),
 			create_event.as_pdu(),
 		)
@@ -257,7 +249,7 @@ impl super::Service {
 	///
 	/// Returns a boolean indicating whether the event is authorised, or an
 	/// error if the auth check fails.
-	pub(super) async fn current_state_check_6(
+	pub async fn current_state_check_6(
 		&self,
 		incoming_pdu: &PduEvent,
 		room_version_rules: &RoomVersionRules,
@@ -292,7 +284,6 @@ impl super::Service {
 		state_res::event_auth::auth_check(
 			room_version_rules,
 			incoming_pdu,
-			None, // third-party invite
 			state_fetch,
 			create_event.as_pdu(),
 		)

@@ -51,25 +51,42 @@ pub fn timepoint_from_now(duration: Duration) -> Result<SystemTime> {
 
 #[inline]
 pub fn parse_duration(duration: &str) -> Result<Duration> {
-	cyborgtime::parse_duration(duration)
+	use jiff::fmt::friendly::SpanParser;
+	SpanParser::new()
+		.parse_unsigned_duration(duration)
 		.map_err(|error| err!("'{duration:?}' is not a valid duration string: {error:?}"))
 }
 
 #[must_use]
 pub fn rfc2822_from_seconds(epoch: i64) -> String {
-	use chrono::{DateTime, Utc};
-
-	DateTime::<Utc>::from_timestamp(epoch, 0)
+	use jiff::fmt::rfc2822::DateTimePrinter;
+	let ts = jiff::Timestamp::from_second(epoch).unwrap_or_default();
+	DateTimePrinter::new()
+		.timestamp_to_string(&ts)
 		.unwrap_or_default()
-		.to_rfc2822()
 }
 
 #[must_use]
-pub fn format(ts: SystemTime, str: &str) -> String {
-	use chrono::{DateTime, Utc};
+pub fn rfc2822_from_system_time(ts: SystemTime) -> String {
+	use jiff::fmt::rfc2822::DateTimePrinter;
+	let ts = jiff_from_system_time(ts);
+	DateTimePrinter::new()
+		.timestamp_to_string(&ts)
+		.unwrap_or_default()
+}
 
-	let dt: DateTime<Utc> = ts.into();
-	dt.format(str).to_string()
+#[must_use]
+pub fn iso8601_from_system_time(ts: SystemTime) -> String {
+	jiff_from_system_time(ts).to_string()
+}
+
+fn jiff_from_system_time(ts: SystemTime) -> jiff::Timestamp {
+	let micros_since_unix = ts
+		.duration_since(SystemTime::UNIX_EPOCH)
+		.unwrap_or_default()
+		.as_micros();
+	jiff::Timestamp::from_microsecond(micros_since_unix.try_into().unwrap_or_default())
+		.unwrap_or_default()
 }
 
 #[must_use]

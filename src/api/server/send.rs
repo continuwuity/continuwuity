@@ -5,7 +5,9 @@ use std::{
 
 use axum::extract::State;
 use conduwuit::{
-	Err, Error, Result, debug, debug_error, debug_warn, err, error,
+	Err, Error, Result,
+	config::experiments::ToggledExperiment,
+	debug, debug_error, debug_warn, err, error,
 	metrics::KeyValue,
 	result::LogErr,
 	trace,
@@ -48,7 +50,7 @@ use service::{
 	transactions::{FederationTxnState, TransactionError, TxnKey, WrappedTransactionResponse},
 };
 use tokio::sync::watch::{Receiver, Sender};
-use tracing::instrument;
+use tracing::{Instrument, instrument};
 
 use crate::Ruma;
 
@@ -97,10 +99,10 @@ pub(crate) async fn send_transaction_message_route(
 		},
 		| FederationTxnState::Started { receiver, sender } => {
 			// We're the first, spawn the processing task
-			services
-				.server
-				.runtime()
-				.spawn(process_inbound_transaction(services, body, txn_key, sender));
+			services.server.runtime().spawn(
+				process_inbound_transaction(services, body, txn_key, sender)
+					.instrument(tracing::Span::current()),
+			);
 			// and wait for it
 			wait_for_result(receiver).await
 		},
@@ -332,6 +334,7 @@ async fn handle_room(
 	room_id: OwnedRoomId,
 	pdus: impl Iterator<Item = Pdu> + Send,
 ) -> std::result::Result<Vec<(OwnedEventId, Result)>, TransactionError> {
+	let arrived = millis_since_unix_epoch();
 	let _room_lock = services
 		.rooms
 		.event_handler
@@ -392,7 +395,7 @@ async fn handle_room(
 			.federation_incoming_pdu_duration
 			.record(start.elapsed().as_secs_f64(), std::slice::from_ref(&outcome));
 		if let (Ok(()), Some(ts)) = (&result, origin_server_ts) {
-			let lag = millis_since_unix_epoch().saturating_sub(ts);
+			let lag = arrived.saturating_sub(ts);
 			instruments
 				.federation_incoming_pdu_lag
 				.record(Duration::from_millis(lag).as_secs_f64(), &[]);
@@ -496,6 +499,65 @@ async fn handle_edu_presence_update(
 		return;
 	}
 
+	if services.config.experiments.msc4495.is_enabled()
+		&& let Some(stream_id) = update.stream_id
+	{
+		let stream_id: i64 = stream_id.into();
+
+		let current_recipients = services
+			.presence
+			.get_recipients(&update.user_id)
+			.await
+			.unwrap_or_default();
+
+		match update.prev_id {
+			| None => {
+				if current_recipients.stream_id != stream_id {
+					// We don't know this stream ID, fetch the full list from
+					// the origin
+					services
+						.presence
+						.fetch_and_store_remote_recipients(&update.user_id)
+						.await
+						.ok();
+				}
+				// Otherwise, stream ID matches our last known ID for this user,
+				// no changes needed
+			},
+
+			// Incremental update
+			| Some(prev_id) if current_recipients.stream_id == i64::from(prev_id) => {
+				// Stream ID matches our last known ID for this user, apply the
+				// incremental update
+				services
+					.presence
+					.apply_recipients_delta(&update.user_id, stream_id, update.recipients)
+					.await
+					.ok();
+			},
+
+			| Some(_prev_id) => {
+				// Stream ID does not match our last known ID for this user, we
+				// have desynced. Fetch the full list from the origin.
+				services
+					.presence
+					.fetch_and_store_remote_recipients(&update.user_id)
+					.await
+					.ok();
+			},
+		}
+	} else {
+		// The sending server is not using MSC4495, we distribute presence to
+		// all local users
+
+		// In the case that a remote server disabled Selective Presence, we
+		// remove this user's recipients tracking data so we can share with
+		// all local users again.
+		if services.presence.has_recipients(&update.user_id).await {
+			services.presence.remove_recipients(&update.user_id);
+		}
+	}
+
 	services
 		.presence
 		.set_presence(
@@ -581,28 +643,20 @@ async fn handle_edu_receipt_room_user(
 	}
 
 	let data = &user_updates.data;
-	user_updates
-		.event_ids
-		.into_iter()
-		.stream()
-		.for_each_concurrent(automatic_width(), |event_id| async move {
-			let user_data = [(user_id.to_owned(), data.clone())];
-			let receipts = [(ReceiptType::Read, BTreeMap::from(user_data))];
-			let content = [(event_id.clone(), BTreeMap::from(receipts))];
-			services
-				.rooms
-				.read_receipt
-				.readreceipt_update(
-					user_id,
-					room_id,
-					ReceiptEvent::new(
-						room_id.to_owned(),
-						ReceiptEventContent::from_iter(content),
-					),
-				)
-				.await;
-		})
-		.await;
+	for event_id in user_updates.event_ids {
+		let user_data = [(user_id.to_owned(), data.clone())];
+		let receipts = [(ReceiptType::Read, BTreeMap::from(user_data))];
+		let content = [(event_id, BTreeMap::from(receipts))];
+		services
+			.rooms
+			.read_receipt
+			.readreceipt_update(
+				user_id,
+				room_id,
+				ReceiptEvent::new(room_id.to_owned(), ReceiptEventContent::from_iter(content)),
+			)
+			.await;
+	}
 }
 
 async fn handle_edu_typing(services: &Services, origin: &ServerName, typing: TypingContent) {

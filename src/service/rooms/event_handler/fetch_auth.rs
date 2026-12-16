@@ -139,7 +139,7 @@ impl super::Service {
 			.await?
 			.into_iter()
 			.map(|event_id| (event_id.clone(), auth_chain_map.get(&event_id).unwrap().to_owned()))
-			.collect::<HashMap<_, _>>();
+			.collect::<Vec<_>>();
 
 		'outer: for (event_id, pdu) in auth_chain_topo {
 			// If we know the event is rejected OR have it locally, we can skip
@@ -174,9 +174,16 @@ impl super::Service {
 					)));
 				};
 
-				self.services
-					.outlier
-					.add_pdu_outlier(auth_event_id, &auth_event.to_canonical_object());
+				if self
+					.services
+					.pdu_metadata
+					.is_event_rejected(auth_event_id)
+					.await
+				{
+					self.reject_and_persist(&event_id, &pdu.to_canonical_object());
+					continue 'outer;
+				}
+
 				let key = auth_event
 					.kind()
 					.with_state_key(auth_event.state_key().unwrap());
@@ -201,6 +208,10 @@ impl super::Service {
 				.await?
 			{
 				self.reject_and_persist(&event_id, &pdu.to_canonical_object());
+			} else {
+				self.services
+					.outlier
+					.add_pdu_outlier(&event_id, &pdu.to_canonical_object());
 			}
 		}
 

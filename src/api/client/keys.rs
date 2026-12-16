@@ -15,8 +15,7 @@ use ruma::{
 	OneTimeKeyAlgorithm, OwnedDeviceId, OwnedUserId, UserId,
 	api::{
 		client::keys::{
-			claim_keys, get_key_changes, get_keys, upload_keys,
-			upload_signatures::{self},
+			claim_keys, get_key_changes, get_keys, upload_keys, upload_signatures,
 			upload_signing_keys,
 		},
 		federation,
@@ -523,7 +522,22 @@ where
 	for (server, response) in futures {
 		match response {
 			| Ok(response) => {
-				for (user, master_key) in response.master_keys {
+				let is_wanted = |user_id: &UserId| {
+					user_id.server_name() == server && device_keys_input.contains_key(user_id)
+				};
+				let filtered_master_keys = response
+					.master_keys
+					.into_iter()
+					.filter(|(user_id, _)| is_wanted(user_id));
+				let filtered_self_signing_keys = response
+					.self_signing_keys
+					.into_iter()
+					.filter(|(user_id, _)| is_wanted(user_id));
+				let filtered_device_keys = response
+					.device_keys
+					.into_iter()
+					.filter(|(user_id, _)| is_wanted(user_id));
+				for (user, master_key) in filtered_master_keys {
 					let (master_key_id, mut master_key) = parse_master_key(&user, &master_key)?;
 
 					if let Ok(our_master_key) = services
@@ -549,8 +563,8 @@ where
 					}
 				}
 
-				self_signing_keys.extend(response.self_signing_keys);
-				device_keys.extend(response.device_keys);
+				self_signing_keys.extend(filtered_self_signing_keys);
+				device_keys.extend(filtered_device_keys);
 			},
 			| Err(e) => {
 				failures.insert(server.to_string(), json!({ "error": e.to_string() }));

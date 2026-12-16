@@ -17,7 +17,7 @@ go to "files changed", and click on the "+" symbol in the line number gutter,
 and attach comments to the lines that you think would benefit from some clarification.
 -->
 
-This pull request...
+This pull request... <!-- do not forget to write here! -->
 
 <!-- Example:
 This pull request allows us to warp through time and space ten times faster than before by
@@ -26,8 +26,8 @@ efficient. This resolves the common issue where we have to wait more than 10 mil
 engage, use, and disengage the warp drive when travelling between galaxies.
 -->
 
-<!-- Closes: #... -->
-<!-- Fixes: #...  -->
+<!-- Closes #... -->
+<!-- Fixes #...  -->
 <!-- Uncomment the above line(s) if your pull request fixes an issue or closes another pull request
 by superseding it. Replace `#...` with the issue/pr number, such as `#123`. -->
 
@@ -73,6 +73,7 @@ Notes on these requirements:
   main, it's difficult to get out cleanly, so put on your best dress, smile for the cameras!
 -->
 
+<!-- Do not delete below this line -->
 [c1]: https://forgejo.ellis.link/continuwuation/continuwuity/src/branch/main/CONTRIBUTING.md
 [c2]: https://forgejo.ellis.link/continuwuation/continuwuity/src/branch/main/docs/development/code_style.mdx
 [c1pc]: https://forgejo.ellis.link/continuwuation/continuwuity/src/branch/main/CONTRIBUTING.md#pre-commit-checks

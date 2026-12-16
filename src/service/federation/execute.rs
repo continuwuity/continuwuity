@@ -1,10 +1,15 @@
-use std::{borrow::Cow, fmt::Debug, mem, time::Instant};
+use std::{
+	borrow::Cow,
+	fmt::Debug,
+	mem,
+	time::{Duration, Instant},
+};
 
 use conduwuit::{
 	Err, Error, Result, debug, debug_error, debug_info, debug_warn, err, metrics::KeyValue,
 	trace, utils::response::LimitReadExt,
 };
-use ipaddress::IPAddress;
+use http::header::HOST;
 use reqwest::{Client, Method, Request, Response, Url};
 use resolvematrix::resolution::Resolution;
 use ruma::{
@@ -13,7 +18,7 @@ use ruma::{
 		EndpointError, IncomingResponseExt, OutgoingRequest, OutgoingRequestExt,
 		SupportedVersions,
 		auth_scheme::{AuthScheme, NoAuthentication},
-		error::Error as RumaError,
+		error::{Error as RumaError, ErrorKind},
 		federation::authentication::{ServerSignatures, XMatrixSigningInput},
 		path_builder::PathBuilder,
 	},
@@ -108,7 +113,23 @@ impl super::Service {
 	#[tracing::instrument(
 		name = "fed",
 		level = "info",
-		skip(self, client, request, authentication)
+		skip(self, client, request, authentication),
+		fields(
+			otel.name = %format_args!(
+				"{} {}",
+				T::METHOD,
+				T::PATH_BUILDER
+					.select_path(PathBuilderInput::create())
+					.unwrap_or_default()
+			),
+			otel.kind = "client",
+			http.request.method = %T::METHOD,
+			server.address = tracing::field::Empty,
+			url.full = tracing::field::Empty,
+			http.response.status_code = tracing::field::Empty,
+			otel.status_code = tracing::field::Empty,
+			error = tracing::field::Empty,
+		)
 	)]
 	pub async fn execute_on<'i, T, PathBuilderInput>(
 		&self,
@@ -122,33 +143,61 @@ impl super::Service {
 		PathBuilderInput: FederationPathBuilderInput,
 	{
 		if !self.services.server.config.allow_federation {
-			return Err!(Config("allow_federation", "Federation is disabled."));
+			return Err!(Config("allow_federation", "Federation is disabled."))
+				.inspect_err(record_error);
 		}
 
 		if self.services.moderation.is_remote_server_forbidden(dest) {
 			return Err!(Request(Forbidden(debug_warn!(
 				"Federation with {dest} is not allowed."
-			))));
+			))))
+			.inspect_err(record_error);
 		}
 
-		self.ensure_remote_is_healthy(dest)?;
+		self.ensure_remote_is_healthy(dest)
+			.inspect_err(record_error)?;
+
+		/// How long to wait with re-resolution if a server fails to resolve
+		const UNRESOLVABLE_RETRY_AFTER: Duration = Duration::from_hours(24 * 90);
 
 		let actual = self
 			.services
 			.client
 			.matrix_resolver
 			.resolve_server(dest.as_str())
-			.await?;
+			.await
+			.inspect_err(|_| {
+				self.hit_unhealthy(dest.to_owned(), Some(UNRESOLVABLE_RETRY_AFTER));
+				self.mark_destination_stale(dest);
+			})
+			.map_err(Error::from)
+			.inspect_err(record_error)?;
 
-		let request = Request::try_from(request.try_into_http_request::<Vec<u8>>(
-			actual.base_url().as_str(),
-			authentication,
-			PathBuilderInput::create(),
-		)?)?;
-		self.validate_url(request.url())?;
-		self.services.server.check_running()?;
+		let mut request = request
+			.try_into_http_request::<Vec<u8>>(
+				actual.base_url().as_str(),
+				authentication,
+				PathBuilderInput::create(),
+			)
+			.map_err(Error::from)
+			.and_then(|request| Request::try_from(request).map_err(Error::from))
+			.inspect_err(record_error)?;
 
-		self.perform::<T>(dest, &actual, request, client).await
+		if actual.is_override {
+			request
+				.headers_mut()
+				.insert(HOST, actual.host.clone().try_into()?);
+		}
+
+		self.validate_url(request.url()).inspect_err(record_error)?;
+		self.services
+			.server
+			.check_running()
+			.inspect_err(record_error)?;
+
+		self.perform::<T>(dest, &actual, request, client)
+			.await
+			.inspect_err(record_error)
 	}
 
 	/// Actually sends the federation request, handling the response before
@@ -167,6 +216,12 @@ impl super::Service {
 	{
 		let url = request.url().clone();
 		let method = request.method().clone();
+
+		let span = tracing::Span::current();
+		span.record("url.full", url.as_str());
+		if let Some(host) = url.host_str() {
+			span.record("server.address", host);
+		}
 
 		debug_info!(
 			"Sending request: {} matrix-federation://{dest}{}",
@@ -195,9 +250,12 @@ impl super::Service {
 			.federation_outgoing_request_duration
 			.record(elapsed.as_secs_f64(), &[KeyValue::new("outcome", outcome)]);
 		match response {
-			| Ok(response) =>
+			| Ok(response) => {
+				tracing::Span::current()
+					.record("http.response.status_code", response.status().as_u16());
 				self.handle_response::<T>(dest, actual, &method, &url, response)
-					.await,
+					.await
+			},
 			| Err(error) => {
 				// This awful wrapping hack is required because `reqwest::Error`
 				// does not implement `Clone`, but we need to convert it
@@ -210,7 +268,7 @@ impl super::Service {
 				if self.should_mark_stale(&wrapped) {
 					debug_info!("{dest} is unhealthy & stale due to a connect error");
 					self.mark_destination_stale(dest);
-					self.hit_unhealthy(dest.to_owned());
+					self.hit_unhealthy(dest.to_owned(), None);
 				}
 				let Error::Reqwest(unwrapped) = wrapped else {
 					unreachable!("wrapped reqwest error must unwrap to a reqwest error");
@@ -222,13 +280,8 @@ impl super::Service {
 	}
 
 	fn validate_url(&self, url: &Url) -> Result<()> {
-		if let Some(url_host) = url.host_str() {
-			if let Ok(ip) = IPAddress::parse(url_host) {
-				trace!("Checking request URL IP {ip:?}");
-				if !self.services.client.valid_cidr_range(&ip) {
-					return Err!(BadServerResponse("Not allowed to send requests to this IP"));
-				}
-			}
+		if !self.services.client.url_allowed(url) {
+			return Err!(BadServerResponse("Not allowed to send requests to this IP"));
 		}
 
 		Ok(())
@@ -300,6 +353,26 @@ async fn into_http_response(
 		actual.base_url(),
 	);
 
+	if url.path() != "/.well-known/matrix/server" {
+		// For some reason, the spec starts off saying federation responses MUST
+		// include a `Content-Type` header of `application/json` on all
+		// responses. Then, the definition for the well-known server endpoint
+		// says that it's a SHOULD and that servers SHOULD just assume that the
+		// response is JSON regardless... And then there's media wayyyy down in
+		// the spec doc that just throws a `multipart/mixed` in there.
+		//
+		// Media has a special case regarding status codes. Only 200 OK
+		// responses should have the multipart assertion, as errors are JSON.
+		let ct = if url.path().starts_with("/_matrix/federation/v1/media/")
+			&& response.status().is_success()
+		{
+			"multipart/mixed"
+		} else {
+			"application/json"
+		};
+		enforce_content_type(&response, ct)?;
+	}
+
 	let mut http_response_builder = http::Response::builder()
 		.status(status)
 		.version(response.version());
@@ -319,10 +392,29 @@ async fn into_http_response(
 	debug!("Got {status:?} for {method} {url}");
 	if !status.is_success() {
 		let (parts, body) = http_response.into_parts();
-		return Err(Error::Federation(
-			dest.to_owned(),
-			RumaError::from_http_response(http::Response::from_parts(parts, body.as_ref())),
-		));
+		let parsed_err =
+			RumaError::from_http_response(http::Response::from_parts(parts, body.as_ref()));
+		// Refuse to serve any error codes that shouldn't appear over
+		// federation.
+		match parsed_err.error_kind().unwrap_or(&ErrorKind::Unknown) {
+			| ErrorKind::UnknownToken(_)
+			| ErrorKind::MissingToken
+			| ErrorKind::UnknownDevice
+			| ErrorKind::UnknownPos
+			| ErrorKind::UserSuspended
+			| ErrorKind::UserLocked
+			| ErrorKind::ResourceLimitExceeded(_)
+			| ErrorKind::UserLimitExceeded(_)
+			| ErrorKind::UserDeactivated => {
+				return Err!(Request(Unknown(warn!(
+					%dest,
+					?parsed_err,
+					"Remote server {dest} returned an unexpected error: {parsed_err}"
+				))));
+			},
+			| _ => {},
+		}
+		return Err(Error::Federation(dest.to_owned(), parsed_err));
 	}
 
 	Ok(http_response)
@@ -353,6 +445,42 @@ fn handle_error(
 	Err(e.into())
 }
 
+/// Enforces that the `Content-Type` response header is present, and that the
+/// first part matches the expected header. This does not enforce that multipart
+/// responses have a boundary as only the text left of a semicolon, if present,
+/// is compared.
+///
+/// Returns `M_UNKNOWN` with HTTP 415 (Unsupported Media Type) if the response
+/// header is missing or mismatched.
+fn enforce_content_type(response: &Response, expected: &str) -> Result<()> {
+	// N.B. Content type's value is case-insensitive per RFC 9110. The Matrix
+	// spec explicitly prescribes `application/json` and `multipart/mixed` etc,
+	// but it's assumed they're intended to be case-insensitive.
+	debug_assert_eq!(
+		expected,
+		expected.to_lowercase(),
+		"Content type checks should use the lowercase content type"
+	); // ^ Saves us double-folding
+	match response
+		.headers()
+		.get(&http::header::CONTENT_TYPE)
+		.and_then(|h| h.to_str().ok())
+		.map(|h| h.split_once(';').unwrap_or((h, "")).0.to_lowercase())
+	{
+		| Some(ct) if ct == expected => Ok(()),
+		| Some(ct) => Err!(Request(
+			Unknown(
+				"Remote server returned the wrong Content-Type: expected {expected}, got {ct:?}"
+			),
+			UNSUPPORTED_MEDIA_TYPE
+		)),
+		| None => Err!(Request(
+			Unknown("Remote server did not return a Content-Type header"),
+			UNSUPPORTED_MEDIA_TYPE
+		)),
+	}
+}
+
 /// A trait for the input types of acceptable path builders for outgoing
 /// federation requests.
 ///
@@ -372,6 +500,13 @@ fn handle_error(
 /// `FederationPathBuilderInput`.
 pub trait FederationPathBuilderInput {
 	fn create() -> Self;
+}
+
+/// Marks the current federation request span as failed.
+fn record_error(error: &Error) {
+	let span = tracing::Span::current();
+	span.record("otel.status_code", "error");
+	span.record("error", tracing::field::display(error));
 }
 
 impl FederationPathBuilderInput for () {

@@ -8,9 +8,9 @@ use std::str::FromStr;
 use axum::{
 	Router,
 	response::{IntoResponse, Redirect},
-	routing::{any, get, post},
+	routing::{any, get},
 };
-use conduwuit::err;
+use conduwuit::{config::experiments::ToggledExperiment, err};
 pub(super) use conduwuit_service::state::State;
 use http::{Uri, uri};
 
@@ -52,6 +52,7 @@ pub fn build(router: Router<State>, state: State) -> Router<State> {
 		.ruma_route(&client::set_pushrule_actions_route)
 		.ruma_route(&client::delete_pushrule_route)
 		.ruma_route(&client::get_room_event_route)
+		.ruma_route(&client::get_event_by_timestamp_route)
 		.ruma_route(&client::get_room_aliases_route)
 		.ruma_route(&client::get_filter_route)
 		.ruma_route(&client::create_filter_route)
@@ -162,10 +163,9 @@ pub fn build(router: Router<State>, state: State) -> Router<State> {
 		.ruma_route(&client::update_device_route)
 		.ruma_route(&client::delete_device_route)
 		.ruma_route(&client::delete_devices_route)
-		.ruma_route(&client::put_dehydrated_device_route)
-		.ruma_route(&client::delete_dehydrated_device_route)
-		.ruma_route(&client::get_dehydrated_device_route)
-		.ruma_route(&client::get_dehydrated_events_route)
+		.ruma_route(&client::schedule_delayed_event_route)
+		.ruma_route(&client::update_delayed_event_route)
+		.ruma_route(&client::get_delayed_event_route)
 		.ruma_route(&client::get_tags_route)
 		.ruma_route(&client::update_tag_route)
 		.ruma_route(&client::delete_tag_route)
@@ -184,7 +184,6 @@ pub fn build(router: Router<State>, state: State) -> Router<State> {
 		.ruma_route(&client::get_mutual_rooms_unstable_route)
 		.ruma_route(&client::get_mutual_rooms_route)
 		.ruma_route(&client::get_room_summary)
-		.ruma_route(&client::get_stripped_state_route)
 		.ruma_route(&client::get_suspended_status)
 		.ruma_route(&client::put_suspended_status)
 		.ruma_route(&client::get_lock_status)
@@ -193,12 +192,28 @@ pub fn build(router: Router<State>, state: State) -> Router<State> {
 		.ruma_route(&client::well_known_client)
 		.ruma_route(&client::well_known_policy_server)
 		.ruma_route(&client::get_rtc_transports)
+		.ruma_route(&client::get_rtc_transports_unstable)
 		.ruma_route(&client::room_initial_sync_route)
+		.ruma_route(&client::discover_rendezvous_route)
+		.ruma_route(&client::create_rendezvous_session_route)
+		.ruma_route(&client::update_rendezvous_session_route)
+		.ruma_route(&client::get_rendezvous_session_route)
+		.ruma_route(&client::delete_rendezvous_session_route)
 		.ruma_route(&client::get_authorization_server_metadata_route)
 		.merge(client::oauth::router(state))
 		.route("/_continuwuity/server_version", get(client::continuwuity_server_version))
 		.ruma_route(&admin::rooms::ban::ban_room)
 		.ruma_route(&admin::rooms::list::list_rooms);
+	if config.experiments.msc3814.is_enabled() {
+		router = router
+			.ruma_route(&client::put_dehydrated_device_route)
+			.ruma_route(&client::delete_dehydrated_device_route)
+			.ruma_route(&client::get_dehydrated_device_route)
+			.ruma_route(&client::get_dehydrated_events_route);
+	}
+	if config.experiments.msc4560.is_enabled() {
+		router = router.ruma_route(&client::get_stripped_state_route);
+	}
 
 	if config.allow_prometheus_metrics {
 		router = router.route("/_continuwuity/metrics", get(client::continuwuity_metrics));
@@ -207,7 +222,9 @@ pub fn build(router: Router<State>, state: State) -> Router<State> {
 	if config.allow_federation {
 		router = router
 			.ruma_route(&server::get_server_version_route)
-			.route("/_matrix/key/v2/server", get(server::get_server_keys_route))
+			.ruma_route(&server::get_server_keys_route)
+			.ruma_route(&server::get_remote_server_keys_batch_route)
+			.ruma_route(&server::get_remote_server_keys_route)
 			.ruma_route(&server::get_public_rooms_route)
 			.ruma_route(&server::get_public_rooms_filtered_route)
 			.ruma_route(&server::send_transaction_message_route)
@@ -227,14 +244,20 @@ pub fn build(router: Router<State>, state: State) -> Router<State> {
 			.ruma_route(&server::get_devices_route)
 			.ruma_route(&server::get_room_information_route)
 			.ruma_route(&server::get_profile_information_route)
+			.ruma_route(&server::get_presence_recipients_route)
 			.ruma_route(&server::get_keys_route)
 			.ruma_route(&server::claim_keys_route)
 			.ruma_route(&server::get_hierarchy_route)
-			.ruma_route(&server::get_stripped_state_route)
 			.ruma_route(&server::well_known_server)
 			.ruma_route(&server::get_content_route)
 			.ruma_route(&server::get_content_thumbnail_route)
 			.route("/_continuwuity/local_user_count", get(client::continuwuity_local_user_count));
+		if config.experiments.msc4556.is_enabled() {
+			router = router.ruma_route(&server::get_remote_server_keys_batch_v3_unstable_route);
+		}
+		if config.experiments.msc4560.is_enabled() {
+			router = router.ruma_route(&server::get_stripped_state_route);
+		}
 	} else {
 		router = router
 			.route("/_matrix/federation/{*path}", any(federation_disabled))
@@ -247,45 +270,16 @@ pub fn build(router: Router<State>, state: State) -> Router<State> {
 	// and other functionality will continue to work
 	router = router.ruma_route(&server::get_openid_userinfo_route);
 
-	if config.allow_legacy_media {
-		router = router
-			.ruma_route(&client::get_media_config_legacy_route)
-			.ruma_route(&client::get_media_preview_legacy_route)
-			.ruma_route(&client::get_content_legacy_route)
-			.ruma_route(&client::get_content_as_filename_legacy_route)
-			.ruma_route(&client::get_content_thumbnail_legacy_route)
-			.route("/_matrix/media/v1/config", get(client::get_media_config_legacy_legacy_route))
-			.route("/_matrix/media/v1/upload", post(client::create_content_legacy_route))
-			.route(
-				"/_matrix/media/v1/preview_url",
-				get(client::get_media_preview_legacy_legacy_route),
-			)
-			.route(
-				"/_matrix/media/v1/download/{server_name}/{media_id}",
-				get(client::get_content_legacy_legacy_route),
-			)
-			.route(
-				"/_matrix/media/v1/download/{server_name}/{media_id}/{file_name}",
-				get(client::get_content_as_filename_legacy_legacy_route),
-			)
-			.route(
-				"/_matrix/media/v1/thumbnail/{server_name}/{media_id}",
-				get(client::get_content_thumbnail_legacy_legacy_route),
-			);
-	} else {
-		router = router
-			.route("/_matrix/media/v1/{*path}", any(legacy_media_disabled))
-			.route("/_matrix/media/v3/config", any(legacy_media_disabled))
-			.route("/_matrix/media/v3/download/{*path}", any(legacy_media_disabled))
-			.route("/_matrix/media/v3/thumbnail/{*path}", any(legacy_media_disabled))
-			.route("/_matrix/media/v3/preview_url", any(redirect_legacy_preview))
-			.route("/_matrix/media/r0/config", any(legacy_media_disabled))
-			.route("/_matrix/media/r0/download/{*path}", any(legacy_media_disabled))
-			.route("/_matrix/media/r0/thumbnail/{*path}", any(legacy_media_disabled))
-			.route("/_matrix/media/r0/preview_url", any(redirect_legacy_preview));
-	}
-
 	router
+		.route("/_matrix/media/v1/{*path}", any(legacy_media_disabled))
+		.route("/_matrix/media/v3/config", any(legacy_media_disabled))
+		.route("/_matrix/media/v3/download/{*path}", any(legacy_media_disabled))
+		.route("/_matrix/media/v3/thumbnail/{*path}", any(legacy_media_disabled))
+		.route("/_matrix/media/v3/preview_url", any(redirect_legacy_preview))
+		.route("/_matrix/media/r0/config", any(legacy_media_disabled))
+		.route("/_matrix/media/r0/download/{*path}", any(legacy_media_disabled))
+		.route("/_matrix/media/r0/thumbnail/{*path}", any(legacy_media_disabled))
+		.route("/_matrix/media/r0/preview_url", any(redirect_legacy_preview))
 }
 
 async fn redirect_legacy_preview(uri: Uri) -> impl IntoResponse {
@@ -306,7 +300,7 @@ async fn redirect_legacy_preview(uri: Uri) -> impl IntoResponse {
 }
 
 async fn legacy_media_disabled() -> impl IntoResponse {
-	err!(Request(Forbidden("Unauthenticated media is disabled.")))
+	err!(Request(NotFound("Unauthenticated media is disabled.")))
 }
 
 async fn federation_disabled() -> impl IntoResponse {

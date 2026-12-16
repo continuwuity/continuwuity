@@ -30,7 +30,7 @@ conduwuit-service.workspace = true
 form_urlencoded = "1.2.2"
 futures.workspace = true
 lettre.workspace = true
-memory-serve = "2.1.0"
+memory-serve = "2.4.0"
 openidconnect.workspace = true
 ruma.workspace = true
 serde.workspace = true
@@ -38,7 +38,7 @@ serde_json.workspace = true
 serde_urlencoded.workspace = true
 thiserror.workspace = true
 tower-http.workspace = true
-tower-sec-fetch = { features = ["tracing"], version = "0.1.2" }
+tower-sec-fetch = { features = ["tracing"], version = "0.2.0" }
 tower-sessions = { default-features = false, features = [
     "axum-core",
 ], version = "0.15.0" }
@@ -48,17 +48,17 @@ url.workspace = true
 validator = { version = "0.21.0", features = ["derive"] }
 
 [build-dependencies]
-memory-serve = "2.1.0"
+memory-serve = "2.4.0"
 
 [lints]
 workspace = true
 
 [package.metadata.cargo-shear]
+# All of these dependencies are only used in Askama templates,
+# which are transformed into Rust by a proc macro.
+# cargo-shear can't see them because it doesn't expand macros.
 ignored = [
     "conduwuit_build_metadata",
     "form_urlencoded",
-    "reqwest_recaptcha",
     "serde_json",
-    "tower-sessions-core",
-    "tracing",
 ]

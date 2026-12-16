@@ -4,23 +4,24 @@ services:
   caddy:
     image: "docker.io/caddy:latest"
     ports:
-      - 80:80
-      - 443:443
-      - 8448:8448
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+      - "8448:8448"
     networks:
       - proxy
     volumes:
-      - ./data:/data
+      - ./caddy-data:/data
       # mount your created Caddyfile into the container
       - ./Caddyfile:/etc/caddy/Caddyfile
     restart: unless-stopped
 
-  homeserver:
+  continuwuity:
     image: "forgejo.ellis.link/continuwuation/continuwuity:latest"
     restart: unless-stopped
     command: /sbin/conduwuit
     volumes:
-      - db:/var/lib/continuwuity
+      - ./continuwuity-data:/var/lib/continuwuity
       - ./continuwuity-resolv.conf:/etc/resolv.conf # use custom resolvers rather than Docker's
       # - ./continuwuity.toml:/etc/continuwuity.toml
     environment:
@@ -43,6 +44,3 @@ services:
 
 networks:
   proxy:
-
-volumes:
-  db:

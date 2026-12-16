@@ -289,7 +289,6 @@ async fn get_register_email_validate(
 	let Ok(session) = services
 		.threepid
 		.get_valid_session(&session_id, &client_secret)
-		.await
 	else {
 		return response!(RegisterEmailValidate::new(context, session_id, client_secret, true));
 	};
@@ -314,6 +313,7 @@ async fn get_register_email_validate(
 			Some(email),
 			&client
 		)
+		.boxed()
 		.await?
 	)
 }
@@ -328,6 +328,21 @@ async fn begin_registration(
 ) -> Result<Result<Response, ValidationErrors>> {
 	let open_registration = services.config.enable_challengeless_registration();
 	let mut errors = ValidationErrors::new();
+
+	// The flow is chosen by the client, so make sure it's one we actually offer
+	let flow_status = services.uiaa.registration_flow_status().await;
+	let flow_available = match form.flow {
+		| RequestedRegistrationFlow::Trusted =>
+			matches!(flow_status.trusted, TrustedFlowStatus::Available),
+		| RequestedRegistrationFlow::Untrusted =>
+			matches!(flow_status.untrusted, UntrustedFlowStatus::Available { .. }),
+	};
+
+	if !flow_available {
+		return Err(WebError::Forbidden(
+			"This registration flow is not available on this server".to_owned(),
+		));
+	}
 
 	let user_id = match services
 		.users
@@ -505,6 +520,7 @@ async fn begin_registration(
 		// If email isn't required we can immediately complete registration
 		Ok(response!(
 			complete_registration(services, session_store, completed_registration, None, client)
+				.boxed()
 				.await?
 		))
 	}

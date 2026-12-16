@@ -75,8 +75,7 @@ impl Service {
 			"lazy loading should be enabled by your options"
 		);
 
-		let include_redundant = cfg!(feature = "element_hacks")
-			|| ctx.options.is_some_and(Options::include_redundant_members);
+		let include_redundant = ctx.options.is_some_and(Options::include_redundant_members);
 
 		let witness = self
 			.witness(ctx, senders.iter().map(AsRef::as_ref))

@@ -278,8 +278,6 @@ impl Service {
 		params: Box<RawValue>,
 		initiator: Option<UiaaInitiator<'_>>,
 	) -> Result<UiaaInfo> {
-		let mut uiaa_sessions = self.uiaa_sessions.lock().await;
-
 		let session_id = utils::random_string(Self::SESSION_ID_LENGTH);
 
 		let mut info = assign!(UiaaInfo::new(flows), { params: Some(params), session: Some(session_id.clone()) });
@@ -350,12 +348,15 @@ impl Service {
 				.compatibility_mode()
 				.uiaa_available()
 		{
-			return Err!(Request(Unrecognized(
-				"User-interactive authentication is unavailable on this server"
+			return Err!(Request(Forbidden(
+				"User-interactive authentication is not available on this server."
 			)));
 		}
 
-		uiaa_sessions.insert(session_id, UiaaSession { session_metadata, info: info.clone() });
+		self.uiaa_sessions
+			.lock()
+			.await
+			.insert(session_id, UiaaSession { session_metadata, info: info.clone() });
 
 		Ok(info)
 	}
@@ -492,31 +493,24 @@ impl Service {
 				| AuthData::EmailIdentity(EmailIdentity {
 					thirdparty_id_creds: ThirdpartyIdCredentials { client_secret, sid, .. },
 					..
-				}) => {
-					match self
-						.services
-						.threepid
-						.get_valid_session(sid, client_secret)
-						.await
-					{
-						| Ok(session) => {
-							let email = session.consume();
+				}) => match self.services.threepid.get_valid_session(sid, client_secret) {
+					| Ok(session) => {
+						let email = session.consume();
 
-							if let Some(localpart) =
-								self.services.threepid.get_localpart_for_email(&email).await
-							{
-								identity.try_set_localpart(localpart)?;
-							}
+						if let Some(localpart) =
+							self.services.threepid.get_localpart_for_email(&email).await
+						{
+							identity.try_set_localpart(localpart)?;
+						}
 
-							identity.try_set_email(email)?;
+						identity.try_set_email(email)?;
 
-							Ok(AuthType::EmailIdentity)
-						},
-						| Err(message) => Err(StandardErrorBody::new(
-							ErrorKind::ThreepidAuthFailed,
-							message.into_owned(),
-						)),
-					}
+						Ok(AuthType::EmailIdentity)
+					},
+					| Err(message) => Err(StandardErrorBody::new(
+						ErrorKind::ThreepidAuthFailed,
+						message.into_owned(),
+					)),
 				},
 				#[allow(clippy::useless_let_if_seq)]
 				| AuthData::Password(Password { identifier, password, .. }) => {

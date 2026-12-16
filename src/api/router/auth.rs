@@ -1,10 +1,13 @@
 use std::{
 	any::{Any, TypeId},
 	collections::BTreeSet,
+	net::IpAddr,
 };
 
 use conduwuit::{
-	Err, Error, Result, err,
+	Err, Error, Result,
+	config::experiments::ToggledExperiment,
+	err,
 	utils::{IterStream, millis_since_unix_epoch},
 };
 use http::StatusCode;
@@ -18,7 +21,10 @@ use ruma::{
 			AuthScheme, NoAccessToken, NoAuthentication,
 		},
 		client,
-		error::{ErrorKind, InsufficientUserAuthenticationErrorData, UnknownTokenErrorData},
+		error::{
+			ErrorKind, InsufficientUserAuthenticationErrorData, LimitExceededErrorData,
+			UnknownTokenErrorData,
+		},
 		federation::authentication::ServerSignatures,
 	},
 	assign,
@@ -41,6 +47,7 @@ pub(crate) enum ClientIdentity {
 		sender_device: Option<OwnedDeviceId>,
 		appservice_info: Box<RegistrationInfo>,
 	},
+	StaticClient,
 }
 
 impl ClientIdentity {
@@ -48,6 +55,7 @@ impl ClientIdentity {
 		match self {
 			| Self::User { sender_user, .. } | Self::Appservice { sender_user, .. } =>
 				Some(sender_user),
+			| Self::StaticClient => None,
 		}
 	}
 
@@ -55,6 +63,8 @@ impl ClientIdentity {
 		match self {
 			| Self::User { sender_user, .. } | Self::Appservice { sender_user, .. } =>
 				Ok(sender_user),
+			| Self::StaticClient =>
+				Err!(Request(Forbidden("Static clients cannot use this endpoint."))),
 		}
 	}
 
@@ -62,6 +72,7 @@ impl ClientIdentity {
 		match self {
 			| Self::User { sender_device, .. } => Some(sender_device),
 			| Self::Appservice { sender_device, .. } => sender_device.as_deref(),
+			| Self::StaticClient => None,
 		}
 	}
 
@@ -71,12 +82,14 @@ impl ClientIdentity {
 			| Self::Appservice { sender_device: Some(sender_device), .. } => Ok(sender_device),
 			| Self::Appservice { sender_device: None, .. } =>
 				Err!(Request(Forbidden("Appservices must masquerade to use this endpoint."))),
+			| Self::StaticClient =>
+				Err!(Request(Forbidden("Static clients cannot use this endpoint."))),
 		}
 	}
 
 	pub(crate) fn appservice_info(&self) -> Option<&RegistrationInfo> {
 		match self {
-			| Self::User { .. } => None,
+			| Self::User { .. } | Self::StaticClient => None,
 			| Self::Appservice { appservice_info, .. } => Some(appservice_info),
 		}
 	}
@@ -90,6 +103,7 @@ pub(crate) trait CheckAuth: AuthScheme {
 	fn check<R: IncomingRequest<Authentication = Self> + Any>(
 		services: &Services,
 		incoming_request: &hyper::Request<&[u8]>,
+		request_ip: IpAddr,
 		authentication: Self::Output,
 		query: AuthQueryParams,
 	) -> impl Future<Output = Result<Self::Identity>> + Send;
@@ -101,6 +115,7 @@ impl CheckAuth for ServerSignatures {
 	async fn check<R: IncomingRequest<Authentication = Self> + Any>(
 		services: &Services,
 		incoming_request: &hyper::Request<&[u8]>,
+		_request_ip: IpAddr,
 		authentication: Self::Output,
 		_query: AuthQueryParams,
 	) -> Result<Self::Identity> {
@@ -161,6 +176,7 @@ impl CheckAuth for AccessToken {
 	async fn check<R: IncomingRequest<Authentication = Self> + Any>(
 		services: &Services,
 		_incoming_request: &hyper::Request<&[u8]>,
+		_request_ip: IpAddr,
 		authentication: Self::Output,
 		query: AuthQueryParams,
 	) -> Result<Self::Identity> {
@@ -181,6 +197,7 @@ impl CheckAuth for AccessTokenOptional {
 	async fn check<R: IncomingRequest<Authentication = Self> + Any>(
 		services: &Services,
 		_incoming_request: &hyper::Request<&[u8]>,
+		request_ip: IpAddr,
 		authentication: Self::Output,
 		query: AuthQueryParams,
 	) -> Result<Self::Identity> {
@@ -195,6 +212,10 @@ impl CheckAuth for AccessTokenOptional {
 			.await
 			.map(Some)
 		} else {
+			if R::RATE_LIMITED {
+				check_unauthenticated_request_ratelimiting(services, request_ip)?;
+			}
+
 			Ok(None)
 		}
 	}
@@ -206,6 +227,7 @@ impl CheckAuth for AppserviceToken {
 	async fn check<R: IncomingRequest + Any>(
 		services: &Services,
 		_incoming_request: &hyper::Request<&[u8]>,
+		_request_ip: IpAddr,
 		authentication: Self::Output,
 		_query: AuthQueryParams,
 	) -> Result<Self::Identity> {
@@ -219,6 +241,7 @@ impl CheckAuth for AppserviceTokenOptional {
 	async fn check<R: IncomingRequest<Authentication = Self> + Any>(
 		services: &Services,
 		_incoming_request: &hyper::Request<&[u8]>,
+		_request_ip: IpAddr,
 		authentication: Self::Output,
 		_query: AuthQueryParams,
 	) -> Result<Self::Identity> {
@@ -238,6 +261,7 @@ impl CheckAuth for NoAuthentication {
 	fn check<R: IncomingRequest<Authentication = Self> + Any>(
 		_services: &Services,
 		_incoming_request: &hyper::Request<&[u8]>,
+		_request_ip: IpAddr,
 		_authentication: Self::Output,
 		_query: AuthQueryParams,
 	) -> impl Future<Output = Result<Self::Identity>> + Send {
@@ -251,6 +275,7 @@ impl CheckAuth for NoAccessToken {
 	async fn check<R: IncomingRequest<Authentication = Self> + Any>(
 		services: &Services,
 		incoming_request: &hyper::Request<&[u8]>,
+		request_ip: IpAddr,
 		_authentication: Self::Output,
 		query: AuthQueryParams,
 	) -> Result<Self::Identity> {
@@ -267,6 +292,10 @@ impl CheckAuth for NoAccessToken {
 			.await
 			.map(Some)
 		} else {
+			if R::RATE_LIMITED {
+				check_unauthenticated_request_ratelimiting(services, request_ip)?;
+			}
+
 			Ok(None)
 		}
 	}
@@ -297,6 +326,21 @@ async fn check_access_token(
 			));
 		}
 
+		let session_info = services
+			.oauth
+			.get_session_info_for_device(&sender_user, &sender_device)
+			.await;
+
+		if session_info
+			.as_ref()
+			.is_some_and(service::oauth::SessionInfo::has_previous_refresh_token)
+		{
+			services
+				.oauth
+				.clear_previous_refresh_token(&sender_user, &sender_device)
+				.await;
+		}
+
 		// Locked users can only use /logout and /logout/all
 		if services
 			.users
@@ -311,24 +355,20 @@ async fn check_access_token(
 			}
 		}
 
-		let session_info = services
-			.oauth
-			.get_session_info_for_device(&sender_user, &sender_device)
-			.await
-			.map(Box::new);
-
 		// Make sure the user has the right scopes to use the route
-		let user_scopes = if let Some(session_info) = &session_info {
+		let mut user_scopes = if let Some(session_info) = &session_info {
 			session_info.scopes()
 		} else {
-			let mut scopes = BTreeSet::from_iter([OAuthClientScope::ApiFullAccess]);
-
-			if services.admin.user_is_admin(&sender_user).await {
-				scopes.insert(OAuthClientScope::ServerAdministration);
-			}
-
-			scopes
+			BTreeSet::from_iter([OAuthClientScope::ApiFullAccess])
 		};
+		if (!services.config.experiments.msc4484.is_enabled() || session_info.is_none())
+			&& services.admin.user_is_admin(&sender_user).await
+		{
+			// This is required to make sure admin APIs still work when msc4484
+			// is disabled.
+			// https://forgejo.ellis.link/continuwuation/continuwuity/pulls/2533#issuecomment-40042
+			user_scopes.insert(OAuthClientScope::ServerAdministration);
+		}
 
 		if !required_scopes
 			.iter()
@@ -346,7 +386,7 @@ async fn check_access_token(
 		}
 
 		Ok(ClientIdentity::User { sender_user, sender_device })
-	} else if let Ok(appservice_info) = services.appservice.find_from_token(token).await {
+	} else if let Ok(appservice_info) = services.appservice.find_from_token(token) {
 		let Ok(sender_user) = query.user_id.clone().map_or_else(
 			|| {
 				UserId::parse_with_server_name(
@@ -379,10 +419,7 @@ async fn check_access_token(
 				.await
 				.is_err()
 			{
-				return Err!(Request(Forbidden(
-					"Device does not exist for user or appservice cannot masquerade as this \
-					 device."
-				)));
+				return Err!(Request(UnknownDevice("Device does not exist for this user.")));
 			}
 
 			Some(device_id.to_owned())
@@ -395,6 +432,32 @@ async fn check_access_token(
 			sender_device,
 			appservice_info: Box::new(appservice_info),
 		})
+	} else if let Some(session) = services.oauth.get_client_credentials_session(token) {
+		if !required_scopes
+			.iter()
+			.any(|scope| session.scopes.contains(scope))
+		{
+			return Err(Error::Request(
+				ErrorKind::InsufficientUserAuthentication(Box::new(
+					assign!(InsufficientUserAuthenticationErrorData::new(), {
+						scope: required_scopes.iter().cloned().collect()
+					}),
+				)),
+				"You do not have permission to access this endpoint.".into(),
+				StatusCode::UNAUTHORIZED,
+			));
+		}
+
+		Ok(ClientIdentity::StaticClient)
+	} else if services.users.is_previous_token(token).await {
+		// Return a soft-logout for previous tokens. This is necessary
+		// to make token refreshing idempotent.
+
+		Err(Error::Request(
+			ErrorKind::UnknownToken(assign!(UnknownTokenErrorData::new(), { soft_logout: true })),
+			"This token has expired".into(),
+			StatusCode::UNAUTHORIZED,
+		))
 	} else {
 		Err(Error::Request(
 			ErrorKind::UnknownToken(UnknownTokenErrorData::new()),
@@ -405,9 +468,25 @@ async fn check_access_token(
 }
 
 async fn check_appservice_token(services: &Services, token: &str) -> Result<RegistrationInfo> {
-	let Ok(appservice_info) = services.appservice.find_from_token(token).await else {
+	let Ok(appservice_info) = services.appservice.find_from_token(token) else {
 		return Err!(Request(Unauthorized("Invalid appservice token.")));
 	};
 
 	Ok(appservice_info)
+}
+
+fn check_unauthenticated_request_ratelimiting(services: &Services, ip: IpAddr) -> Result<()> {
+	if services
+		.config
+		.unauthenticated_request_ratelimit
+		.check_key(&ip)
+		.is_err()
+	{
+		return Err(Error::BadRequest(
+			ErrorKind::LimitExceeded(LimitExceededErrorData::new()),
+			"Rate limit exceeded.",
+		));
+	}
+
+	Ok(())
 }

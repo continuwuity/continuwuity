@@ -19,7 +19,7 @@ use tower_http::{
 	sensitive_headers::SetSensitiveHeadersLayer,
 	set_header::SetResponseHeaderLayer,
 	timeout::{RequestBodyTimeoutLayer, ResponseBodyTimeoutLayer, TimeoutLayer},
-	trace::{DefaultOnFailure, DefaultOnRequest, DefaultOnResponse, TraceLayer},
+	trace::{DefaultOnFailure, DefaultOnRequest, DefaultOnResponse, OnResponse, TraceLayer},
 };
 
 use crate::{request, router};
@@ -63,7 +63,7 @@ pub(crate) fn build(services: &Arc<Services>) -> Result<(Router, Guard)> {
 				.make_span_with(tracing_span::<_>)
 				.on_failure(DefaultOnFailure::new().level(tracing::Level::ERROR))
 				.on_request(DefaultOnRequest::new().level(tracing::Level::TRACE))
-				.on_response(DefaultOnResponse::new().level(tracing::Level::DEBUG)),
+				.on_response(record_response),
 		)
 		.layer(axum::middleware::from_fn_with_state(Arc::clone(services), request_ip))
 		.layer(axum::middleware::from_fn_with_state(Arc::clone(services), request::handle))
@@ -236,19 +236,40 @@ fn catch_panic(
 }
 
 fn tracing_span<T>(request: &http::Request<T>) -> tracing::Span {
-	let path = request
+	let matched_path = request
 		.extensions()
 		.get::<MatchedPath>()
-		.map_or_else(|| request_path_str(request), MatchedPath::as_str);
+		.map(MatchedPath::as_str);
+	let name = match matched_path {
+		| Some(matched_path) => format!("{} {matched_path}", request.method()),
+		| None => request.method().to_string(),
+	};
 
 	tracing::span! {
 		parent: None,
 		debug::INFO_SPAN_LEVEL,
 		"router",
 		ip=tracing::field::Empty,
-		method = %request.method(),
-		%path,
+		http.request.method = %request.method(),
+		http.route = matched_path,
+		url.path = request.uri().path(),
+		otel.name = %name,
+		otel.kind = "server",
+		http.response.status_code = tracing::field::Empty,
+		otel.status_code = tracing::field::Empty,
 	}
+}
+
+fn record_response<B>(response: &http::Response<B>, latency: Duration, span: &tracing::Span) {
+	let status = response.status();
+	span.record("http.response.status_code", status.as_u16());
+	if status.is_server_error() {
+		span.record("otel.status_code", "error");
+	}
+
+	DefaultOnResponse::new()
+		.level(tracing::Level::DEBUG)
+		.on_response(response, latency, span);
 }
 
 /// Annotates the tracing span with the client IP
@@ -263,14 +284,6 @@ async fn request_ip(
 		span.record("ip", ip.0.to_string());
 	}
 	next.run(extract::Request::from_parts(parts, body)).await
-}
-
-fn request_path_str<T>(request: &http::Request<T>) -> &str {
-	request
-		.uri()
-		.path_and_query()
-		.expect("all requests have a path")
-		.as_str()
 }
 
 #[cfg(test)]

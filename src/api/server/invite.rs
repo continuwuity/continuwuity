@@ -12,8 +12,8 @@ use conduwuit::{
 	warn,
 };
 use ruma::{
-	CanonicalJsonObject, CanonicalJsonValue, OwnedEventId, OwnedRoomId, OwnedUserId, ServerName,
-	UserId,
+	CanonicalJsonObject, CanonicalJsonValue, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId,
+	ServerName, UserId,
 	api::{
 		error::{ErrorKind, IncompatibleRoomVersionErrorData},
 		federation::membership::{RawStrippedState, create_invite},
@@ -22,6 +22,7 @@ use ruma::{
 	room_version_rules::RoomVersionRules,
 };
 use serde::Deserialize;
+use service::Services;
 
 use crate::{Ruma, server::utils::validate_any_membership_event};
 
@@ -45,7 +46,7 @@ pub(crate) async fn create_invite_route(
 }
 
 async fn create_invite(
-	services: &crate::State,
+	services: &Services,
 	body: Ruma<create_invite::v2::Request>,
 ) -> Result<create_invite::v2::Response> {
 	if !services.server.supported_room_version(&body.room_version) {
@@ -79,7 +80,7 @@ async fn create_invite(
 		via=?body.via,
 		"Validating invite room state for invite request"
 	);
-	let (create_event_id, state) = validate_invite_state(
+	let (create_event_id, state) = validate_partial_membership_state(
 		services,
 		&body.invite_room_state,
 		&room_version_rules,
@@ -146,6 +147,33 @@ async fn create_invite(
 		.server_in_room(services.globals.server_name(), &body.room_id)
 		.await;
 	if resident {
+		// Make sure the invite is for the room we are in, then authorise it
+		// against our current view of the room state.
+		let create_event = services
+			.rooms
+			.state_accessor
+			.room_state_get(&body.room_id, &StateEventType::RoomCreate, "")
+			.await?;
+		if create_event.event_id != create_event_id
+			|| services.rooms.state.get_room_version(&body.room_id).await? != body.room_version
+		{
+			return Err!(Request(InvalidParam(
+				"Invite does not match the room's create event or version."
+			)));
+		}
+
+		let invite_pdu = PduEvent::from_id_val(&body.event_id, signed_event.clone())?;
+		if !services
+			.rooms
+			.event_handler
+			.current_state_check_6(&invite_pdu, &room_version_rules, &create_event)
+			.await?
+		{
+			return Err!(Request(Forbidden(
+				"Invite is not authorised by the current room state."
+			)));
+		}
+
 		services
 			.rooms
 			.event_handler
@@ -173,10 +201,32 @@ async fn create_invite(
 		.expect("must be able to create PDU object");
 	invite_state.push(RawStrippedState::Pdu(serde_json::value::to_raw_value(&signed_event)?));
 
-	// If we are active in the room, the remote server will notify us about the
-	// join/invite through /send. If we are not in the room, we need to manually
-	// record the invited state for client /sync through update_membership(),
-	// and send the invite PDU to the relevant appservices.
+	// We always mark the room as invited, because we don't act on invites
+	// through /send
+	services
+		.rooms
+		.state_cache
+		.mark_as_invited(
+			&recipient_user,
+			&body.room_id,
+			&sender_user,
+			invite_state,
+			body.via.clone(),
+		)
+		.await?;
+
+	services
+		.rooms
+		.state_cache
+		.update_joined_count(&body.room_id)
+		.await;
+
+	services.sync.wake(&recipient_user).await;
+
+	// If we are active in the room, the remote server will send us the invite
+	// through /send, which notifies pushers and appservices now that the invite
+	// has been recorded. If we are not in the room, we need to manually send
+	// the invite PDU to the relevant appservices.
 	if !resident {
 		// We will start by recording the room's create event as an outlier.
 		// This will allow us to recognise it later in case the sender revokes
@@ -189,51 +239,35 @@ async fn create_invite(
 			.outlier
 			.add_pdu_outlier(&create_event_id, create_event_json);
 
-		services
-			.rooms
-			.state_cache
-			.mark_as_invited(
-				&recipient_user,
-				&body.room_id,
-				&sender_user,
-				invite_state,
-				body.via.clone(),
-			)
-			.await?;
+		let matching_appservices: Vec<_> = services
+			.appservice
+			.read()
+			.values()
+			.filter(|appservice| appservice.is_user_match(&recipient_user))
+			.cloned()
+			.collect();
 
-		services
-			.rooms
-			.state_cache
-			.update_joined_count(&body.room_id)
-			.await;
+		for appservice in matching_appservices {
+			let transaction_id = general_purpose::URL_SAFE_NO_PAD
+				.encode(sha256::hash(pdu.event_id.as_bytes()))
+				.into();
 
-		services.sync.wake(&recipient_user).await;
+			let request = ruma::api::appservice::event::push_events::v1::Request::new(
+				transaction_id,
+				vec![pdu.to_format()],
+			);
 
-		for appservice in services.appservice.read().await.values() {
-			if appservice.is_user_match(&recipient_user) {
-				let transaction_id = general_purpose::URL_SAFE_NO_PAD
-					.encode(sha256::hash(pdu.event_id.as_bytes()))
-					.into();
-
-				let request = ruma::api::appservice::event::push_events::v1::Request::new(
-					transaction_id,
-					vec![pdu.to_format()],
-				);
-
-				services
-					.sending
-					.send_appservice_request(appservice.registration.clone(), request)
-					.await
-					.map_err(|e| {
-						error!(
-							"failed to notify appservice {} about incoming invite: {e}",
-							appservice.registration.id
-						);
-						err!(BadServerResponse(
-							"Failed to notify appservice about incoming invite."
-						))
-					})?;
-			}
+			services
+				.sending
+				.send_appservice_request(appservice.registration.clone(), request)
+				.await
+				.map_err(|e| {
+					error!(
+						"failed to notify appservice {} about incoming invite: {e}",
+						appservice.registration.id
+					);
+					err!(BadServerResponse("Failed to notify appservice about incoming invite."))
+				})?;
 		}
 	}
 
@@ -256,7 +290,7 @@ async fn create_invite(
 ///
 /// [spec]: https://spec.matrix.org/v1.19/server-server-api/#put_matrixfederationv2inviteroomideventid
 async fn validate_invite_membership_event(
-	services: &crate::State,
+	services: &Services,
 	body: &serde_json::value::RawValue,
 	room_version_rules: &RoomVersionRules,
 	origin: &ServerName,
@@ -295,83 +329,111 @@ async fn validate_invite_membership_event(
 	Ok((pdu, sender_user, recipient_user))
 }
 
+/// Validates a single event from partial membership state (`invite_room_state`
+/// or `knock_room_state`), returning its event ID, `(event_type, state_key)`,
+/// and parsed canonical JSON.
+pub(crate) async fn validate_partial_membership_event(
+	services: &Services,
+	event: &RawStrippedState,
+	room_version_rules: &RoomVersionRules,
+	room_id: &RoomId,
+	idx: usize,
+) -> Result<(OwnedEventId, (StateEventType, StateKey), CanonicalJsonObject)> {
+	// Stripped state hasn't been sent over federation since v1.16.
+	let RawStrippedState::Pdu(raw_pdu) = event else {
+		debug!(%idx, "Partial membership state event is not a PDU");
+		return Err!(Request(InvalidParam(
+			"PDU in partial membership state (index {idx}) violates the room event format"
+		)));
+	};
+	let (state_event_room_id, state_event_id, state_event_json) = services
+		.rooms
+		.event_handler
+		.parse_incoming_pdu(raw_pdu, Some(room_version_rules))
+		.await
+		.map_err(|e| {
+			err!(Request(InvalidParam(debug_warn!(
+				"Invalid PDU in partial membership state: {e}"
+			))))
+		})?;
+
+	if state_event_room_id != room_id {
+		return Err!(Request(InvalidParam(debug_warn!(
+			%state_event_room_id,
+			%room_id,
+			"PDU in partial membership state ({state_event_id}) belongs to the wrong room"
+		))));
+	}
+
+	services
+		.server_keys
+		.verify_event_json(&state_event_json, room_version_rules)
+		.await
+		.map_err(|e| {
+			err!(Request(InvalidParam(
+				"Signature verification failed on partial membership state event: {e}"
+			)))
+		})?;
+
+	let Some(state_key) = state_event_json.get("state_key").and_then(|k| k.as_str()) else {
+		return Err!(Request(InvalidParam(debug_info!(
+			"PDU in partial membership state ({state_event_id}) is not a state event"
+		))));
+	};
+	let Some(event_type) = state_event_json.get("type").and_then(|k| k.as_str()) else {
+		return Err!(Request(InvalidParam(debug_warn!(
+			"PDU in partial membership state ({state_event_id}) is not an event?"
+		))));
+	};
+
+	let key = StateEventType::from(event_type).with_state_key(state_key);
+	if key.0 == StateEventType::RoomCreate {
+		// Ensure this is a legal create event.
+		let pdu_event = PduEvent::from_id_val(&state_event_id, state_event_json.clone())
+			.expect("must be able to create pdu event from event json");
+		debug!("Validating discovered create event in partial membership room state");
+		validate_invite_create_event(&pdu_event, room_version_rules).await?;
+	}
+
+	Ok((state_event_id, key, state_event_json))
+}
+
 /// Validates the *invite state* of an invite request, per the steps listed
 /// under the endpoint's [spec].
 ///
 /// Returns the create event's event ID, and the partial state map.
 ///
 /// [spec]: https://spec.matrix.org/v1.19/server-server-api/#put_matrixfederationv2inviteroomideventid
-async fn validate_invite_state(
-	services: &crate::State,
+pub(crate) async fn validate_partial_membership_state(
+	services: &Services,
 	invite_state: &[RawStrippedState],
 	room_version_rules: &RoomVersionRules,
 	room_id: OwnedRoomId,
 ) -> Result<(OwnedEventId, HashMap<(StateEventType, StateKey), CanonicalJsonObject>)> {
-	trace!(?invite_state, "Raw invite state");
+	trace!(?invite_state, "Raw partial membership state");
 	let mut invite_state_map: HashMap<(StateEventType, StateKey), _> =
 		HashMap::with_capacity(invite_state.len());
 	let mut create_event_id: Option<OwnedEventId> = None;
 
-	for (idx, invite_state_event) in invite_state.iter().cloned().enumerate() {
-		trace!(%idx, ?invite_state_event, "Invite state event");
-		// Stripped state hasn't been sent over federation since v1.16.
-		let RawStrippedState::Pdu(raw_pdu) = invite_state_event else {
-			debug!(%idx, "Invite state event is not a PDU");
-			return Err!(Request(InvalidParam(
-				"PDU in invite state (index {idx}) violates the room event format"
-			)));
-		};
-		let (state_event_room_id, state_event_id, state_event_json) = services
-			.rooms
-			.event_handler
-			.parse_incoming_pdu(&raw_pdu, Some(room_version_rules))
-			.await
-			.map_err(|e| {
-				err!(Request(InvalidParam(debug_warn!("Invalid PDU in invite state: {e}"))))
-			})?;
+	for (idx, invite_state_event) in invite_state.iter().enumerate() {
+		trace!(%idx, ?invite_state_event, "Partial membership state event");
+		let (state_event_id, key, state_event_json) = validate_partial_membership_event(
+			services,
+			invite_state_event,
+			room_version_rules,
+			&room_id,
+			idx,
+		)
+		.await?;
 
-		if state_event_room_id != room_id {
-			return Err!(Request(InvalidParam(debug_warn!(
-				%state_event_room_id,
-				%room_id,
-				"PDU in invite state ({state_event_id}) belongs to the wrong room"
-			))));
-		}
-
-		services
-			.server_keys
-			.verify_event_json(&state_event_json, room_version_rules)
-			.await
-			.map_err(|e| {
-				err!(Request(InvalidParam("Signature verification failed on invite event: {e}")))
-			})?;
-
-		let Some(state_key) = state_event_json.get("state_key").and_then(|k| k.as_str()) else {
-			return Err!(Request(InvalidParam(debug_info!(
-				"PDU in invite state ({state_event_id}) is not a state event"
-			))));
-		};
-		let Some(event_type) = state_event_json.get("type").and_then(|k| k.as_str()) else {
-			return Err!(Request(InvalidParam(debug_warn!(
-				"PDU in invite state ({state_event_id}) is not an event?"
-			))));
-		};
-
-		let key = StateEventType::from(event_type).with_state_key(state_key);
 		match invite_state_map.entry(key) {
 			| Entry::Occupied(entry) =>
 				return Err!(Request(InvalidParam(
-					"Duplicate state events in invite state for state key: {:?}",
+					"Duplicate state events in partial membership state for state key: {:?}",
 					entry.key(),
 				))),
 			| Entry::Vacant(entry) => {
 				if entry.key().0 == StateEventType::RoomCreate {
-					// Ensure this is a legal create event.
-					let pdu_event =
-						PduEvent::from_id_val(&state_event_id, state_event_json.clone())
-							.expect("must be able to create pdu event from event json");
-					debug!("Validating discovered create event in invite room state");
-					validate_invite_create_event(&pdu_event, room_version_rules).await?;
 					create_event_id = Some(state_event_id);
 				}
 				entry.insert(state_event_json);
@@ -381,7 +443,7 @@ async fn validate_invite_state(
 	let Some(create_event_id) = create_event_id else {
 		return Err!(Request(InvalidParam(debug_warn!(
 			parsed_state=?invite_state_map,
-			"Invite state does not contain the m.room.create event"
+			"Partial membership state does not contain the m.room.create event"
 		))));
 	};
 	invite_state_map.iter().try_for_each(|(key, event_json)| {
@@ -392,7 +454,7 @@ async fn validate_invite_state(
 		)
 		.map_err(|e| {
 			err!(Request(InvalidParam(
-				"PDU in invite state for {key:?} violates the room event format: {e}"
+				"PDU in partial membership state for {key:?} violates the room event format: {e}"
 			)))
 		})
 	})?;
@@ -410,14 +472,13 @@ struct MFederate {
 ///
 /// 1. It passes auth checks (aka is valid)
 /// 2. The room is federated (there's no point persisting unfederated rooms)
-async fn validate_invite_create_event(
+pub(crate) async fn validate_invite_create_event(
 	pdu: &PduEvent,
 	room_version_rules: &RoomVersionRules,
 ) -> Result {
 	if !state_res::auth_check(
 		room_version_rules,
 		pdu,
-		None,
 		|_, _| async {
 			unreachable!("No state should be fetched when processing a lone create event");
 		},

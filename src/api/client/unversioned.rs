@@ -27,12 +27,7 @@ pub(crate) async fn get_supported_versions_route(
 	State(services): State<crate::State>,
 	_body: Ruma<get_supported_versions::Request>,
 ) -> Result<get_supported_versions::Response> {
-	let mut unstable_features = unstable_features();
-
-	if services.config.allow_sticky_events {
-		// sticky events (https://github.com/matrix-org/matrix-spec-proposals/pull/4354)
-		unstable_features.insert("org.matrix.msc4354".to_owned(), true);
-	}
+	let unstable_features = unstable_features(&services.config.experiments);
 
 	Ok(assign!(get_supported_versions::Response::new(versions()), {
 		unstable_features
@@ -64,7 +59,7 @@ pub(crate) async fn continuwuity_local_user_count(
 		.stream_local_users()
 		.filter_map(async |user_id| {
 			if !services.users.status(&user_id).await.is_active()
-				|| services.appservice.is_exclusive_user_id(&user_id).await
+				|| services.appservice.is_exclusive_user_id(&user_id)
 			{
 				None
 			} else {

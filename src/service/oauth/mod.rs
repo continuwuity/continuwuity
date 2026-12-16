@@ -1,13 +1,17 @@
 use std::{
 	collections::{BTreeSet, HashMap},
-	sync::{Arc, Mutex},
+	fmt::Write,
+	sync::Arc,
 	time::{Duration, SystemTime},
 };
 
 use base64::Engine;
 use conduwuit::{
-	Result, info,
-	utils::{self, hash::sha256},
+	Result, SyncMappedMutexGuard, SyncMutex, SyncMutexGuard,
+	config::experiments::ToggledExperiment,
+	error, info,
+	utils::{self, MutexMap, hash::sha256, string::constant_time_eq},
+	warn,
 };
 use database::{Deserialized, Json, Map};
 use itertools::Itertools;
@@ -23,22 +27,34 @@ use crate::{
 		client_metadata::{ApplicationType, ClientMetadata, GrantType, ResponseType},
 		grant::{
 			AuthorizationCodeQuery, AuthorizationCodeResponse, CodeChallengeMethod,
-			DeviceCodeRequest, DeviceCodeResponse, ErrorCode, OAuthError, RequestedScopes,
-			ResponseMode, TokenRequest, TokenRequestType, TokenResponse, TokenType,
+			DeviceCodeRequest, DeviceCodeResponse, ErrorCode, OAuthError, RawScopes,
+			RequestedScopes, ResponseMode, TokenRequest, TokenRequestType, TokenResponse,
+			TokenType,
 		},
 	},
-	users::{self, DeviceToken},
+	users::{self, DeviceToken, PreviousTokenAction},
 };
 
 pub mod client_metadata;
 pub mod grant;
 
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct SessionLockKey(OwnedUserId, OwnedDeviceId);
+
+impl From<&(&UserId, &DeviceId)> for SessionLockKey {
+	fn from((user_id, device_id): &(&UserId, &DeviceId)) -> Self {
+		Self((*user_id).to_owned(), (*device_id).to_owned())
+	}
+}
+
 pub struct Service {
 	services: Services,
 	db: Data,
-	tickets: Mutex<HashMap<String, HashMap<OAuthTicket, SystemTime>>>,
-	pending_auth_code_grants: tokio::sync::Mutex<LruCache<String, PendingAuthCodeGrant>>,
-	pending_device_code_grants: tokio::sync::Mutex<LruCache<String, PendingDeviceCodeGrant>>,
+	session_mutex: MutexMap<SessionLockKey, ()>,
+	tickets: SyncMutex<HashMap<String, HashMap<OAuthTicket, SystemTime>>>,
+	pending_auth_code_grants: SyncMutex<LruCache<String, PendingAuthCodeGrant>>,
+	pending_device_code_grants: SyncMutex<LruCache<String, PendingDeviceCodeGrant>>,
+	client_credential_sessions: SyncMutex<HashMap<String, ClientCredentialsSession>>,
 }
 
 struct Data {
@@ -53,7 +69,7 @@ struct Services {
 	config: Dep<config::Service>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct SessionInfo {
 	pub client_id: String,
 	#[serde(deserialize_with = "client_metadata::btreeset_skip_err")]
@@ -62,12 +78,26 @@ pub struct SessionInfo {
 	temporary_scopes: BTreeSet<OAuthClientScope>,
 	#[serde(default)]
 	current_refresh_token: String,
+	#[serde(default)]
+	previous_refresh_token: Option<String>,
 }
 
 impl SessionInfo {
 	#[must_use]
 	pub fn scopes(&self) -> BTreeSet<OAuthClientScope> {
 		self.scopes.union(&self.temporary_scopes).cloned().collect()
+	}
+
+	#[must_use]
+	pub fn has_previous_refresh_token(&self) -> bool { self.previous_refresh_token.is_some() }
+
+	#[must_use]
+	pub fn scope_string(&self, device_id: &DeviceId) -> String {
+		let mut scopes = self.scopes().iter().join(" ");
+
+		let _ = write!(scopes, " urn:matrix:client:device:{device_id}");
+
+		scopes
 	}
 }
 
@@ -76,6 +106,12 @@ struct RefreshTokenInfo {
 	client_id: String,
 	user_id: OwnedUserId,
 	device_id: OwnedDeviceId,
+}
+
+pub struct ClientCredentialsSession {
+	pub client_id: String,
+	pub scopes: BTreeSet<OAuthClientScope>,
+	created_at: SystemTime,
 }
 
 struct PendingAuthCodeGrant {
@@ -169,13 +205,11 @@ impl crate::Service for Service {
 				userdeviceid_oauthsessioninfo: args.db["userdeviceid_oauthsessioninfo"].clone(),
 				refreshtoken_refreshtokeninfo: args.db["refreshtoken_refreshtokeninfo"].clone(),
 			},
-			tickets: Mutex::default(),
-			pending_auth_code_grants: tokio::sync::Mutex::new(LruCache::new(
-				Self::MAX_PENDING_GRANTS,
-			)),
-			pending_device_code_grants: tokio::sync::Mutex::new(LruCache::new(
-				Self::MAX_PENDING_GRANTS,
-			)),
+			session_mutex: MutexMap::new(),
+			tickets: SyncMutex::default(),
+			pending_auth_code_grants: SyncMutex::new(LruCache::new(Self::MAX_PENDING_GRANTS)),
+			pending_device_code_grants: SyncMutex::new(LruCache::new(Self::MAX_PENDING_GRANTS)),
+			client_credential_sessions: SyncMutex::default(),
 		}))
 	}
 
@@ -246,6 +280,26 @@ impl Service {
 			.await
 			.deserialized::<SessionInfo>()
 			.ok()
+	}
+
+	/// Clear a session's previous refresh token, if it has one.
+	pub async fn clear_previous_refresh_token(&self, user_id: &UserId, device_id: &DeviceId) {
+		let _lock = self.session_mutex.lock(&(user_id, device_id)).await;
+
+		let Some(mut session_info) = self.get_session_info_for_device(user_id, device_id).await
+		else {
+			return;
+		};
+
+		if let Some(previous_refresh_token) = session_info.previous_refresh_token.take() {
+			self.db
+				.refreshtoken_refreshtokeninfo
+				.remove(&previous_refresh_token);
+
+			self.db
+				.userdeviceid_oauthsessioninfo
+				.put((user_id, device_id), Json(session_info));
+		}
 	}
 
 	pub async fn request_authorization_code(
@@ -328,7 +382,6 @@ impl Service {
 
 		self.pending_auth_code_grants
 			.lock()
-			.await
 			.insert(code, pending_grant);
 
 		Ok(redirect_uri)
@@ -383,7 +436,6 @@ impl Service {
 
 		self.pending_device_code_grants
 			.lock()
-			.await
 			.insert(device_code.clone(), pending_grant);
 
 		Ok(DeviceCodeResponse {
@@ -399,32 +451,36 @@ impl Service {
 		&self,
 		supplied_user_code: &str,
 	) -> Option<DeviceCodeGrantInfo> {
-		let pending_grants = self.pending_device_code_grants.lock().await;
+		let (device_code, client_id, requested_scopes) = {
+			let pending_grants = self.pending_device_code_grants.lock();
 
-		let (device_code, grant) = pending_grants
-			.iter()
-			.find(|(_, grant)| {
-				matches!(&grant.state, DeviceCodeGrantState::Unverified { user_code } if user_code == supplied_user_code)
-			})?;
+			let (device_code, grant) = pending_grants
+				.iter()
+				.find(|(_, grant)| {
+					matches!(&grant.state, DeviceCodeGrantState::Unverified { user_code } if user_code == supplied_user_code)
+				})?;
+
+			(device_code.clone(), grant.client_id.clone(), grant.requested_scopes.clone())
+		};
 
 		let client_metadata = self
-			.get_client_metadata(&grant.client_id)
+			.get_client_metadata(&client_id)
 			.await
 			.expect("client should exist");
 
 		Some(DeviceCodeGrantInfo {
-			device_code: device_code.clone(),
+			device_code,
 			client_metadata,
-			requested_scopes: grant.requested_scopes.clone(),
+			requested_scopes,
 		})
 	}
 
-	pub async fn validate_device_code(
+	pub fn validate_device_code(
 		&self,
 		authorizing_user: OwnedUserId,
 		device_code: &str,
 	) -> Result<(), String> {
-		let mut pending_grants = self.pending_device_code_grants.lock().await;
+		let mut pending_grants = self.pending_device_code_grants.lock();
 
 		let Some(pending_grant) = pending_grants.get_mut(device_code) else {
 			return Err("Invalid device code".to_owned());
@@ -450,34 +506,51 @@ impl Service {
 	pub async fn issue_token(&self, request: TokenRequest) -> Result<TokenResponse, OAuthError> {
 		let TokenRequest { client_id, request } = request;
 
-		let Some(client_metadata) = self.get_client_metadata(&client_id).await else {
-			return Err(OAuthError::new_static(ErrorCode::InvalidClient, "Invalid client ID"));
-		};
+		if !matches!(request, TokenRequestType::ClientCredentials { .. }) {
+			// The client credentials grant can only be used by statically
+			// registered clients, and the other grant types can
+			// only be used by dynamically registered clients, so we
+			// don't look up the dynamic client metadata if the token request is
+			// for the client credentials grant.
 
-		if !client_metadata.grant_types.contains(&request.grant_type()) {
-			return Err(OAuthError::unauthorized_client("Client cannot request this grant type"));
+			let Some(client_metadata) = self.get_client_metadata(&client_id).await else {
+				return Err(OAuthError::new_static(
+					ErrorCode::InvalidClient,
+					"Invalid client ID",
+				));
+			};
+
+			if !client_metadata.grant_types.contains(&request.grant_type()) {
+				return Err(OAuthError::unauthorized_client(
+					"Client cannot request this grant type",
+				));
+			}
 		}
 
 		match request {
 			| TokenRequestType::AuthorizationCode { code, redirect_uri, code_verifier } => {
-				let mut pending_grants = self.pending_auth_code_grants.lock().await;
+				let pending_grant = {
+					let mut pending_grants = self.pending_auth_code_grants.lock();
 
-				let Some(pending_grant) = pending_grants
-					.remove(&code)
-					.filter(|grant| grant.is_valid_for(&client_id))
-				else {
-					return Err(OAuthError::invalid_grant("Invalid authorization code"));
+					let Some(pending_grant) = pending_grants
+						.remove(&code)
+						.filter(|grant| grant.is_valid_for(&client_id))
+					else {
+						return Err(OAuthError::invalid_grant("Invalid authorization code"));
+					};
+
+					if redirect_uri != pending_grant.expected_redirect_uri {
+						return Err(OAuthError::invalid_grant("Invalid redirect URI"));
+					}
+
+					let expected_code_challenge = base64::prelude::BASE64_URL_SAFE_NO_PAD
+						.encode(sha256::hash(&code_verifier));
+					if expected_code_challenge != pending_grant.code_challenge {
+						return Err(OAuthError::invalid_grant("Invalid code challenge"));
+					}
+
+					pending_grant
 				};
-
-				if redirect_uri != pending_grant.expected_redirect_uri {
-					return Err(OAuthError::invalid_grant("Invalid redirect URI"));
-				}
-
-				let expected_code_challenge =
-					base64::prelude::BASE64_URL_SAFE_NO_PAD.encode(sha256::hash(&code_verifier));
-				if expected_code_challenge != pending_grant.code_challenge {
-					return Err(OAuthError::invalid_grant("Invalid code challenge"));
-				}
 
 				self.create_session(
 					pending_grant.authorizing_user,
@@ -488,39 +561,43 @@ impl Service {
 				.await
 			},
 			| TokenRequestType::DeviceCode { device_code } => {
-				let mut pending_grants = self.pending_device_code_grants.lock().await;
+				let (authorizing_user, requested_scopes, client_name) = {
+					let mut pending_grants = self.pending_device_code_grants.lock();
 
-				let Some(pending_grant) = pending_grants
-					.remove(&device_code)
-					.filter(|grant| grant.is_valid_for(&client_id))
-				else {
-					return Err(OAuthError::new_static(
-						ErrorCode::ExpiredToken,
-						"Invalid device code",
-					));
-				};
+					let Some(pending_grant) = pending_grants
+						.remove(&device_code)
+						.filter(|grant| grant.is_valid_for(&client_id))
+					else {
+						return Err(OAuthError::new_static(
+							ErrorCode::ExpiredToken,
+							"Invalid device code",
+						));
+					};
 
-				match &pending_grant.state {
-					| DeviceCodeGrantState::Unverified { .. } => {
-						pending_grants.insert(device_code, pending_grant);
+					match &pending_grant.state {
+						| DeviceCodeGrantState::Unverified { .. } => {
+							pending_grants.insert(device_code, pending_grant);
 
-						Err(OAuthError::new_static(
-							ErrorCode::AuthorizationPending,
-							"Authorization is pending",
-						))
-					},
-					| DeviceCodeGrantState::Verified { authorizing_user } =>
-						self.create_session(
+							return Err(OAuthError::new_static(
+								ErrorCode::AuthorizationPending,
+								"Authorization is pending",
+							));
+						},
+						| DeviceCodeGrantState::Verified { authorizing_user } => (
 							authorizing_user.to_owned(),
 							pending_grant.requested_scopes,
 							pending_grant.client_name,
-							client_id,
-						)
-						.await,
-				}
+						),
+					}
+				};
+
+				self.create_session(authorizing_user, requested_scopes, client_name, client_id)
+					.await
 			},
 			| TokenRequestType::RefreshToken { refresh_token } =>
 				self.refresh_session(client_id, refresh_token).await,
+			| TokenRequestType::ClientCredentials { client_secret, scope: scopes } =>
+				self.create_client_credentials_token(&client_id, &client_secret, &scopes),
 		}
 	}
 
@@ -537,8 +614,12 @@ impl Service {
 			self.services.users.find_from_token(&token).await
 		{
 			(user_id, device_id)
+		} else if self.get_client_credentials_session(&token).is_some() {
+			return Err(OAuthError::invalid_grant(
+				"Access tokens for static clients cannot be revoked.",
+			));
 		} else {
-			return Err(OAuthError::invalid_grant("Invalid access or refersh token"));
+			return Err(OAuthError::invalid_grant("Invalid access or refresh token."));
 		};
 
 		// This will also call [`Self::remove_session`]
@@ -566,6 +647,11 @@ impl Service {
 		let device_id = requested_scopes
 			.device_id
 			.ok_or_else(|| OAuthError::invalid_grant("No device ID scope supplied"))?;
+
+		let _lock = self
+			.session_mutex
+			.lock(&(&*authorizing_user, &*device_id))
+			.await;
 
 		let session_info = if self
 			.services
@@ -600,7 +686,12 @@ impl Service {
 
 			self.services
 				.users
-				.set_token(&authorizing_user, &device_id, access_token.clone())
+				.set_token(
+					&authorizing_user,
+					&device_id,
+					access_token.clone(),
+					PreviousTokenAction::Replace,
+				)
 				.await
 				.expect("should be able to set access token");
 
@@ -639,6 +730,7 @@ impl Service {
 			SessionInfo {
 				client_id: client_id.clone(),
 				current_refresh_token: Self::generate_token(),
+				previous_refresh_token: None,
 				scopes: requested_scopes.scopes,
 				temporary_scopes: BTreeSet::new(),
 			}
@@ -664,7 +756,7 @@ impl Service {
 			token_type: TokenType::Bearer,
 			expires_in: Self::ACCESS_TOKEN_MAX_AGE.as_secs(),
 			scope: response_scope,
-			refresh_token,
+			refresh_token: Some(refresh_token),
 		})
 	}
 
@@ -686,25 +778,85 @@ impl Service {
 
 		assert_eq!(&client_id, &refresh_token_info.client_id, "refresh token client id mismatch");
 
-		let mut session_info = self
+		let _lock = self
+			.session_mutex
+			.lock(&(&*refresh_token_info.user_id, &*refresh_token_info.device_id))
+			.await;
+
+		let Some(mut session_info) = self
 			.get_session_info_for_device(
 				&refresh_token_info.user_id,
 				&refresh_token_info.device_id,
 			)
 			.await
-			.expect("session info should exist");
+		else {
+			warn!(
+				user_id = ?refresh_token_info.user_id,
+				device_id = ?refresh_token_info.device_id,
+				"Refresh token exists for a missing OAuth session"
+			);
+			self.db.refreshtoken_refreshtokeninfo.remove(&refresh_token);
+			return Err(OAuthError::invalid_grant("Invalid refresh token"));
+		};
 
 		assert_eq!(&client_id, &session_info.client_id, "session info client id mismatch");
 
-		// TODO: this doesn't include the device ID "scope", do any clients rely
-		// on that?
-		let scope = session_info.scopes.iter().join(" ");
+		let new_refresh_token = Self::generate_token();
+
+		let previous_token_action = if refresh_token == session_info.current_refresh_token {
+			// The client is refreshing with their current refresh token.
+			// We need to generate a new refresh token and save this token as
+			// the previous one.
+
+			session_info
+				.current_refresh_token
+				.clone_from(&new_refresh_token);
+
+			// Remove the old previous token if it's set. This can only happen
+			// if the client decides to refresh twice in a row without using its
+			// new access token, since we'll also do this when the new access
+			// token is used for the first time.
+			if let Some(previous_refresh_token) = session_info.previous_refresh_token {
+				self.db
+					.refreshtoken_refreshtokeninfo
+					.remove(&previous_refresh_token);
+			}
+
+			session_info.previous_refresh_token = Some(refresh_token);
+			PreviousTokenAction::Replace
+		} else if Some(&refresh_token) == session_info.previous_refresh_token.as_ref() {
+			// The client is refreshing with their previous refresh token,
+			// probably because they didn't get the new one we made for them. We
+			// need to make a second new one, but we don't touch the existing
+			// previous one in case they don't get the second new one either.
+
+			// Wipe the current token, we're going to make a new one.
+			self.db
+				.refreshtoken_refreshtokeninfo
+				.remove(&session_info.current_refresh_token);
+
+			session_info
+				.current_refresh_token
+				.clone_from(&new_refresh_token);
+			PreviousTokenAction::Preserve
+		} else {
+			// The client is trying to use a refresh token that isn't their
+			// current or previous one, but still has information in the
+			// database. Clean up the stale entry and reject the grant.
+			error!(
+				user_id = ?refresh_token_info.user_id,
+				device_id = ?refresh_token_info.device_id,
+				"Refresh token is neither current nor previous for its session"
+			);
+			self.db.refreshtoken_refreshtokeninfo.remove(&refresh_token);
+			return Err(OAuthError::invalid_grant("Invalid refresh token"));
+		};
+
+		session_info.temporary_scopes.clear();
+
+		let scope = session_info.scope_string(&refresh_token_info.device_id);
 
 		let new_access_token = DeviceToken::new_random().with_max_age(Self::ACCESS_TOKEN_MAX_AGE);
-		let new_refresh_token = Self::generate_token();
-		session_info
-			.current_refresh_token
-			.clone_from(&new_refresh_token);
 
 		self.services
 			.users
@@ -712,19 +864,16 @@ impl Service {
 				&refresh_token_info.user_id,
 				&refresh_token_info.device_id,
 				new_access_token.clone(),
+				previous_token_action,
 			)
 			.await
 			.expect("should be able to set token");
-
-		session_info.temporary_scopes.clear();
 
 		self.db.userdeviceid_oauthsessioninfo.put(
 			(&refresh_token_info.user_id, &refresh_token_info.device_id),
 			Json(session_info),
 		);
 
-		self.db.refreshtoken_refreshtokeninfo.remove(&refresh_token);
-		drop(refresh_token);
 		self.db
 			.refreshtoken_refreshtokeninfo
 			.raw_put(&new_refresh_token, Json(refresh_token_info));
@@ -734,17 +883,102 @@ impl Service {
 			token_type: TokenType::Bearer,
 			expires_in: Self::ACCESS_TOKEN_MAX_AGE.as_secs(),
 			scope,
-			refresh_token: new_refresh_token,
+			refresh_token: Some(new_refresh_token),
 		})
 	}
 
+	fn create_client_credentials_token(
+		&self,
+		client_id: &str,
+		client_secret: &str,
+		scopes: &RawScopes,
+	) -> Result<TokenResponse, OAuthError> {
+		let now = SystemTime::now();
+
+		let Some(client) = self.services.config.oauth.clients.get(client_id) else {
+			return Err(OAuthError::new_static(ErrorCode::InvalidClient, "Unknown client ID"));
+		};
+
+		let RequestedScopes { device_id, scopes } = scopes
+			.to_scopes()
+			.map_err(|err| OAuthError::new(ErrorCode::InvalidGrant, err))?;
+
+		if device_id.is_some() {
+			return Err(OAuthError::new_static(
+				ErrorCode::InvalidGrant,
+				"Static clients may not request a device ID",
+			));
+		}
+
+		if !constant_time_eq(client_secret, &client.client_secret) {
+			return Err(OAuthError::new_static(
+				ErrorCode::InvalidClient,
+				"Client secret does not match",
+			));
+		}
+
+		if !scopes.is_subset(&client.scopes) {
+			return Err(OAuthError::new_static(
+				ErrorCode::InvalidScope,
+				"This client may not request those scopes",
+			));
+		}
+
+		let mut sessions = self.client_credential_sessions.lock();
+
+		// Clear expired sessions while we're at it
+		sessions.retain(|_, session| {
+			now.duration_since(session.created_at)
+				.is_ok_and(|age| age <= Self::ACCESS_TOKEN_MAX_AGE)
+		});
+
+		let access_token = Self::generate_token();
+		let scope = scopes.iter().join(" ");
+
+		sessions.insert(access_token.clone(), ClientCredentialsSession {
+			client_id: client_id.to_owned(),
+			scopes,
+			created_at: now,
+		});
+
+		Ok(TokenResponse {
+			access_token,
+			token_type: TokenType::Bearer,
+			expires_in: Self::ACCESS_TOKEN_MAX_AGE.as_secs(),
+			refresh_token: None,
+			scope,
+		})
+	}
+
+	pub fn get_client_credentials_session(
+		&self,
+		token: &str,
+	) -> Option<SyncMappedMutexGuard<'_, ClientCredentialsSession>> {
+		let sessions = self.client_credential_sessions.lock();
+
+		SyncMutexGuard::try_map(sessions, |sessions| {
+			sessions.get_mut(token).filter(|session| {
+				SystemTime::now()
+					.duration_since(session.created_at)
+					.is_ok_and(|age| age <= Self::ACCESS_TOKEN_MAX_AGE)
+			})
+		})
+		.ok()
+	}
+
 	pub async fn remove_session(&self, user_id: &UserId, device_id: &DeviceId) {
+		let _lock = self.session_mutex.lock(&(user_id, device_id)).await;
 		let session_info = self.get_session_info_for_device(user_id, device_id).await;
 
 		if let Some(session_info) = session_info {
 			self.db
 				.refreshtoken_refreshtokeninfo
 				.remove(&session_info.current_refresh_token);
+			if let Some(previous_refresh_token) = session_info.previous_refresh_token {
+				self.db
+					.refreshtoken_refreshtokeninfo
+					.remove(&previous_refresh_token);
+			}
 			self.db
 				.userdeviceid_oauthsessioninfo
 				.del((user_id, device_id));
@@ -758,6 +992,7 @@ impl Service {
 		scopes: &BTreeSet<OAuthClientScope>,
 	) -> Result<(), OAuthError> {
 		if scopes.contains(&OAuthClientScope::ServerAdministration)
+			&& self.services.config.experiments.msc4484.is_enabled()
 			&& !self.services.admin.user_is_admin(authorizing_user).await
 		{
 			return Err(OAuthError::new(
@@ -773,7 +1008,6 @@ impl Service {
 	pub fn issue_ticket(&self, localpart: String, ticket: OAuthTicket) {
 		self.tickets
 			.lock()
-			.unwrap()
 			.entry(localpart)
 			.or_default()
 			.insert(ticket, SystemTime::now());
@@ -785,7 +1019,6 @@ impl Service {
 
 		self.tickets
 			.lock()
-			.unwrap()
 			.get_mut(localpart)
 			.and_then(|tickets| tickets.remove(&ticket))
 			.is_some_and(|issued| {

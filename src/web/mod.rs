@@ -11,7 +11,8 @@ use axum::{
 use conduwuit_service::{Services, state};
 use tower_http::catch_panic::CatchPanicLayer;
 use tower_sec_fetch::SecFetchLayer;
-use tower_sessions::{ExpiredDeletion, SessionManagerLayer, cookie::SameSite};
+use tower_sessions::{SessionManagerLayer, cookie::SameSite};
+use tower_sessions_core::ExpiredDeletion;
 
 use crate::{
 	pages::TemplateContext,
@@ -94,7 +95,8 @@ impl IntoResponse for WebError {
 			error: self,
 			status,
 			context: TemplateContext {
-				// Statically set false to prevent error pages from being indexed.
+				// Statically set false to prevent error pages from being
+				// indexed.
 				allow_indexing: false,
 				csp_nonce: String::new(),
 			},

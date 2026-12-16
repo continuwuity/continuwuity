@@ -1,9 +1,10 @@
 mod webpush;
 
-use std::{fmt::Debug, mem, net::IpAddr, sync::Arc};
+use std::{fmt::Debug, mem, sync::Arc};
 
+use assign::assign;
 use bytes::BytesMut;
-use conduwuit::utils::response::LimitReadExt;
+use conduwuit::{config::experiments::ToggledExperiment, utils::response::LimitReadExt};
 use conduwuit_core::{
 	Err, Event, Result, Server, debug_warn, err, trace,
 	utils::{stream::TryIgnore, string_from_bytes},
@@ -11,7 +12,6 @@ use conduwuit_core::{
 };
 use conduwuit_database::{Deserialized, Ignore, Interfix, Json, Map};
 use futures::{Stream, StreamExt};
-use ipaddress::IPAddress;
 use ruma::{
 	DeviceId, OwnedDeviceId, RoomId, UInt, UserId,
 	api::{
@@ -23,7 +23,10 @@ use ruma::{
 			v1::{Device, Notification, NotificationCounts, NotificationPriority},
 		},
 	},
-	events::{AnySyncTimelineEvent, TimelineEventType, room::power_levels::RoomPowerLevels},
+	events::{
+		AnySyncTimelineEvent, GlobalAccountDataEvent, GlobalAccountDataEventType,
+		TimelineEventType, direct::DirectEventContent, room::power_levels::RoomPowerLevels,
+	},
 	push::{
 		Action, HighlightTweakValue, PushConditionPowerLevelsCtx, PushConditionRoomCtx,
 		PushFormat, Ruleset, Tweak,
@@ -36,7 +39,7 @@ use url::Host;
 
 pub use self::webpush::ActivationOutcome;
 use self::webpush::Vapid;
-use crate::{Dep, client, config, globals, rooms, sending, users};
+use crate::{Dep, account_data, client, config, globals, rooms, sending, users};
 
 const PUSH_GATEWAY_SCHEMES: &[&str] = &["http", "https"];
 const WEBPUSH_SCHEMES: &[&str] = &["https"];
@@ -57,6 +60,7 @@ pub struct Service {
 struct Services {
 	server: Arc<Server>,
 	globals: Dep<globals::Service>,
+	account_data: Dep<account_data::Service>,
 	config: Dep<config::Service>,
 	client: Dep<client::Service>,
 	state_accessor: Dep<rooms::state_accessor::Service>,
@@ -86,6 +90,7 @@ impl crate::Service for Service {
 			services: Services {
 				server: args.server.clone(),
 				globals: args.depend::<globals::Service>("globals"),
+				account_data: args.depend::<account_data::Service>("account_data"),
 				client: args.depend::<client::Service>("client"),
 				config: args.depend::<config::Service>("config"),
 				state_accessor: args
@@ -133,7 +138,9 @@ impl Service {
 				self.validate_push_url(&http.url, PUSH_GATEWAY_SCHEMES)
 					.await?;
 			},
-			| PusherKind::WebPush(data) => {
+			| PusherKind::WebPush(data)
+				if self.services.config.experiments.msc4174.is_enabled() =>
+			{
 				self.validate_push_url(&data.url, WEBPUSH_SCHEMES).await?;
 				webpush::decode_pushkey(pushkey)?;
 				webpush::decode_auth(&data.auth)?;
@@ -147,7 +154,7 @@ impl Service {
 					}
 				}
 			},
-			| PusherKind::Email(_) | PusherKind::Custom { .. } => (),
+			| _ => (),
 		}
 
 		let key = (sender, pushkey);
@@ -255,12 +262,11 @@ impl Service {
 		let resolves_remotely =
 			matches!(self.proxy_scheme(&parsed), Some("http" | "https" | "socks4a" | "socks5h"));
 
+		let client = &self.services.client;
 		let forbidden = match parsed.host() {
-			| Some(Host::Ipv4(ip)) => !self.allowed_ip(ip.into()),
-			| Some(Host::Ipv6(ip)) => !self.allowed_ip(ip.into()),
-			| Some(Host::Domain(host)) if !resolves_remotely => self
-				.services
-				.client
+			| Some(Host::Ipv4(ip)) => !client.ip_allowed(ip.into()),
+			| Some(Host::Ipv6(ip)) => !client.ip_allowed(ip.into()),
+			| Some(Host::Domain(host)) if !resolves_remotely => client
 				.dns_resolver
 				.lookup_ip(host)
 				.await
@@ -271,7 +277,7 @@ impl Service {
 					))))
 				})?
 				.iter()
-				.any(|ip| !self.allowed_ip(ip)),
+				.any(|ip| !client.ip_allowed(ip)),
 			| _ => false,
 		};
 		if forbidden {
@@ -290,11 +296,6 @@ impl Service {
 			.proxy
 			.url_for(url)
 			.map(url::Url::scheme)
-	}
-
-	fn allowed_ip(&self, ip: IpAddr) -> bool {
-		IPAddress::parse(ip.to_string())
-			.is_ok_and(|ip| self.services.client.valid_cidr_range(&ip))
 	}
 
 	#[tracing::instrument(skip(self, dest, request))]
@@ -344,44 +345,23 @@ impl Service {
 		})
 	}
 
-	/// Executes a request, checking the destination address on the way out and
-	/// on the way in. The status is returned as-is; callers decide which codes
-	/// are failures.
+	/// Executes a request. The status is returned as-is; callers decide which
+	/// codes are failures.
 	async fn execute_pusher_request(
 		&self,
 		client: &reqwest::Client,
 		request: reqwest::Request,
 	) -> Result<http::Response<Vec<u8>>> {
-		if let Some(url_host) = request.url().host_str() {
-			trace!("Checking request URL for IP");
-			if let Ok(ip) = IPAddress::parse(url_host) {
-				if !self.services.client.valid_cidr_range(&ip) {
-					return Err!(BadServerResponse(warn!(
-						%url_host,
-						"Not allowed to send requests to this IP"
-					)));
-				}
-			}
-		}
-
 		let dest = request.url().clone();
-		let proxied = self.proxy_scheme(&dest).is_some();
+		if !self.services.client.url_allowed(&dest) {
+			return Err!(BadServerResponse(
+				warn!(%dest, "Not allowed to send requests to this IP")
+			));
+		}
 
 		let mut response = client.execute(request).await.map_err(|e| {
 			err!(BadServerResponse(warn!(%dest, "Could not send request to pusher: {e}")))
 		})?;
-
-		if !proxied {
-			trace!("Checking response destination's IP");
-			if let Some(remote_addr) = response.remote_addr() {
-				if !self.allowed_ip(remote_addr.ip()) {
-					return Err!(BadServerResponse(warn!(
-						%dest,
-						"Pusher host resolved to a forbidden address after validation"
-					)));
-				}
-			}
-		}
 
 		let mut result = http::Response::new(Vec::new());
 		*result.status_mut() = response.status();
@@ -486,11 +466,34 @@ impl Service {
 			.await
 			.unwrap_or_else(|_| user.localpart().to_owned());
 
-		PushConditionRoomCtx::new(
-			room_id.to_owned(),
-			room_joined_count,
-			user.to_owned(),
-			user_display_name,
+		let is_direct = self.services.config.experiments.msc4563.is_enabled()
+			&& self
+				.services
+				.account_data
+				.get_global::<GlobalAccountDataEvent<DirectEventContent>>(
+					user,
+					GlobalAccountDataEventType::Direct,
+				)
+				.await
+				.ok()
+				.and_then(|direct| {
+					direct
+						.content
+						.values()
+						.flatten()
+						.any(|dm_room_id| dm_room_id == room_id)
+						.then_some(())
+				})
+				.is_some();
+
+		assign!(
+			PushConditionRoomCtx::new(
+				room_id.to_owned(),
+				room_joined_count,
+				user.to_owned(),
+				user_display_name,
+			),
+			{ is_direct }
 		)
 		.with_power_levels(power_levels)
 	}
@@ -532,6 +535,7 @@ impl Service {
 
 				let notify = self
 					.build_notification(
+						user,
 						pusher,
 						&http.data,
 						http.format.as_ref(),
@@ -546,9 +550,12 @@ impl Service {
 
 				Ok(())
 			},
-			| PusherKind::WebPush(data) => {
+			| PusherKind::WebPush(data)
+				if self.services.config.experiments.msc4174.is_enabled() =>
+			{
 				let notify = self
 					.build_notification(
+						user,
 						pusher,
 						&data.data,
 						data.format.as_ref(),
@@ -560,12 +567,14 @@ impl Service {
 
 				self.send_webpush_notice(user, pusher, data, notify).await
 			},
-			| PusherKind::Email(_) | PusherKind::Custom { .. } => Ok(()),
+			| _ => Ok(()),
 		}
 	}
 
+	#[allow(clippy::too_many_arguments)]
 	async fn build_notification<E>(
 		&self,
+		user: &UserId,
 		pusher: &Pusher,
 		data: &JsonObject,
 		format: Option<&PushFormat>,
@@ -614,7 +623,7 @@ impl Service {
 			notify.content = serde_json::value::to_raw_value(event.content()).ok();
 
 			if *event.kind() == TimelineEventType::RoomMember {
-				notify.user_is_target = event.state_key() == Some(event.sender().as_str());
+				notify.user_is_target = event.state_key() == Some(user.as_str());
 			}
 
 			notify.sender_display_name =

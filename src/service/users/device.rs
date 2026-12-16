@@ -17,6 +17,18 @@ use serde_json::json;
 
 use crate::users::increment;
 
+#[derive(Clone, Copy, Debug)]
+pub enum PreviousTokenAction {
+	/// Discard any previously saved access token for this device.
+	Clear,
+	/// Save the replaced access token as the previous token, overwriting any
+	/// existing one.
+	Replace,
+	/// Keep an existing previous access token if one is already saved;
+	/// otherwise save the replaced access token.
+	Preserve,
+}
+
 #[must_use]
 #[derive(Clone)]
 pub struct DeviceToken {
@@ -71,7 +83,8 @@ impl super::Service {
 		self.db.userdeviceid_metadata.put(key, Json(device));
 
 		if let Some(token) = token {
-			self.set_token(user_id, &device_id, token).await?;
+			self.set_token(user_id, &device_id, token, PreviousTokenAction::Clear)
+				.await?;
 		}
 
 		Ok(device_id)
@@ -92,6 +105,7 @@ impl super::Service {
 			self.db.token_userdeviceid.remove(&old_token);
 			self.db.userdeviceid_tokenexpires.del(userdeviceid);
 		}
+		self.db.userdeviceid_previoustoken.del(userdeviceid);
 
 		// Remove todevice events
 		let prefix = (user_id, device_id, Interfix);
@@ -164,6 +178,7 @@ impl super::Service {
 		user_id: &UserId,
 		device_id: &DeviceId,
 		DeviceToken { token, max_age }: DeviceToken,
+		previous_token_action: PreviousTokenAction,
 	) -> Result<()> {
 		let key = (user_id, device_id);
 		if self.db.userdeviceid_metadata.qry(&key).await.is_err() {
@@ -175,13 +190,7 @@ impl super::Service {
 		}
 
 		// Check for token collision with appservices
-		if self
-			.services
-			.appservice
-			.find_from_token(&token)
-			.await
-			.is_ok()
-		{
+		if self.services.appservice.find_from_token(&token).is_ok() {
 			return Err!(Request(InvalidParam(
 				"Token conflicts with an existing appservice token"
 			)));
@@ -190,8 +199,23 @@ impl super::Service {
 		// Remove old token
 		if let Ok(old_token) = self.db.userdeviceid_token.qry(&key).await {
 			self.db.token_userdeviceid.remove(&old_token);
-			self.db.userdeviceid_tokenexpires.remove(&old_token);
 			// It will be removed from userdeviceid_token by the insert later
+
+			match previous_token_action {
+				| PreviousTokenAction::Clear => {
+					self.db.userdeviceid_previoustoken.del(key);
+				},
+				| PreviousTokenAction::Replace => {
+					self.db.userdeviceid_previoustoken.put_raw(key, &old_token);
+				},
+				| PreviousTokenAction::Preserve => {
+					if !self.db.userdeviceid_previoustoken.contains(&key).await {
+						self.db.userdeviceid_previoustoken.put_raw(key, &old_token);
+					}
+				},
+			}
+		} else if matches!(previous_token_action, PreviousTokenAction::Clear) {
+			self.db.userdeviceid_previoustoken.del(key);
 		}
 
 		// Assign token to user device combination
@@ -213,6 +237,17 @@ impl super::Service {
 		Ok(())
 	}
 
+	/// Returns whether the provided token was previously used by a device
+	/// before a token refresh, and therefore should cause a soft-logout.
+	pub async fn is_previous_token(&self, token: &str) -> bool {
+		self.db
+			.userdeviceid_previoustoken
+			.stream::<Ignore, String>()
+			.ignore_err()
+			.ready_any(|(_, previous_token)| previous_token == token)
+			.await
+	}
+
 	/// Pushes a new to-device event into a device's inbox.
 	pub async fn add_to_device_event(
 		&self,
@@ -222,17 +257,19 @@ impl super::Service {
 		event_type: &str,
 		content: serde_json::Value,
 	) {
-		let count = self.services.globals.next_count().unwrap();
-
-		let key = (target_user_id, target_device_id, count);
-		self.db.todeviceid_events.put(
-			key,
-			Json(json!({
-				"type": event_type,
-				"sender": sender,
-				"content": content,
-			})),
-		);
+		let event = Json(json!({
+			"type": event_type,
+			"sender": sender,
+			"content": content,
+		}));
+		self.services
+			.globals
+			.next_count_with(|count| {
+				self.db
+					.todeviceid_events
+					.put((target_user_id, target_device_id, count), event);
+			})
+			.unwrap();
 
 		self.services.sync.wake(target_user_id).await;
 	}

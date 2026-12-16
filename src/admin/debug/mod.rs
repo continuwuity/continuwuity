@@ -3,7 +3,7 @@ pub(crate) mod tester;
 
 use clap::Subcommand;
 use conduwuit::Result;
-use ruma::{OwnedEventId, OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName};
+use ruma::{OwnedEventId, OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName, OwnedUserId};
 use service::rooms::short::{ShortEventId, ShortRoomId};
 
 use self::tester::TesterCommand;
@@ -192,7 +192,8 @@ pub enum DebugCommand {
 	///
 	/// Optional argument is a character mask (a sequence of characters in any
 	/// order) which enable additional extended statistics. Known characters are
-	/// "abdeglmx". For convenience, a '*' will enable everything.
+	/// "abdeglmx" and 'J' for JSON output. For convenience, a '*' will enable
+	/// everything.
 	MemoryStats {
 		opts: Option<String>,
 	},
@@ -234,6 +235,10 @@ pub enum DebugCommand {
 		page: Option<usize>,
 	},
 
+	RoomExtremities {
+		room_id: OwnedRoomId,
+	},
+
 	/// Lists remote servers that are currently in a "backoff" state.
 	///
 	/// Servers in this list will not be contacted until the retry time elapses,
@@ -246,6 +251,12 @@ pub enum DebugCommand {
 		room_id: Option<OwnedRoomId>,
 		#[arg(short, long)]
 		name: Option<OwnedServerName>,
+	},
+
+	/// Recalculate a local user's presence recipients list
+	RecalculatePresenceRecipients {
+		/// Full user ID
+		user_id: OwnedUserId,
 	},
 
 	/// Developer test stubs

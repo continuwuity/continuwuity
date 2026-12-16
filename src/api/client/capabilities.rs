@@ -1,16 +1,20 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+	collections::{BTreeMap, BTreeSet},
+	time::Duration,
+};
 
 use axum::extract::State;
-use conduwuit::{Result, Server};
+use conduwuit::{Result, Server, config::experiments::ToggledExperiment};
 use ruma::{
-	RoomVersionId,
+	RoomVersionId, UInt,
 	api::{
 		OAuthClientScope,
 		client::discovery::get_capabilities::{
 			self,
 			v3::{
-				AdminCapability, Capabilities, GetLoginTokenCapability, ProfileFieldsCapability,
-				RoomVersionStability, RoomVersionsCapability, ThirdPartyIdChangesCapability,
+				AdminCapability, Capabilities, DelayedEventsCapability, GetLoginTokenCapability,
+				ProfileFieldsCapability, RoomVersionStability, RoomVersionsCapability,
+				ThirdPartyIdChangesCapability,
 			},
 		},
 	},
@@ -46,23 +50,35 @@ pub(crate) async fn get_capabilities_route(
 	capabilities.get_login_token =
 		GetLoginTokenCapability::new(services.server.config.login_via_existing_session);
 
-	capabilities.forget_forced_upon_leave.enabled = true;
+	capabilities.forget_forced_upon_leave.enabled =
+		services.server.config.forget_forced_upon_leave;
 
 	if services.users.is_admin(sender_user).await {
 		capabilities.account_moderation.lock = true;
 		capabilities.account_moderation.suspend = true;
 
-		capabilities.admin =
-			AdminCapability::new(BTreeSet::from_iter([OAuthClientScope::ServerAdministration]));
+		if services.config.experiments.msc4484.is_enabled() {
+			capabilities.admin = AdminCapability::new(BTreeSet::from_iter([
+				OAuthClientScope::ServerAdministration,
+			]));
+		}
 	}
 
 	capabilities.profile_fields = Some(
 		assign!(ProfileFieldsCapability::new(true), { disallowed: Some(services.oidc.restricted_profile_fields()) }),
 	);
 
+	capabilities.delayed_events = Some(assign!(DelayedEventsCapability::new(), {
+		max_delay_ms: Some(Duration::from_millis(services.config.delayed_events_max_delay_ms)),
+		max_scheduled: Some(UInt::new_saturating(services.config.delayed_events_max_scheduled)),
+	}));
+
 	capabilities.set(
 		"org.matrix.msc4174.webpush",
-		json!({ "enabled": true, "vapid": services.pusher.webpush_vapid_public_key() }),
+		json!({
+			"enabled": services.config.experiments.msc4174.is_enabled(),
+			"vapid": services.pusher.webpush_vapid_public_key()
+		}),
 	)?;
 
 	Ok(get_capabilities::v3::Response::new(capabilities))

@@ -1,18 +1,23 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::{
+	collections::{BTreeMap, BTreeSet, HashSet},
+	sync::atomic::{AtomicU64, Ordering::SeqCst},
+};
 
 use axum::extract::State;
 use conduwuit::{
-	Err, Error, Result, debug, debug_info, err, info,
+	Err, Error, Result,
+	config::experiments::ToggledExperiment,
+	debug, debug_info, err, info,
 	matrix::{StateKey, pdu::PartialPdu},
 	trace,
-	utils::to_canonical_object,
+	utils::{self, to_canonical_object},
 	warn,
 };
 use conduwuit_service::{Services, appservice::RegistrationInfo};
 use futures::FutureExt;
 use ruma::{
 	CanonicalJsonObject, CanonicalJsonValue, Int, MilliSecondsSinceUnixEpoch, OwnedRoomAliasId,
-	OwnedUserId, RoomAliasId, RoomId,
+	OwnedUserId, RoomAliasId, RoomId, UInt,
 	api::{
 		client::room::{
 			self,
@@ -32,6 +37,7 @@ use ruma::{
 			member::{MembershipState, RoomMemberEventContent},
 			name::RoomNameEventContent,
 			power_levels::RoomPowerLevelsEventContent,
+			presence_sharing::{PresenceSharingHint, RoomPresenceSharingEventContent},
 			server_acl::RoomServerAclEventContent,
 			topic::RoomTopicEventContent,
 		},
@@ -45,6 +51,8 @@ use serde::Deserialize;
 use serde_json::value::to_raw_value;
 
 use crate::{Ruma, client::invite_helper};
+
+static LAST_CREATE_TS: AtomicU64 = AtomicU64::new(0);
 
 // We use this to keep around extra data in the `creation_content`
 // while still parsing and validating keys that we care about.
@@ -72,7 +80,7 @@ struct FullCreationContent {
 /// - Send events listed in initial state
 /// - Send events implied by `name` and `topic`
 /// - Send invite events
-#[allow(clippy::large_stack_frames)]
+#[allow(clippy::large_unopt_stack_frames)]
 #[allow(clippy::cognitive_complexity)]
 pub(crate) async fn create_room_route(
 	State(services): State<crate::State>,
@@ -116,7 +124,10 @@ pub(crate) async fn create_room_route(
 	// ID exactly matches this, and abort if it doesn't. Otherwise, we use it
 	// as the room ID itself.
 	let expect_room_id = {
-		let body_ref = body.json_body.as_ref().unwrap();
+		let body_ref = body
+			.json_body
+			.as_ref()
+			.ok_or_else(|| err!(Request(BadJson("Invalid JSON body"))))?;
 		if let Some(CanonicalJsonValue::String(room_id)) = body_ref
 			.get("fi.mau.room_id")
 			.or_else(|| body_ref.get("room_id"))
@@ -297,7 +308,10 @@ pub(crate) async fn create_room_route(
 	// Allow requesters to override the `origin_server_ts` to customize room ids
 	// from v12 onwards
 	let custom_origin_server_ts = {
-		let body_ref = body.json_body.as_ref().unwrap();
+		let body_ref = body
+			.json_body
+			.as_ref()
+			.ok_or_else(|| err!(Request(BadJson("Invalid JSON body"))))?;
 		body_ref
 			.get("origin_server_ts")
 			.or_else(|| body_ref.get("fi.mau.origin_server_ts"))
@@ -306,6 +320,17 @@ pub(crate) async fn create_room_route(
 			.and_then(|value: i64| value.try_into().ok())
 			.map(MilliSecondsSinceUnixEpoch)
 	};
+
+	// v12+ room IDs are the create event's hash, so give each create event a
+	// unique timestamp to avoid collisions.
+	let create_timestamp = custom_origin_server_ts.or_else(|| {
+		room_id.is_none().then(|| {
+			let now = utils::millis_since_unix_epoch();
+			let next = |last: u64| now.max(last.saturating_add(1));
+			let prev = LAST_CREATE_TS.update(SeqCst, SeqCst, next);
+			MilliSecondsSinceUnixEpoch(UInt::new_saturating(next(prev)))
+		})
+	});
 
 	let mut create_event_content = to_canonical_object(create_event_content)
 		.expect("should be able to serialize create event content");
@@ -322,7 +347,7 @@ pub(crate) async fn create_room_route(
 				event_type: TimelineEventType::RoomCreate,
 				content: to_raw_value(&create_event_content)?,
 				state_key: Some(StateKey::new()),
-				timestamp: custom_origin_server_ts,
+				timestamp: create_timestamp,
 				..Default::default()
 			},
 			sender_user,
@@ -508,6 +533,17 @@ pub(crate) async fn create_room_route(
 		));
 	}
 
+	if services.config.experiments.msc4495.is_enabled() {
+		server_initial_state.push(PartialPdu::state(
+			String::new(),
+			&RoomPresenceSharingEventContent::new(match preset {
+				| RoomPreset::PrivateChat | RoomPreset::TrustedPrivateChat =>
+					PresenceSharingHint::Suggest,
+				| _ => PresenceSharingHint::Forbid,
+			}),
+		));
+	}
+
 	for pdu in server_initial_state {
 		services
 			.rooms
@@ -537,15 +573,16 @@ pub(crate) async fn create_room_route(
 		match services
 			.rooms
 			.timeline
-			.send_state_event_for_key(
+			.send_timeline_event(
+				PartialPdu {
+					event_type: event_type.to_string().into(),
+					content: content.into_json(),
+					state_key: Some(state_key.into()),
+					..Default::default()
+				},
 				sender_user,
 				&room_id,
-				&state_lock,
-				&event_type,
-				&content,
-				&state_key,
-				None,
-				None,
+				Some(&state_lock),
 			)
 			.boxed()
 			.await
@@ -758,11 +795,7 @@ async fn room_alias_check(
 		if !info.aliases.is_match(full_room_alias.as_str()) {
 			return Err!(Request(Exclusive("Room alias is not in namespace.")));
 		}
-	} else if services
-		.appservice
-		.is_exclusive_alias(&full_room_alias)
-		.await
-	{
+	} else if services.appservice.is_exclusive_alias(&full_room_alias) {
 		return Err!(Request(Exclusive("Room alias reserved by appservice.",)));
 	}
 

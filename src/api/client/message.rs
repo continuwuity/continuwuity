@@ -1,6 +1,8 @@
 use axum::extract::State;
 use conduwuit::{
-	Err, Error, Result, at, debug_warn,
+	Err, Error, Result, at,
+	config::experiments::ToggledExperiment,
+	debug_warn,
 	matrix::{
 		event::{Event, Matches},
 		pdu::PduCount,
@@ -22,7 +24,7 @@ use conduwuit_service::{
 };
 use futures::{FutureExt, StreamExt, TryFutureExt, future::OptionFuture, pin_mut};
 use ruma::{
-	RoomId, UserId,
+	EventId, RoomId, UserId,
 	api::{
 		Direction,
 		client::{filter::RoomEventFilter, message::get_message_events},
@@ -30,8 +32,9 @@ use ruma::{
 	},
 	assign,
 	events::{
-		AnyStateEvent, StateEventType,
+		AnyStateEvent, StateEventType, SyncEphemeralRoomEvent,
 		TimelineEventType::{self, *},
+		receipt::ReceiptEventContent,
 	},
 	serde::Raw,
 };
@@ -209,36 +212,32 @@ pub(crate) async fn lazy_loading_witness<'a, I>(
 where
 	I: Iterator<Item = &'a PdusIterItem> + Clone + Send,
 {
-	let oldest = events
-		.clone()
-		.map(|(count, _)| count)
-		.copied()
-		.min()
-		.unwrap_or_else(PduCount::max);
-
-	let newest = events
-		.clone()
-		.map(|(count, _)| count)
-		.copied()
-		.max()
-		.unwrap_or_else(PduCount::max);
+	let chunk_event_ids: std::collections::HashSet<&EventId> =
+		events.clone().map(|(_, event)| event.event_id()).collect();
 
 	let receipts = services
 		.rooms
 		.read_receipt
-		.readreceipts_since(lazy_loading_context.room_id, Some(oldest.into_unsigned()));
+		.readreceipts_since(lazy_loading_context.room_id, None);
 
 	pin_mut!(receipts);
+	let receipt_users = receipts.ready_filter_map(|(user_id, _, raw)| {
+		let event =
+			serde_json::from_str::<SyncEphemeralRoomEvent<ReceiptEventContent>>(raw.json().get())
+				.ok()?;
+		event
+			.content
+			.keys()
+			.any(|id| chunk_event_ids.contains(&**id))
+			.then_some(user_id)
+	});
+
 	let witness: MemberSet = events
 		.stream()
 		.map(ref_at!(1))
 		.map(Event::sender)
 		.map(ToOwned::to_owned)
-		.chain(
-			receipts
-				.ready_take_while(|(_, c, _)| *c <= newest.into_unsigned())
-				.map(|(user_id, ..)| user_id),
-		)
+		.chain(receipt_users)
 		.collect()
 		.await;
 
@@ -318,21 +317,29 @@ where
 
 	if server_ignored {
 		// the sender's server is ignored, so ignore this event
-		return Err(Error::BadRequest(
-			ErrorKind::SenderIgnored(SenderIgnoredErrorData::new()),
-			"The sender's server is ignored by this server.",
-		));
+		return if services.config.experiments.msc4406.is_enabled() {
+			Err(Error::BadRequest(
+				ErrorKind::SenderIgnored(SenderIgnoredErrorData::new()),
+				"The sender's server is ignored by this server.",
+			))
+		} else {
+			Err!(Request(NotFound("This event's sender's homeserver is ignored by this server.")))
+		};
 	}
 
 	if user_ignored && !services.config.send_messages_from_ignored_users_to_client {
 		// the recipient of this PDU has the sender ignored, and we're not
 		// configured to send ignored messages to clients
-		return Err(Error::BadRequest(
-			ErrorKind::SenderIgnored(SenderIgnoredErrorData::with_sender(
-				event.sender().to_owned(),
-			)),
-			"You have ignored this sender.",
-		));
+		return if services.config.experiments.msc4406.is_enabled() {
+			Err(Error::BadRequest(
+				ErrorKind::SenderIgnored(SenderIgnoredErrorData::with_sender(
+					event.sender().to_owned(),
+				)),
+				"You have ignored this sender.",
+			))
+		} else {
+			Err!(Request(NotFound("You have ignored the sender of this event.")))
+		};
 	}
 
 	Ok(false)

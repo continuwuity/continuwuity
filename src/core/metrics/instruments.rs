@@ -21,6 +21,7 @@ pub struct Instruments {
 	pub sender_transaction_duration: Histogram<f64>,
 	pub sender_events: Counter<u64>,
 	pub sender_events_queued: Counter<u64>,
+	pub sender_panics: Counter<u64>,
 
 	pub media_write_size: Histogram<u64>,
 	pub media_read_size: Histogram<u64>,
@@ -45,6 +46,14 @@ impl Instruments {
 				.with_boundaries(duration_buckets())
 				.build()
 		};
+		let long_duration = |name: &'static str, description: &'static str| {
+			meter
+				.f64_histogram(name)
+				.with_description(description)
+				.with_unit("s")
+				.with_boundaries(long_duration_buckets())
+				.build()
+		};
 		let size = |name: &'static str, description: &'static str| {
 			meter
 				.u64_histogram(name)
@@ -55,11 +64,11 @@ impl Instruments {
 		};
 
 		Self {
-			federation_outgoing_request_duration: duration(
+			federation_outgoing_request_duration: long_duration(
 				"continuwuity.federation.outgoing.request.duration",
 				"Duration of outgoing federation requests",
 			),
-			federation_incoming_transaction_duration: duration(
+			federation_incoming_transaction_duration: long_duration(
 				"continuwuity.federation.incoming.transaction.duration",
 				"Time taken to process incoming federation transactions",
 			),
@@ -75,11 +84,13 @@ impl Instruments {
 			federation_incoming_pdu_lag: meter
 				.f64_histogram("continuwuity.federation.incoming.pdu.lag")
 				.with_description(
-					"Time between an accepted incoming PDU's origin_server_ts and its arrival",
+					"Time between an accepted incoming PDU's origin_server_ts and its \
+					 transaction arriving",
 				)
 				.with_unit("s")
 				.with_boundaries(vec![
 					0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 300.0, 900.0, 3600.0,
+					21600.0, 86400.0,
 				])
 				.build(),
 			federation_incoming_edus: meter
@@ -92,7 +103,7 @@ impl Instruments {
 				"Time taken to handle an incoming federation EDU",
 			),
 
-			sender_transaction_duration: duration(
+			sender_transaction_duration: long_duration(
 				"continuwuity.sender.transaction.duration",
 				"Duration of outgoing transactions by destination type and outcome",
 			),
@@ -105,6 +116,11 @@ impl Instruments {
 				.u64_counter("continuwuity.sender.events.queued")
 				.with_description("PDUs and EDUs queued for sending")
 				.with_unit("{event}")
+				.build(),
+			sender_panics: meter
+				.u64_counter("continuwuity.sender.panics")
+				.with_description("Panics caught in outgoing transactions and sender workers")
+				.with_unit("{panic}")
 				.build(),
 
 			media_write_size: size(
@@ -129,6 +145,12 @@ impl Instruments {
 
 #[must_use]
 pub fn duration_buckets() -> Vec<f64> { (0..16).map(|i| 0.001 * f64::from(1_u32 << i)).collect() }
+
+/// Federation requests and transactions can run past the 60s default
+/// `federation_timeout`.
+fn long_duration_buckets() -> Vec<f64> {
+	(0..18).map(|i| 0.001 * f64::from(1_u32 << i)).collect()
+}
 
 fn size_buckets() -> Vec<f64> { (0..11).map(|i| 1024.0 * f64::from(4_u32.pow(i))).collect() }
 
@@ -196,9 +218,13 @@ fn register_process(meter: &Meter) {
 }
 
 fn register_allocator(meter: &Meter) {
+	let Some((name, description)) = crate::alloc::metric() else {
+		return;
+	};
+
 	meter
-		.u64_observable_gauge("continuwuity.jemalloc.memory")
-		.with_description("jemalloc memory statistics, when built with jemalloc_stats")
+		.u64_observable_gauge(name)
+		.with_description(description)
 		.with_unit("By")
 		.with_callback(|observer| {
 			for (kind, bytes) in crate::alloc::memory_usage_stats().into_iter().flatten() {

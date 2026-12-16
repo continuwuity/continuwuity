@@ -53,7 +53,7 @@ For more setups with `.well-known` delegation and split-domain deployments, cons
 Docker Compose is the recommended deployment method for Continuwuity containers. The following environment variables will be set:
 
 - `CONTINUWUITY_SERVER_NAME` - Your Matrix server's domain name. **This CANNOT be changed later without a data wipe.**
-- `CONTINUWUITY_DATABASE_PATH` - Where to store your database. This must match the docker volume mount.
+- `CONTINUWUITY_DATABASE_PATH` - Where to store your database. This must match the docker bind mount.
 - `CONTINUWUITY_ADDRESS` - Bind address (for Docker, use `0.0.0.0` to listen on all interfaces).
 
 Alternatively, you can specify a path to mount the configuration file using the `CONTINUWUITY_CONFIG` environment variable.
@@ -69,7 +69,7 @@ Docker's default DNS resolver is known to [**cause timeout issues**](../troubles
 
 ```yaml title='docker-compose.yml'
 services:
-  homeserver:
+  continuwuity:
     # ...
     volumes:
       - ./continuwuity-resolv.conf:/etc/resolv.conf
@@ -89,15 +89,17 @@ Consult the [**DNS tuning guide (recommended)**](../guides/dns.mdx) for full sol
 
 <summary>docker-compose.with-caddy.yml ([view raw](/deploying/docker-compose.with-caddy.yml))</summary>
 
-Create a Caddyfile with the following content:
+Create a directory called `caddy-data`, which will store TLS certs obtained by Caddy.
+
+Then, create a Caddyfile with the following content:
 
 ```
 https://example.com:443, https://example.com:8448 {
-    reverse_proxy http://homeserver:8008
+    reverse_proxy http://continuwuity:8008
 }
 ```
 
-Then, for the docker-compose:
+Then, for the docker compose file:
 
 ```yaml file="../public/deploying/docker-compose.with-caddy.yml"
 
@@ -109,6 +111,10 @@ Then, for the docker-compose:
 
 <details>
 <summary>docker-compose.with-caddy-labels.yml ([view raw](/deploying/docker-compose.with-caddy-labels.yml))</summary>
+
+Create a directory called `caddy-data`, which will store TLS certs obtained by Caddy.
+
+Then, for the docker compose file:
 
 ```yaml file="../public/deploying/docker-compose.with-caddy-labels.yml"
 
@@ -131,6 +137,10 @@ Then, for the docker-compose:
 
 <details>
 <summary>docker-compose.with-traefik.yml ([view raw](/deploying/docker-compose.with-traefik.yml))</summary>
+
+Create a directory called `traefik-acme-data`, which will store TLS certs obtained by Caddy.
+
+Then, for the docker compose file:
 
 ```yaml file="../public/deploying/docker-compose.with-traefik.yml"
 
@@ -164,10 +174,15 @@ See the [Other reverse proxies](generic.mdx#setting-up-the-reverse-proxy) sectio
 
 ### Starting Your Server
 
-1. Choose your compose file from the above, and rename it to `docker-compose.yml`. Replace `example.com` with your homeserver's domain name, and edit other values as you see fit.
-2. If using the override file, rename it to `docker-compose.override.yml` and
-   edit your values.
-3. Start the server:
+1. Create a directory named `continuwuity-data`. This will be where your server's database lives.
+
+2. Choose your compose file from the above, and rename it to `docker-compose.yml`. Replace `example.com` with your homeserver's domain name, and edit other values as you see fit.
+
+    - Follow all extra instructions as needed.
+
+    - If using the override file, rename it to `docker-compose.override.yml` and edit your values.
+
+3. Start the server with the following command:
 
     ```bash
     docker compose up -d
@@ -189,9 +204,7 @@ See the [Other reverse proxies](generic.mdx#setting-up-the-reverse-proxy) sectio
     Pick your own username and password!
     ```
 
-5. Log in to your server with any Matrix client, and register for an account with the registration token from step 4. You'll automatically be invited to the admin room where you can [manage your server](../reference/admin).
-
-See the [generic deployment guide](generic.mdx) for more deployment options.
+5. Log in to your server with any Matrix client, and register for an account with the registration token from the previous step. You'll automatically be invited to the admin room where you can [manage your server](../reference/admin).
 
 ## Testing
 
@@ -199,7 +212,9 @@ Test that your setup works by following these [instructions](./generic.mdx#how-d
 
 Check your container logs using `docker-compose logs --follow` to debug any issues. See the [Troubleshooting](../troubleshooting.mdx) page for common errors and how to fix them.
 
-## Updating
+## Maintenance
+
+### Updating
 
 To update to a new version of Continuwuity, use the following commands:
 
@@ -211,6 +226,10 @@ docker compose pull
 # spin up the containers again
 docker compose up -d
 ```
+
+### Backups
+
+The database in `./continuwuity-data` is present on the host system as a regular directory, and therefore can be backed up using normal mechanisms. See the [Backup](../maintenance.mdx#backups) section of the Maintenance page for more details.
 
 ## What's next?
 
@@ -270,12 +289,6 @@ Get a working Continuwuity server with an admin user in four steps:
 
 Once configured, log in to your server with any Matrix client, and register for an account with the registration token from step 3. If you did not configure step 4., log in via the `http://<your_server_ip>:8008` address. You will be automatically invited to the admin room where you can [manage your server](../reference/admin).
 
-### (Optional) Building Custom Images
-
-For information on building your own Continuwuity Docker images, see the
-[Building Docker Images](../development/index.mdx#building-docker-images)
-section in the development documentation.
-
 ### Accessing the Server's Console
 
 Before you can access the server's console and [send admin commands](../reference/admin/index.md) from the CLI, you will need to make the container interactive and allocate a pseudo-tty. Make sure you set `admin_console_automatic` to `true` in [the config](../reference/config.mdx) as well for Continuwuity to activate the CLI on startup.
@@ -284,7 +297,7 @@ For Docker Compose deployments this means adding `stdin_open: true` and `tty: tr
 
 ```yaml
 services:
-    homeserver:
+    continuwuity:
         stdin_open: true
         tty: true
         # ...
@@ -297,3 +310,31 @@ From there you can access the server's console by running `docker attach <contai
 Note that using `CTRL+c` within `docker attach`'s context will forward the signal to the server, stopping it. See [Docker's reference][docker-attach-reference] for more information.
 
 [docker-attach-reference]: https://docs.docker.com/reference/cli/docker/container/attach/
+
+### Using Docker volumes
+
+The example compose files above utilizes [bind mounts][docker-bind-mounts]. If you want to use [Docker volumes][docker-volumes] instead, apply these changes to your compose file:
+
+```diff
+ services:
+   continuwuity:
+     # ...
+     volumes:
+-      - ./continuwuity-data:/var/lib/continuwuity
++      - continuwuity-data:/var/lib/continuwuity
+
++volumes:
++  continuwuity-data:
+```
+
+Consult the [Docker docs][docker-volumes-backup-restore] for details on backing up and restoring Docker volumes
+
+[docker-bind-mounts]: https://docs.docker.com/engine/storage/bind-mounts/
+[docker-volumes]: https://docs.docker.com/engine/storage/volumes/
+[docker-volumes-backup-restore]: https://docs.docker.com/engine/storage/volumes/#back-up-restore-or-migrate-data-volumes
+
+### Building Custom Images
+
+For information on building your own Continuwuity Docker images, see the
+[Building Docker Images](../development/index.mdx#building-docker-images)
+section in the development documentation.

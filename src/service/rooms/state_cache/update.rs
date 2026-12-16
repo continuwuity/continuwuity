@@ -7,15 +7,13 @@ use ruma::{
 	OwnedServerName, RoomId, UserId,
 	api::federation::membership::RawStrippedState,
 	events::{
-		AnyStrippedStateEvent, GlobalAccountDataEventType, RoomAccountDataEventType,
-		StateEventType,
+		GlobalAccountDataEventType, RoomAccountDataEventType, StateEventType,
 		direct::DirectEvent,
 		room::{
 			create::RoomCreateEventContent,
 			member::{MembershipState, RoomMemberEventContent},
 		},
 	},
-	serde::Raw,
 };
 use ruminuwuity::invite_permission_config::FilterLevel;
 
@@ -111,7 +109,26 @@ impl super::Service {
 				self.mark_as_joined(user_id, room_id);
 			},
 			| MembershipState::Invite => {
-				let invite_state = if is_local {
+				// Remote invites for local users are not processed via the
+				// /send endpoint or state
+				// resolution, so they cannot bypass invite anti-spam or
+				// signature checks.
+				if !is_local || self.services.globals.user_is_local(pdu.sender()) {
+					let invite_state = if is_local {
+						self.services
+							.state
+							.summary_stripped(pdu, room_id, user_id, false)
+							.await
+					} else {
+						vec![]
+					};
+
+					self.mark_as_invited(user_id, room_id, pdu.sender(), invite_state, None)
+						.await?;
+				}
+			},
+			| MembershipState::Knock => {
+				let knocked_state = if is_local {
 					self.services
 						.state
 						.summary_stripped(pdu, room_id, user_id, false)
@@ -120,8 +137,7 @@ impl super::Service {
 					vec![]
 				};
 
-				self.mark_as_invited(user_id, room_id, pdu.sender(), invite_state, None)
-					.await?;
+				self.mark_as_knocked(user_id, room_id, knocked_state);
 			},
 			| MembershipState::Leave | MembershipState::Ban => {
 				self.mark_as_left(user_id, room_id, Some(pdu.clone())).await;
@@ -274,7 +290,7 @@ impl super::Service {
 		&self,
 		user_id: &UserId,
 		room_id: &RoomId,
-		knocked_state: Option<Vec<Raw<AnyStrippedStateEvent>>>,
+		knocked_state: Vec<RawStrippedState>,
 	) {
 		let userroom_id = (user_id, room_id);
 		let userroom_id = serialize_key(userroom_id).expect("failed to serialize userroom_id");
@@ -284,7 +300,7 @@ impl super::Service {
 
 		self.db
 			.userroomid_knockedstate
-			.raw_put(&userroom_id, Json(knocked_state.unwrap_or_default()));
+			.raw_put(&userroom_id, Json(knocked_state));
 		self.db
 			.roomuserid_knockedcount
 			.raw_aput::<8, _, _>(&roomuser_id, self.services.globals.next_count().unwrap());

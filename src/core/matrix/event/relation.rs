@@ -1,28 +1,25 @@
-use ruma::events::relation::RelationType;
+use ruma::{OwnedEventId, events::relation::RelationType};
 use serde::Deserialize;
 
 use super::Event;
 
-pub trait RelationTypeEqual<E: Event> {
-	fn relation_type_equal(&self, event: &E) -> bool;
-}
-
-#[derive(Clone, Debug, Deserialize)]
-struct ExtractRelatesToEventId {
+#[derive(Deserialize)]
+struct ExtractRelatesTo {
 	#[serde(rename = "m.relates_to")]
-	relates_to: ExtractRelType,
+	relates_to: Relation,
 }
 
 #[derive(Clone, Debug, Deserialize)]
-struct ExtractRelType {
-	rel_type: RelationType,
+pub struct Relation {
+	pub event_id: OwnedEventId,
+	pub rel_type: RelationType,
 }
 
-impl<E: Event> RelationTypeEqual<E> for RelationType {
-	fn relation_type_equal(&self, event: &E) -> bool {
-		event
-			.get_content()
-			.map(|c: ExtractRelatesToEventId| c.relates_to.rel_type)
-			.is_ok_and(|r| r == *self)
-	}
+/// The relation of an event, if it has one
+pub fn relation<E: Event>(event: &E) -> Option<Relation> {
+	event
+		.get_content::<ExtractRelatesTo>()
+		.ok()
+		.map(|content| content.relates_to)
+		.filter(|relation| !relation.rel_type.as_str().is_empty())
 }

@@ -169,47 +169,50 @@ impl Service {
 
 		let state_hash = calculate_hash(state_ids_compressed.iter().map(|s| &s[..]));
 
-		let (shortstatehash, already_existed) = self
-			.services
-			.short
-			.get_or_create_shortstatehash(&state_hash)
-			.await;
-
-		if !already_existed {
-			let states_parents = match previous_shortstatehash {
-				| Ok(p) =>
-					self.services
-						.state_compressor
-						.load_shortstatehash_info(p)
-						.await?,
-				| _ => Vec::new(),
-			};
-
-			let (statediffnew, statediffremoved) =
-				if let Some(parent_stateinfo) = states_parents.last() {
-					let statediffnew: CompressedState = state_ids_compressed
-						.difference(&parent_stateinfo.full_state)
-						.copied()
-						.collect();
-
-					let statediffremoved: CompressedState = parent_stateinfo
-						.full_state
-						.difference(&state_ids_compressed)
-						.copied()
-						.collect();
-
-					(Arc::new(statediffnew), Arc::new(statediffremoved))
-				} else {
-					(state_ids_compressed, Arc::new(CompressedState::new()))
+		let shortstatehash =
+			if let Ok(existing) = self.services.short.get_shortstatehash(&state_hash).await {
+				existing
+			} else {
+				let states_parents = match previous_shortstatehash {
+					| Ok(p) =>
+						self.services
+							.state_compressor
+							.load_shortstatehash_info(p)
+							.await?,
+					| _ => Vec::new(),
 				};
-			self.services.state_compressor.save_state_from_diff(
-				shortstatehash,
-				statediffnew,
-				statediffremoved,
-				1_000_000, // high number because no state will be based on this one
-				states_parents,
-			)?;
-		}
+
+				let (statediffnew, statediffremoved) =
+					if let Some(parent_stateinfo) = states_parents.last() {
+						let statediffnew: CompressedState = state_ids_compressed
+							.difference(&parent_stateinfo.full_state)
+							.copied()
+							.collect();
+
+						let statediffremoved: CompressedState = parent_stateinfo
+							.full_state
+							.difference(&state_ids_compressed)
+							.copied()
+							.collect();
+
+						(Arc::new(statediffnew), Arc::new(statediffremoved))
+					} else {
+						(state_ids_compressed, Arc::new(CompressedState::new()))
+					};
+
+				let new_shortstatehash = self.services.globals.next_count()?;
+				self.services.state_compressor.save_state_from_diff(
+					new_shortstatehash,
+					statediffnew,
+					statediffremoved,
+					1_000_000, // high number because no state will be based on this one
+					states_parents,
+				)?;
+				self.services
+					.short
+					.set_shortstatehash(&state_hash, new_shortstatehash);
+				new_shortstatehash
+			};
 
 		self.db
 			.shorteventid_shortstatehash
@@ -263,14 +266,11 @@ impl Service {
 					.compress_state_event(shortstatekey, &new_pdu.event_id)
 					.await;
 
-				let replaces = states_parents
-					.last()
-					.map(|info| {
-						info.full_state
-							.iter()
-							.find(|bytes| bytes.starts_with(&shortstatekey.to_be_bytes()))
-					})
-					.unwrap_or_default();
+				let replaces = states_parents.last().map_or_default(|info| {
+					info.full_state
+						.iter()
+						.find(|bytes| bytes.starts_with(&shortstatekey.to_be_bytes()))
+				});
 
 				if Some(&new) == replaces {
 					return Ok(previous_shortstatehash.expect("must exist"));
@@ -413,10 +413,23 @@ impl Service {
 			.ignore_err()
 	}
 
-	pub async fn set_forward_extremities<'a, I>(&'a self, room_id: &'a RoomId, event_ids: I)
+	/// Replaces the forward extremity set whole-sale.
+	///
+	/// This should only be done during room joins, where our only source of
+	/// extremities is the join itself.
+	pub async fn replace_forward_extremities<'a, I>(&'a self, room_id: &'a RoomId, event_ids: I)
 	where
 		I: Iterator<Item = &'a EventId> + Send + 'a,
 	{
+		self.clear_forward_extremities(room_id).await;
+
+		for event_id in event_ids {
+			let key = (room_id, event_id);
+			self.db.roomid_pduleaves.put_raw(key, []);
+		}
+	}
+
+	pub async fn clear_forward_extremities(&self, room_id: &RoomId) {
 		let prefix = (room_id, Interfix);
 		self.db
 			.roomid_pduleaves
@@ -424,11 +437,18 @@ impl Service {
 			.ignore_err()
 			.ready_for_each(|key| self.db.roomid_pduleaves.remove(key))
 			.await;
+	}
 
-		for event_id in event_ids {
-			let key = (room_id, event_id);
-			self.db.roomid_pduleaves.put_raw(key, event_id);
-		}
+	/// Appends a forward extremity to the extremity tracker.
+	pub fn add_forward_extremity(&self, room_id: &RoomId, event_id: &EventId) {
+		let key = (room_id, event_id);
+		self.db.roomid_pduleaves.put_raw(key, []);
+	}
+
+	/// Removes a forward extremity from the extremity tracker.
+	pub fn remove_forward_extremity(&self, room_id: &RoomId, event_id: &EventId) {
+		let key = (room_id, event_id);
+		self.db.roomid_pduleaves.del(key);
 	}
 
 	/// This fetches auth events from the current state.

@@ -2,21 +2,20 @@
 
 pub(crate) use conduwuit::{
 	Err, Event, Result, err,
-	matrix::pdu::{PartialPdu, UnsignedContext, sticky},
+	matrix::pdu::{PartialPdu, UnsignedContext},
 	trace,
 };
 use ruma::{
-	MilliSecondsSinceUnixEpoch, OwnedEventId, RoomId, UserId,
+	OwnedEventId, RoomId, UserId,
 	events::{
-		AnyStateEventContent, AnyTimelineEvent, StateEventType,
+		AnyStateEventContent, AnyTimelineEvent, MessageLikeEventType, StateEventType,
 		room::{
 			canonical_alias::RoomCanonicalAliasEventContent,
 			history_visibility::{HistoryVisibility, RoomHistoryVisibilityEventContent},
 			join_rules::{JoinRule, RoomJoinRulesEventContent},
-			member::{MembershipState, RoomMemberEventContent},
+			member::RoomMemberEventContent,
 			server_acl::RoomServerAclEventContent,
 		},
-		sticky::StickyDurationMs,
 	},
 	serde::Raw,
 };
@@ -24,48 +23,43 @@ use ruma::{
 use crate::rooms::state::RoomMutexGuard;
 
 impl super::Service {
-	#[allow(clippy::too_many_arguments)]
-	pub async fn send_state_event_for_key(
+	/// Checks that a local user may send an event, then sends it.
+	pub async fn send_timeline_event(
 		&self,
+		mut partial_pdu: PartialPdu,
 		sender: &UserId,
 		room_id: &RoomId,
-		state_lock: &RoomMutexGuard,
-		event_type: &StateEventType,
-		content: &Raw<AnyStateEventContent>,
-		state_key: &str,
-		sticky_duration_ms: Option<StickyDurationMs>,
-		timestamp: Option<MilliSecondsSinceUnixEpoch>,
+		state_lock: Option<&RoomMutexGuard>,
 	) -> Result<OwnedEventId> {
-		let mut content: Raw<AnyStateEventContent> = content.clone();
-		self.assert_allowed_to_send_state_event(room_id, event_type, state_key, &mut content)
-			.await?;
-
-		let content = serde_json::from_str(content.json().get())
-			.map_err(|e| err!(Request(BadJson("Invalid JSON body: {e}"))))?;
-
-		let event_id = self
-			.build_and_append_pdu(
-				PartialPdu {
-					event_type: event_type.to_string().into(),
-					content,
-					sticky: self
-						.services
-						.config
-						.allow_sticky_events
-						.then_some(sticky_duration_ms)
-						.flatten()
-						.map(sticky::object),
-					state_key: Some(state_key.into()),
-					timestamp,
-					..Default::default()
-				},
-				sender,
-				Some(room_id),
-				Some(state_lock),
+		if let Some(state_key) = &partial_pdu.state_key {
+			let content = Raw::<AnyStateEventContent>::from_json(partial_pdu.content);
+			self.assert_allowed_to_send_state_event(
+				room_id,
+				&partial_pdu.event_type.to_string().into(),
+				state_key,
+				&content,
 			)
 			.await?;
+			partial_pdu.content = content.into_json();
+		} else {
+			self.assert_allowed_to_send_message_event(
+				&partial_pdu.event_type.to_string().into(),
+			)?;
+		}
 
-		Ok(event_id)
+		self.build_and_append_pdu(partial_pdu, sender, Some(room_id), state_lock)
+			.await
+	}
+
+	fn assert_allowed_to_send_message_event(&self, event_type: &MessageLikeEventType) -> Result {
+		// Forbid m.room.encrypted if encryption is disabled
+		if *event_type == MessageLikeEventType::RoomEncrypted
+			&& !self.services.config.allow_encryption
+		{
+			return Err!(Request(Forbidden("Encryption has been disabled")));
+		}
+
+		Ok(())
 	}
 
 	async fn assert_allowed_to_send_state_event(
@@ -73,7 +67,7 @@ impl super::Service {
 		room_id: &RoomId,
 		event_type: &StateEventType,
 		state_key: &str,
-		json: &mut Raw<AnyStateEventContent>,
+		json: &Raw<AnyStateEventContent>,
 	) -> Result {
 		match event_type {
 			| StateEventType::RoomCreate => {
@@ -101,8 +95,7 @@ impl super::Service {
 				self.assert_allowed_to_send_room_canonical_alias_event(room_id, json)
 					.await?,
 			| StateEventType::RoomMember =>
-				self.assert_allowed_to_send_room_member_event(room_id, state_key, json)
-					.await?,
+				Self::assert_allowed_to_send_room_member_event(state_key, json)?,
 			| _ => (),
 		}
 
@@ -263,64 +256,37 @@ impl super::Service {
 		Ok(())
 	}
 
-	async fn assert_allowed_to_send_room_member_event(
-		&self,
-		room_id: &RoomId,
+	fn assert_allowed_to_send_room_member_event(
 		state_key: &str,
-		json: &mut Raw<AnyStateEventContent>,
+		json: &Raw<AnyStateEventContent>,
 	) -> Result {
-		let mut membership_content = json
+		if UserId::parse(state_key).is_err() {
+			return Err!(Request(BadJson(
+				"Membership event has invalid or non-existent state key"
+			)));
+		}
+
+		let membership_content = json
 			.deserialize_as_unchecked::<RoomMemberEventContent>()
 			.map_err(|e| {
 				err!(Request(BadJson(debug_warn!("Room member event is invalid: {e}"))))
 			})?;
 
-		let Ok(state_key) = UserId::parse(state_key) else {
-			return Err!(Request(BadJson(
-				"Membership event has invalid or non-existent state key"
-			)));
-		};
-
-		let Some(authorising_user) = membership_content.join_authorized_via_users_server else {
-			return Ok(());
-		};
-
-		// join_authorized_via_users_server must be thrown away, if user is
-		// already a member of the room.
-		if self
-			.services
-			.state_cache
-			.is_joined(&state_key, room_id)
-			.await
+		// join_authorized_via_users_server and third_party_invite cannot be
+		// sent via /state, otherwise auth checks could be tricked into
+		// authorising illegal events.
+		if membership_content
+			.join_authorized_via_users_server
+			.is_some()
 		{
-			membership_content.join_authorized_via_users_server = None;
-			*json = Raw::<AnyStateEventContent>::from_json_string(serde_json::to_string(
-				&membership_content,
-			)?)?;
-			return Ok(());
-		}
-
-		if membership_content.membership != MembershipState::Join {
-			return Err!(Request(BadJson(
-				"join_authorised_via_users_server is only for member joins"
+			return Err!(Request(Forbidden(
+				"join_authorized_via_users_server cannot be included in m.room.member events \
+				 sent via /state"
 			)));
 		}
-
-		if !self.services.globals.user_is_local(&authorising_user) {
-			return Err!(Request(InvalidParam(
-				"Authorising user {authorising_user} does not belong to this homeserver"
-			)));
-		}
-
-		if !self
-			.services
-			.state_cache
-			.is_joined(&authorising_user, room_id)
-			.await
-		{
-			return Err!(Request(InvalidParam(
-				"Authorising user {authorising_user} is not in the room, they cannot authorise \
-				 the join."
+		if membership_content.third_party_invite.is_some() {
+			return Err!(Request(Forbidden(
+				"third_party_invite cannot be included in m.room.member events sent via /state"
 			)));
 		}
 

@@ -2,13 +2,50 @@ use conduwuit::{
 	Err, Result, matrix::event::gen_event_id_canonical_json, trace, utils::to_canonical_object,
 };
 use ruma::{
-	CanonicalJsonObject, CanonicalJsonValue, OwnedEventId, ServerName, SigningKeyAlgorithm,
+	CanonicalJsonObject, CanonicalJsonValue, OwnedEventId, ServerName, ServerSigningKeyId,
+	SigningKeyAlgorithm,
 	api::federation::discovery::ServerSigningKeys,
 	room_version_rules::RoomVersionRules,
-	serde::{Base64, base64::Standard},
+	serde::{Base64, Raw, base64::Standard},
 	signatures::Verified,
 };
 use serde_json::value::RawValue as RawJsonValue;
+
+pub struct IncomingServerKeys {
+	pub raw: Raw<ServerSigningKeys>,
+	pub parsed: ServerSigningKeys,
+}
+
+impl TryFrom<Raw<ServerSigningKeys>> for IncomingServerKeys {
+	type Error = serde_json::Error;
+
+	fn try_from(value: Raw<ServerSigningKeys>) -> std::result::Result<Self, Self::Error> {
+		value
+			.deserialize()
+			.map(|parsed| Self { raw: value, parsed })
+	}
+}
+
+impl TryFrom<&Raw<ServerSigningKeys>> for IncomingServerKeys {
+	type Error = serde_json::Error;
+
+	fn try_from(value: &Raw<ServerSigningKeys>) -> std::result::Result<Self, Self::Error> {
+		value
+			.deserialize()
+			.map(|parsed| Self { raw: value.to_owned(), parsed })
+	}
+}
+
+impl IncomingServerKeys {
+	/// Returns an iterator of every key ID in this key response.
+	pub fn all_key_ids(&self) -> impl Iterator<Item = &ServerSigningKeyId> {
+		self.parsed
+			.verify_keys
+			.keys()
+			.chain(self.parsed.old_verify_keys.keys())
+			.map(|key| &**key)
+	}
+}
 
 impl super::Service {
 	/// Validates the incoming event only using locally known verification keys.
@@ -58,34 +95,38 @@ impl super::Service {
 	/// `notary` must either be empty or have ONE entry. Extraneous notaries
 	/// will be ignored.
 	pub fn verify_server_keys_response(
-		server_keys: &ServerSigningKeys,
+		incoming: &IncomingServerKeys,
 		notary: Option<(&ServerName, &[Base64])>,
 	) -> Result<()> {
 		if let Some((notary_name, notary_keys)) = notary {
 			if !notary_keys.is_empty() {
-				Self::verify_notary_signature(server_keys, notary_name, notary_keys)?;
+				Self::verify_notary_signature(incoming, notary_name, notary_keys)?;
 			}
 		}
 
 		// NOTE: old_verify_keys aren't considered here because old keys can't
 		// be used to sign key responses.
 		let mut set = ruma::signatures::PublicKeySet::new();
-		server_keys.verify_keys.iter().for_each(|(key_id, key)| {
-			set.insert(key_id.to_string(), key.key.clone());
-		});
+		incoming
+			.parsed
+			.verify_keys
+			.iter()
+			.for_each(|(key_id, key)| {
+				set.insert(key_id.to_string(), key.key.clone());
+			});
 
 		let mut pubkey_map = ruma::signatures::PublicKeyMap::new();
-		pubkey_map.insert(server_keys.server_name.to_string(), set);
+		pubkey_map.insert(incoming.parsed.server_name.to_string(), set);
 
-		let mut canonical = to_canonical_object(server_keys)?;
-		Self::strip_extraneous_signatures(&mut canonical, &server_keys.server_name, &[]);
+		let mut canonical = to_canonical_object(&incoming.raw)?;
+		strip_extraneous_signatures(&mut canonical, &incoming.parsed.server_name, &[]);
 		ruma::signatures::verify_json(&pubkey_map, &canonical).map_err(Into::into)
 	}
 
 	/// Verifies that the notary has at least one valid signature present with
 	/// the provided signing keys.
 	fn verify_notary_signature(
-		server_keys: &ServerSigningKeys,
+		incoming: &IncomingServerKeys,
 		notary_name: &ServerName,
 		notary_keys: &[Base64],
 	) -> Result<()> {
@@ -94,19 +135,16 @@ impl super::Service {
 		// certificate has been compromised, which would otherwise allow
 		// them to produce attacker-controlled signing keys with valid
 		// self-signatures.
-		let Some(notary_signatures) = server_keys.signatures.get(notary_name) else {
+		let Some(notary_signatures) = incoming.parsed.signatures.get(notary_name) else {
 			return Err!(Request(Forbidden(
 				"Missing notary server signature from {notary_name}"
 			)));
 		};
-		let mut canonical_object = to_canonical_object(notary_signatures)?;
-		Self::strip_extraneous_signatures(&mut canonical_object, &server_keys.server_name, &[
-			notary_name,
-		]);
+		// The notary signed the response as the origin served it, so verify
+		// over the raw JSON, not a re-serialised `ServerSigningKeys`.
 		let for_verify = ruma::signatures::to_canonical_json_string_for_signing(
-			&to_canonical_object(server_keys).expect("server keys object must be canonical json"),
-		)
-		.expect("canonical JSON must be stringable");
+			&to_canonical_object(&incoming.raw)?,
+		)?;
 
 		let raw_notary_keys = notary_keys.iter().map(Base64::as_bytes).collect::<Vec<_>>();
 		let raw_notary_signatures = notary_signatures
@@ -126,7 +164,7 @@ impl super::Service {
 					trace!(
 						"Valid signature from {notary_name} present on signing keys response \
 						 for {}",
-						server_keys.server_name
+						incoming.parsed.server_name
 					);
 					return Ok(());
 				}
@@ -137,22 +175,30 @@ impl super::Service {
 			"No valid signature from {notary_name} present on signing keys response"
 		)))
 	}
+}
 
-	fn strip_extraneous_signatures(
-		canonical: &mut CanonicalJsonObject,
-		origin: &ServerName,
-		notaries: &[&ServerName],
-	) {
-		canonical.entry("signatures".to_owned()).and_modify(|sigs| {
-			sigs.as_object_mut().map(|s| {
-				s.retain(|server_name, _| {
-					let Ok(server_name) = ServerName::parse(server_name) else { return false };
-					origin == server_name || notaries.iter().any(|ns| *ns == server_name)
-				});
-				Some(s)
+/// Removes extraneous signatures from the signature map. This is done to avoid
+/// leaking the signatures from notaries we've used, in case the response is
+/// being forwarded to a third party. This also reduces the risk of accidentally
+/// trusting a notary's signature as the origin's signature if `notaries` is
+/// empty.
+///
+/// Infallible & mutates the original canonical JSON object. Signatures by
+/// server names that cannot be parsed are always removed.
+pub fn strip_extraneous_signatures(
+	canonical: &mut CanonicalJsonObject,
+	origin: &ServerName,
+	notaries: &[&ServerName],
+) {
+	canonical.entry("signatures".to_owned()).and_modify(|sigs| {
+		sigs.as_object_mut().map(|s| {
+			s.retain(|server_name, _| {
+				let Ok(server_name) = ServerName::parse(server_name) else { return false };
+				origin == server_name || notaries.iter().any(|ns| *ns == server_name)
 			});
+			Some(s)
 		});
-	}
+	});
 }
 
 #[cfg(test)]
@@ -181,9 +227,9 @@ mod tests {
 				}
 			  }
 			}
-		)).map(Raw::from_json).unwrap();
+		)).map(Raw::from_json).unwrap().try_into().unwrap();
 
-		Service::verify_server_keys_response(&response_data.deserialize().unwrap(), None)
+		Service::verify_server_keys_response(&response_data, None)
 			.expect("Self-signature of real key response is valid");
 	}
 
@@ -208,9 +254,9 @@ mod tests {
 				}
 			  }
 			}
-		)).map(Raw::from_json).unwrap();
+		)).map(Raw::from_json).unwrap().try_into().unwrap();
 
-		Service::verify_server_keys_response(&response_data.deserialize().unwrap(), None)
+		Service::verify_server_keys_response(&response_data, None)
 			.expect("Self-signature of real key response is valid");
 	}
 
@@ -235,11 +281,11 @@ mod tests {
 				}
 			  }
 			}
-		)).map(Raw::from_json).unwrap();
+		)).map(Raw::from_json).unwrap().try_into().unwrap();
 		let starstruck_pubkey =
 			Base64::<Standard>::parse("Z4oHuEjdUbtC5W/z/gzc5B8raxNk+8gGwbNwgxHqW8Y").unwrap();
 		Service::verify_server_keys_response(
-			&response_data.deserialize().unwrap(),
+			&response_data,
 			Some((server_name!("starstruck.systems"), &[starstruck_pubkey])),
 		)
 		.expect("Server keys from notary are valid");
@@ -265,8 +311,8 @@ mod tests {
 				}
 			  }
 			}
-		)).map(Raw::from_json).unwrap();
-		Service::verify_server_keys_response(&response_data.deserialize().unwrap(), None)
+		)).map(Raw::from_json).unwrap().try_into().unwrap();
+		Service::verify_server_keys_response(&response_data, None)
 			.expect_err("Tampered response should fail self-signature check");
 	}
 
@@ -303,8 +349,45 @@ mod tests {
 				}
 			  }
 			}
-		)).map(Raw::from_json).unwrap();
-		Service::verify_server_keys_response(&response_data.deserialize().unwrap(), None)
+		)).map(Raw::from_json).unwrap().try_into().unwrap();
+		Service::verify_server_keys_response(&response_data, None)
 			.expect_err("Intercepted notary response should fail strict validation");
+	}
+
+	#[test]
+	fn verify_response_with_extra_fields() {
+		let response_data = serde_json::from_value(serde_json::json!(
+			{
+				"old_verify_keys": {},
+				"server_name": "origin.example",
+				"signatures": {
+					"notary.example": {
+						"ed25519:a_RBdc": "ozlc2T5TlUa9XAsmeam+ESr20573vqFJvYHonj3nG8x+m6v7K5TSlEKTAlTRrJYiC6T/aWB+yxMae6FYR6nqCA"
+					},
+					"origin.example": {
+						"ed25519:a_jUhC": "+8xKspAfqI8SfrioOVliQ/jCPRDZEuag6JfkN5dXx9gsCX2rSnbvVTJlTJXFiDYUSyIJZg8ilq1QaPsT85ltBA"
+					}
+				},
+				"tls_fingerprints": [],
+				"valid_until_ts": 1900000000000_i64,
+				"verify_keys": {
+					"ed25519:a_jUhC": {
+						"key": "idcPtcSpRB5Chnlv1azhL3rMlcTawgQhoGNZWKaNFGI"
+					}
+				}
+			}
+		)).map(Raw::from_json).unwrap().try_into().unwrap();
+
+		let notary_pubkey =
+			Base64::<Standard>::parse("0ocHGigwa/ap6gSZzzspDQhhOkVkloaf9apolOvwqo8").unwrap();
+
+		Service::verify_server_keys_response(&response_data, None)
+			.expect("Self-signature must verify over the raw response");
+
+		Service::verify_server_keys_response(
+			&response_data,
+			Some((server_name!("notary.example"), &[notary_pubkey])),
+		)
+		.expect("Notary signature must verify over the raw response");
 	}
 }

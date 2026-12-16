@@ -20,10 +20,13 @@ use std::{
 
 use futures::{Future, FutureExt, Stream, StreamExt, TryFutureExt, TryStreamExt, future};
 use ruma::{
-	EventId, Int, MilliSecondsSinceUnixEpoch, OwnedEventId, OwnedUserId,
+	EventId, MilliSecondsSinceUnixEpoch, OwnedEventId, OwnedUserId,
 	events::{
 		StateEventType, TimelineEventType,
-		room::member::{MembershipState, RoomMemberEventContent},
+		room::{
+			member::{MembershipState, RoomMemberEventContent},
+			power_levels::UserPowerLevel,
+		},
 	},
 	int,
 	room_version_rules::{RoomIdFormatVersion, RoomVersionRules, StateResolutionVersion},
@@ -39,7 +42,7 @@ use crate::{
 	debug, debug_error, err,
 	matrix::{Event, StateKey},
 	trace,
-	utils::stream::{BroadbandExt, IterStream, ReadyExt, TryBroadbandExt, WidebandExt},
+	utils::stream::{BroadbandExt, IterStream, ReadyExt, TryWidebandExt, WidebandExt},
 	warn,
 };
 
@@ -75,18 +78,33 @@ type Result<T, E = Error> = crate::Result<T, E>;
 //#[tracing::instrument(level = "debug", skip(state_sets, auth_chain_sets,
 //#[tracing::instrument(level event_fetch))]
 #[allow(clippy::cognitive_complexity)]
-pub async fn resolve<'a, Pdu, Sets, SetIter, Hasher, Fetch, FetchFut, Exists, ExistsFut>(
+pub async fn resolve<
+	'a,
+	Pdu,
+	Sets,
+	SetIter,
+	Hasher,
+	Fetch,
+	FetchFut,
+	Exists,
+	ExistsFut,
+	Rejected,
+	RejectedFut,
+>(
 	room_version: &RoomVersionRules,
 	state_sets: Sets,
 	auth_chain_sets: &'a [HashSet<OwnedEventId, Hasher>],
 	event_fetch: &Fetch,
 	event_exists: &Exists,
+	is_rejected: &Rejected,
 ) -> Result<StateMap<OwnedEventId>>
 where
 	Fetch: Fn(OwnedEventId) -> FetchFut + Sync,
 	FetchFut: Future<Output = Option<Pdu>> + Send,
 	Exists: Fn(OwnedEventId) -> ExistsFut + Sync,
 	ExistsFut: Future<Output = bool> + Send,
+	Rejected: Fn(OwnedEventId) -> RejectedFut + Sync,
+	RejectedFut: Future<Output = bool> + Send,
 	Sets: IntoIterator<IntoIter = SetIter> + Send,
 	SetIter: Iterator<Item = &'a StateMap<OwnedEventId>> + Clone + Send,
 	Hasher: BuildHasher + Send + Sync,
@@ -174,6 +192,7 @@ where
 		sorted_control_levels.iter().stream().map(AsRef::as_ref),
 		initial_state,
 		&event_fetch,
+		is_rejected,
 	)
 	.await?;
 
@@ -214,6 +233,7 @@ where
 		sorted_left_events.iter().stream().map(AsRef::as_ref),
 		resolved_control, // The control events are added to the final resolved state
 		&event_fetch,
+		is_rejected,
 	)
 	.await?;
 
@@ -394,7 +414,7 @@ where
 		.inspect(|(event_id, pl)| {
 			debug!(
 				event_id = event_id.as_str(),
-				power_level = i64::from(*pl),
+				power_level = ?pl,
 				"found the power level of an event's sender",
 			);
 		})
@@ -428,14 +448,14 @@ pub async fn lexicographical_topological_sort<Id, F, Fut, Hasher, S>(
 ) -> Result<Vec<Id>>
 where
 	F: Fn(Id) -> Fut + Sync,
-	Fut: Future<Output = Result<(Int, MilliSecondsSinceUnixEpoch)>> + Send,
+	Fut: Future<Output = Result<(UserPowerLevel, MilliSecondsSinceUnixEpoch)>> + Send,
 	Id: Borrow<EventId> + Clone + Eq + Hash + Ord + Send + Sync,
 	Hasher: BuildHasher + Default + Clone + Send + Sync,
 	S: BuildHasher + Clone + Send + Sync,
 {
 	#[derive(PartialEq, Eq)]
 	struct TieBreaker<'a, Id> {
-		power_level: Int,
+		power_level: UserPowerLevel,
 		origin_server_ts: MilliSecondsSinceUnixEpoch,
 		event_id: &'a Id,
 	}
@@ -552,7 +572,7 @@ async fn get_power_level_for_sender<E, F, Fut>(
 	event_id: &EventId,
 	room_version: &RoomVersionRules,
 	fetch_event: &F,
-) -> serde_json::Result<Int>
+) -> serde_json::Result<UserPowerLevel>
 where
 	F: Fn(OwnedEventId) -> Fut + Sync,
 	Fut: Future<Output = Option<E>> + Send,
@@ -561,7 +581,7 @@ where
 	debug!("fetch event ({event_id}) senders power level");
 
 	let Some(event) = fetch_event(event_id.to_owned()).await else {
-		return Ok(int!(0));
+		return Ok(UserPowerLevel::Int(int!(0)));
 	};
 
 	let auth_events: Vec<E> = event
@@ -582,7 +602,7 @@ where
 			.authorization
 			.explicitly_privilege_room_creators
 	{
-		return Ok(Int::MAX);
+		return Ok(UserPowerLevel::Infinite);
 	}
 
 	let pl = auth_events
@@ -590,18 +610,19 @@ where
 		.find(|aev| is_type_and_key(*aev, &TimelineEventType::RoomPowerLevels, ""));
 
 	let content: PowerLevelsContentFields = match pl {
-		// With no m.room.power_levels in scope the create event's defaults apply,
-		// under which the room creator holds 100 and everyone else 0.
-		| None => return Ok(if sender_is_creator { int!(100) } else { int!(0) }),
+		// With no m.room.power_levels in scope the create event's defaults
+		// apply, under which the room creator holds 100 and everyone else 0.
+		| None =>
+			return Ok(UserPowerLevel::Int(if sender_is_creator { int!(100) } else { int!(0) })),
 		| Some(ev) => from_json_str(ev.content().get())?,
 	};
 
 	if let Some(&user_level) = content.get_user_power(event.sender()) {
 		debug!("found {} at power_level {user_level}", event.sender());
-		return Ok(user_level);
+		return Ok(UserPowerLevel::Int(user_level));
 	}
 
-	Ok(content.users_default)
+	Ok(UserPowerLevel::Int(content.users_default))
 }
 
 #[derive(Deserialize)]
@@ -689,15 +710,18 @@ where
 /// the the `fetch_event` closure and verify each event using the
 /// `event_auth::auth_check` function.
 #[tracing::instrument(level = "trace", skip_all)]
-async fn iterative_auth_check<'a, E, F, Fut, S>(
+async fn iterative_auth_check<'a, E, F, Fut, R, RFut, S>(
 	room_version: &RoomVersionRules,
 	events_to_check: S,
 	unconflicted_state: StateMap<OwnedEventId>,
 	fetch_event: &F,
+	is_rejected: &R,
 ) -> Result<StateMap<OwnedEventId>>
 where
 	F: Fn(OwnedEventId) -> Fut + Sync,
 	Fut: Future<Output = Option<E>> + Send,
+	R: Fn(OwnedEventId) -> RFut + Sync,
+	RFut: Future<Output = bool> + Send,
 	S: Stream<Item = &'a EventId> + Send + 'a,
 	E: Event + Clone + Send + Sync,
 	for<'b> &'b E: Event + Send,
@@ -706,7 +730,7 @@ where
 
 	let events_to_check: Vec<_> = events_to_check
 		.map(Result::Ok)
-		.broad_and_then(async |event_id| {
+		.wide_and_then(async |event_id| {
 			fetch_event(event_id.to_owned())
 				.await
 				.ok_or_else(|| Error::NotFound(format!("Failed to find {event_id}")))
@@ -727,18 +751,34 @@ where
 
 	trace!(set = ?auth_event_ids, "auth event IDs to fetch");
 
-	let auth_events: HashMap<OwnedEventId, E> = auth_event_ids
+	let rejected_check_ids: HashSet<OwnedEventId> = auth_event_ids
+		.iter()
+		.chain(unconflicted_state.values())
+		.cloned()
+		.chain(events_to_check.iter().map(|e| e.event_id().to_owned()))
+		.collect();
+
+	let auth_events_fut = auth_event_ids
 		.into_iter()
 		.stream()
 		.broad_filter_map(fetch_event)
 		.map(|auth_event| (auth_event.event_id().to_owned(), auth_event))
-		.collect()
-		.boxed()
-		.await;
+		.collect::<HashMap<OwnedEventId, E>>()
+		.boxed();
+
+	let rejected_events_fut = rejected_check_ids
+		.into_iter()
+		.stream()
+		.broad_filter_map(|id| async move { is_rejected(id.clone()).await.then_some(id) })
+		.collect::<HashSet<OwnedEventId>>()
+		.boxed();
+
+	let (auth_events, rejected_events) = future::join(auth_events_fut, rejected_events_fut).await;
 
 	trace!(map = ?auth_events.keys().collect::<Vec<_>>(), "fetched auth events");
 
 	let auth_events = &auth_events;
+	let rejected_events = &rejected_events;
 	// NOTE: in state resolution v2.1, auth checks should start with an empty
 	// state map. It is the caller's job to do this. Previously, this function
 	// would force an empty state map in this case, and this resulted in power
@@ -747,6 +787,7 @@ where
 	let mut resolved_state = unconflicted_state;
 	for event in events_to_check {
 		trace!(event_id = event.event_id().as_str(), "checking event");
+
 		let state_key = event
 			.state_key()
 			.ok_or_else(|| Error::InvalidPdu("State event had no state key".to_owned()))?;
@@ -757,7 +798,8 @@ where
 			Some(state_key),
 			event.content(),
 			room_version,
-		)?;
+		)
+		.map_err(|e| Error::InvalidPdu(e.to_string()))?;
 		trace!(list = ?auth_types, event_id = event.event_id().as_str(), "auth types for event");
 
 		let mut auth_state = StateMap::new();
@@ -776,8 +818,9 @@ where
 		}
 		for aid in event.auth_events() {
 			if let Some(ev) = auth_events.get(aid) {
-				//TODO: synapse checks "rejected_reason" which is most likely
-				// related to soft-failing
+				if rejected_events.contains(aid) {
+					continue;
+				}
 				trace!(event_id = aid.as_str(), "found auth event");
 				auth_state.insert(
 					ev.event_type()
@@ -796,6 +839,9 @@ where
 			.stream()
 			.ready_filter_map(|key| Some((key, resolved_state.get(key)?)))
 			.filter_map(|(key, ev_id)| async move {
+				if rejected_events.contains(ev_id) {
+					return None;
+				}
 				if let Some(event) = auth_events.get(ev_id) {
 					Some((key, event.clone()))
 				} else {
@@ -803,7 +849,6 @@ where
 				}
 			})
 			.ready_for_each(|(key, event)| {
-				//TODO: synapse checks "rejected_reason" is None here
 				auth_state.insert(key.to_owned(), event);
 			})
 			.await;
@@ -830,12 +875,6 @@ where
 
 		debug!(event_id = event.event_id().as_str(), "Running auth checks");
 
-		// The key for this is (eventType + a state_key of the signed token not
-		// sender) so search for it
-		let current_third_party = auth_state.iter().find_map(|(_, pdu)| {
-			(*pdu.event_type() == TimelineEventType::RoomThirdPartyInvite).then_some(pdu)
-		});
-
 		let fetch_state = |ty: &StateEventType, key: &str| {
 			future::ready(
 				auth_state
@@ -847,7 +886,6 @@ where
 		let auth_result = auth_check(
 			room_version,
 			&event,
-			current_third_party,
 			fetch_state,
 			&fetch_state(&StateEventType::RoomCreate, "")
 				.await
@@ -932,11 +970,14 @@ where
 		}
 	}
 
+	// Reserve depth 0 for events with no mainline power-levels ancestor (spec
+	// position ∞) so they always sort strictly before the oldest mainline
+	// power-levels event (depth 1).
 	let mainline_map: HashMap<_, _> = mainline
 		.iter()
 		.rev()
 		.enumerate()
-		.map(|(idx, eid)| ((*eid).clone(), idx))
+		.map(|(idx, eid)| ((*eid).clone(), idx.saturating_add(1)))
 		.collect();
 
 	let order_map: HashMap<_, _> = to_sort
@@ -1101,7 +1142,10 @@ mod tests {
 		MilliSecondsSinceUnixEpoch, OwnedEventId, RoomVersionId,
 		events::{
 			StateEventType, TimelineEventType,
-			room::join_rules::{JoinRule, RoomJoinRulesEventContent},
+			room::{
+				join_rules::{JoinRule, RoomJoinRulesEventContent},
+				power_levels::UserPowerLevel,
+			},
 		},
 		int,
 		room_version_rules::RoomVersionRules,
@@ -1113,8 +1157,8 @@ mod tests {
 		StateMap, is_power_event,
 		test_utils::{
 			INITIAL_EVENTS, TestStore, alice, bob, charlie, do_check, ella, event_id,
-			member_content_ban, member_content_join, room_id, to_init_pdu_event, to_pdu_event,
-			zara,
+			member_content_ban, member_content_join, not_rejected, room_id, to_init_pdu_event,
+			to_pdu_event, zara,
 		},
 	};
 	use crate::{
@@ -1122,6 +1166,276 @@ mod tests {
 		matrix::{Event, EventTypeExt, Pdu as PduEvent},
 		utils::stream::IterStream,
 	};
+
+	#[tokio::test]
+	async fn iterative_auth_check_keeps_event_order() {
+		let mut events = INITIAL_EVENTS();
+		let initial_state = ["CREATE", "IPOWER", "IJR", "IMB"]
+			.into_iter()
+			.map(|id| {
+				let event = &events[&event_id(id)];
+				(
+					event
+						.event_type()
+						.with_state_key(event.state_key().unwrap()),
+					event.event_id.clone(),
+				)
+			})
+			.collect();
+		let leave = to_pdu_event(
+			"LEAVE",
+			bob(),
+			TimelineEventType::RoomMember,
+			Some(bob().as_str()),
+			to_raw_json_value(&json!({ "membership": "leave" })).unwrap(),
+			&["CREATE", "IPOWER", "IMB"],
+			&["IMB"],
+		);
+		let rejoin = to_pdu_event(
+			"REJOIN",
+			bob(),
+			TimelineEventType::RoomMember,
+			Some(bob().as_str()),
+			member_content_join(),
+			&["CREATE", "IPOWER", "IJR", "LEAVE"],
+			&["LEAVE"],
+		);
+		let ordered_events = [leave.event_id.clone(), rejoin.event_id.clone()];
+		for event in [leave, rejoin] {
+			events.insert(event.event_id.clone(), event);
+		}
+		let fetcher = |id: OwnedEventId| {
+			let events = &events;
+			async move {
+				// Let the rejoin fetch finish before the leave.
+				if id == event_id("LEAVE") {
+					tokio::task::yield_now().await;
+				}
+				events.get(&id).cloned()
+			}
+		};
+		let resolved = super::iterative_auth_check(
+			&RoomVersionRules::V6,
+			ordered_events.iter().map(AsRef::as_ref).stream(),
+			initial_state,
+			&fetcher,
+			&not_rejected,
+		)
+		.await
+		.unwrap();
+
+		assert_eq!(
+			resolved[&StateEventType::RoomMember.with_state_key(bob().as_str())],
+			event_id("REJOIN"),
+		);
+	}
+
+	#[tokio::test]
+	async fn iterative_auth_check_reauths_rejected_events() {
+		let mut events = INITIAL_EVENTS();
+		let initial_state = ["CREATE", "IPOWER", "IJR", "IMB"]
+			.into_iter()
+			.map(|id| {
+				let event = &events[&event_id(id)];
+				(
+					event
+						.event_type()
+						.with_state_key(event.state_key().unwrap()),
+					event.event_id.clone(),
+				)
+			})
+			.collect();
+		let leave = to_pdu_event(
+			"LEAVE",
+			bob(),
+			TimelineEventType::RoomMember,
+			Some(bob().as_str()),
+			to_raw_json_value(&json!({ "membership": "leave" })).unwrap(),
+			&["CREATE", "IPOWER", "IMB"],
+			&["IMB"],
+		);
+		let rejoin = to_pdu_event(
+			"REJOIN",
+			bob(),
+			TimelineEventType::RoomMember,
+			Some(bob().as_str()),
+			member_content_join(),
+			&["CREATE", "IPOWER", "IJR", "LEAVE"],
+			&["LEAVE"],
+		);
+		let ordered_events = [leave.event_id.clone(), rejoin.event_id.clone()];
+		for event in [leave, rejoin] {
+			events.insert(event.event_id.clone(), event);
+		}
+		let fetcher = |id: OwnedEventId| {
+			let events = &events;
+			async move { events.get(&id).cloned() }
+		};
+		let resolved = super::iterative_auth_check(
+			&RoomVersionRules::V6,
+			ordered_events.iter().map(AsRef::as_ref).stream(),
+			initial_state,
+			&fetcher,
+			&|id| async move { id == event_id("REJOIN") },
+		)
+		.await
+		.unwrap();
+
+		assert_eq!(
+			resolved[&StateEventType::RoomMember.with_state_key(bob().as_str())],
+			event_id("REJOIN"),
+		);
+	}
+
+	#[tokio::test]
+	async fn iterative_auth_check_ignores_rejected_auth_events() {
+		let mut events = INITIAL_EVENTS();
+		let initial_state = ["CREATE", "IPOWER"]
+			.into_iter()
+			.map(|id| {
+				let event = &events[&event_id(id)];
+				(
+					event
+						.event_type()
+						.with_state_key(event.state_key().unwrap()),
+					event.event_id.clone(),
+				)
+			})
+			.collect();
+		// Bob tries to join relying on IJR in auth_events, which is not in
+		// initial_state and is marked rejected.
+		let join = to_pdu_event(
+			"BOB_JOIN",
+			bob(),
+			TimelineEventType::RoomMember,
+			Some(bob().as_str()),
+			member_content_join(),
+			&["CREATE", "IPOWER", "IJR"],
+			&["IJR"],
+		);
+		let ordered_events = [join.event_id.clone()];
+		events.insert(join.event_id.clone(), join);
+
+		let fetcher = |id: OwnedEventId| {
+			let events = &events;
+			async move { events.get(&id).cloned() }
+		};
+		let resolved = super::iterative_auth_check(
+			&RoomVersionRules::V6,
+			ordered_events.iter().map(AsRef::as_ref).stream(),
+			initial_state,
+			&fetcher,
+			&|id| async move { id == event_id("IJR") },
+		)
+		.await
+		.unwrap();
+
+		assert!(
+			!resolved.contains_key(&StateEventType::RoomMember.with_state_key(bob().as_str()))
+		);
+	}
+
+	#[tokio::test]
+	async fn iterative_auth_check_ignores_rejected_resolved_state() {
+		let mut events = INITIAL_EVENTS();
+		let ban_bob = to_pdu_event(
+			"BAN_BOB",
+			alice(),
+			TimelineEventType::RoomMember,
+			Some(bob().as_str()),
+			member_content_ban(),
+			&["CREATE", "IPOWER", "IMA", "IMB"],
+			&["IMB"],
+		);
+		let bob_leave = to_pdu_event(
+			"BOB_LEAVE",
+			bob(),
+			TimelineEventType::RoomMember,
+			Some(bob().as_str()),
+			to_raw_json_value(&json!({ "membership": "leave" })).unwrap(),
+			&["CREATE", "IPOWER", "IMB"],
+			&["IMB"],
+		);
+		let ordered_events = [bob_leave.event_id.clone()];
+		for event in [ban_bob, bob_leave] {
+			events.insert(event.event_id.clone(), event);
+		}
+		// initial_state has BAN_BOB for Bob's membership, but BAN_BOB is
+		// rejected, so Bob's auth check should fall back to IMB from
+		// BOB_LEAVE's auth_events and succeed.
+		let initial_state = ["CREATE", "IPOWER", "BAN_BOB"]
+			.into_iter()
+			.map(|id| {
+				let event = &events[&event_id(id)];
+				(
+					event
+						.event_type()
+						.with_state_key(event.state_key().unwrap()),
+					event.event_id.clone(),
+				)
+			})
+			.collect();
+
+		let fetcher = |id: OwnedEventId| {
+			let events = &events;
+			async move { events.get(&id).cloned() }
+		};
+		let resolved = super::iterative_auth_check(
+			&RoomVersionRules::V6,
+			ordered_events.iter().map(AsRef::as_ref).stream(),
+			initial_state,
+			&fetcher,
+			&|id| async move { id == event_id("BAN_BOB") },
+		)
+		.await
+		.unwrap();
+
+		assert_eq!(
+			resolved.get(&StateEventType::RoomMember.with_state_key(bob().as_str())),
+			Some(&event_id("BOB_LEAVE")),
+		);
+	}
+
+	#[tokio::test]
+	async fn mainline_sort_orders_no_ancestor_before_oldest_power_level() {
+		let mut events = INITIAL_EVENTS();
+		let mut with_pl = to_pdu_event(
+			"WITH_PL",
+			alice(),
+			TimelineEventType::RoomTopic,
+			Some(""),
+			to_raw_json_value(&json!({ "topic": "with pl" })).unwrap(),
+			&["CREATE", "IPOWER", "IMA"],
+			&["IMA"],
+		);
+		with_pl.origin_server_ts = uint!(50);
+
+		let mut no_pl = to_pdu_event(
+			"NO_PL",
+			alice(),
+			TimelineEventType::RoomTopic,
+			Some(""),
+			to_raw_json_value(&json!({ "topic": "no pl" })).unwrap(),
+			&["CREATE", "IMA"],
+			&["IMA"],
+		);
+		no_pl.origin_server_ts = uint!(100);
+
+		let to_sort = [with_pl.event_id.clone(), no_pl.event_id.clone()];
+		for event in [with_pl, no_pl] {
+			events.insert(event.event_id.clone(), event);
+		}
+		let fetcher = |id: OwnedEventId| {
+			let events = &events;
+			async move { events.get(&id).cloned() }
+		};
+
+		let sorted = super::mainline_sort(&to_sort, Some(event_id("IPOWER")), &fetcher)
+			.await
+			.unwrap();
+
+		assert_eq!(sorted, vec![event_id("NO_PL"), event_id("WITH_PL")]);
+	}
 
 	/// Events at the start of a room have no `m.room.power_levels` in their
 	/// auth events, so the sender's power for sort ordering comes from the
@@ -1163,7 +1477,11 @@ mod tests {
 				.await
 				.unwrap();
 
-		assert_eq!(power_level, int!(100), "the creator should sort with their default power");
+		assert_eq!(
+			power_level,
+			UserPowerLevel::Int(int!(100)),
+			"the creator should sort with their default power"
+		);
 	}
 
 	#[tokio::test]
@@ -1213,14 +1531,83 @@ mod tests {
 				.await
 				.unwrap();
 
-		assert_eq!(alice_power, int!(100), "the content creator should sort with creator power");
+		assert_eq!(
+			alice_power,
+			UserPowerLevel::Int(int!(100)),
+			"the content creator should sort with creator power"
+		);
 
 		let bob_power =
 			super::get_power_level_for_sender(&event_id("IMB"), &RoomVersionRules::V6, &fetcher)
 				.await
 				.unwrap();
 
-		assert_eq!(bob_power, int!(0), "the create event's sender is not the creator");
+		assert_eq!(
+			bob_power,
+			UserPowerLevel::Int(int!(0)),
+			"the create event's sender is not the creator"
+		);
+	}
+
+	#[tokio::test]
+	async fn v12_creator_outranks_max_int_power_level() {
+		use futures::future::ready;
+		use ruma::Int;
+
+		let mut events = INITIAL_EVENTS();
+		let max_pl = to_pdu_event(
+			"MAX_PL",
+			alice(),
+			TimelineEventType::RoomPowerLevels,
+			Some(""),
+			to_raw_json_value(&json!({
+				"users": {
+					bob(): Int::MAX,
+				},
+			}))
+			.unwrap(),
+			&["CREATE", "IMA"],
+			&["IMA"],
+		);
+		let mut bob_event = to_pdu_event(
+			"BOB_EV",
+			bob(),
+			TimelineEventType::RoomJoinRules,
+			Some(""),
+			to_raw_json_value(&json!({ "join_rule": "invite" })).unwrap(),
+			&["CREATE", "MAX_PL", "IMB"],
+			&["MAX_PL"],
+		);
+		bob_event.origin_server_ts = uint!(50);
+
+		let mut alice_event = to_pdu_event(
+			"ALICE_EV",
+			alice(),
+			TimelineEventType::RoomJoinRules,
+			Some(""),
+			to_raw_json_value(&json!({ "join_rule": "public" })).unwrap(),
+			&["CREATE", "MAX_PL", "IMA"],
+			&["MAX_PL"],
+		);
+		alice_event.origin_server_ts = uint!(100);
+
+		let conflicted = hashset![bob_event.event_id.clone(), alice_event.event_id.clone()];
+		let to_sort = vec![bob_event.event_id.clone(), alice_event.event_id.clone()];
+		for event in [max_pl, bob_event, alice_event] {
+			events.insert(event.event_id.clone(), event);
+		}
+		let fetcher = |id: OwnedEventId| ready(events.get(&id).cloned());
+
+		let sorted = super::reverse_topological_power_sort(
+			to_sort,
+			&conflicted,
+			&RoomVersionRules::V12,
+			&fetcher,
+		)
+		.await
+		.unwrap();
+
+		assert_eq!(sorted, vec![event_id("ALICE_EV"), event_id("BOB_EV")]);
 	}
 
 	async fn test_event_sort() {
@@ -1259,6 +1646,7 @@ mod tests {
 			sorted_power_events.iter().map(AsRef::as_ref).stream(),
 			HashMap::new(), // unconflicted events
 			&fetcher,
+			&not_rejected,
 		)
 		.await
 		.expect("iterative auth check failed on resolved events");
@@ -1661,6 +2049,7 @@ mod tests {
 			&auth_chain,
 			&fetcher,
 			&exists,
+			&not_rejected,
 		)
 		.await
 		{
@@ -1686,7 +2075,7 @@ mod tests {
 		};
 
 		let res = super::lexicographical_topological_sort(&graph, &|_id| async {
-			Ok((int!(0), MilliSecondsSinceUnixEpoch(uint!(0))))
+			Ok((UserPowerLevel::Int(int!(0)), MilliSecondsSinceUnixEpoch(uint!(0))))
 		})
 		.await
 		.unwrap();
@@ -1779,6 +2168,7 @@ mod tests {
 			&auth_chain,
 			&fetcher,
 			&exists,
+			&not_rejected,
 		)
 		.await
 		{

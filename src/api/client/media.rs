@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use axum::extract::State;
 use conduwuit::{
-	Err, Result, err,
+	Err, Result, debug, err,
 	utils::{self, content_disposition::make_content_disposition, math::ruma_from_usize},
 };
 use conduwuit_core::error;
@@ -30,9 +30,9 @@ pub(crate) async fn get_media_config_route(
 	State(services): State<crate::State>,
 	_body: Ruma<get_media_config::v1::Request>,
 ) -> Result<get_media_config::v1::Response> {
-	Ok(get_media_config::v1::Response::new(ruma_from_usize(
+	Ok(get_media_config::v1::Response::new(Some(ruma_from_usize(
 		services.server.config.max_request_size,
-	)))
+	))))
 }
 
 /// # `POST /_matrix/media/v3/upload`
@@ -219,10 +219,12 @@ pub(crate) async fn get_media_preview_route(
 		)));
 	}
 
+	debug!("Fetching a URL preview for {url} on behalf of {sender_user}");
 	let preview = services
 		.media
 		.get_url_preview(&url)
 		.await
+		.inspect(|_| debug!(user=%sender_user, %url, "Finished fetching a URL preview"))
 		.map_err(|error| {
 			err!(Request(Unknown(
 				debug_error!(%sender_user, %url, "Failed to fetch URL preview: {error}")

@@ -24,7 +24,7 @@ repos:
       - id: check-added-large-files
 
   - repo: https://github.com/crate-ci/typos
-    rev: v1.51.1
+    rev: v1.53.0
     hooks:
       - id: typos
       - id: typos
@@ -32,9 +32,14 @@ repos:
         stages: [ commit-msg ]
 
   - repo: https://github.com/crate-ci/committed
-    rev: v1.1.11
+    rev: v1.1.12
     hooks:
       - id: committed
+
+  - repo: https://github.com/twisted/towncrier
+    rev: 26.9.0
+    hooks:
+      - id: towncrier-check
 
   - repo: local
     hooks:
@@ -57,3 +62,11 @@ repos:
         types: [ rust ]
         stages:
           - pre-push
+
+  - repo: https://code.forgejo.org/forgejo/runner
+    rev: v13.3.0
+    hooks:
+      - id: forgejo-runner-validate
+        stages:
+          - pre-commit
+        files: ".forgejo/*"

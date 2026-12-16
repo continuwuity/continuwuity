@@ -68,7 +68,7 @@ impl crate::Context<'_> {
 				host: sni_host,
 				resolution_step,
 			} = entry.resolution;
-			let expires = time::format(entry.expires_at, "%Y-%m-%dT%H:%M:%S%.3f%z");
+			let expires = time::iso8601_from_system_time(entry.expires_at);
 			self.write_str(&format!(
 				"| {host} | {destination:?} | {sni_host} | {is_override:?} | {resolution_step} \
 				 | {expires} |\n"

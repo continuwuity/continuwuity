@@ -1,0 +1,1 @@
+Add support for delayed events (MSC4140), including the stable endpoints and the `m.delayed_events` capability. The limits can be configured with `delayed_events_max_delay_ms` and `delayed_events_max_scheduled`. Contributed by @eve and @Henry-Hiles.

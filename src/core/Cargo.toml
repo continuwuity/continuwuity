@@ -20,35 +20,38 @@ crate-type = [
 brotli_compression = [
     "reqwest/brotli",
 ]
-conduwuit_mods = [
-    "dep:libloading"
-]
 gzip_compression = [
     "reqwest/gzip",
-]
-hardened_malloc = [
-    "dep:hardened_malloc-rs"
 ]
 jemalloc = [
     "dep:tikv-jemalloc-sys",
     "dep:tikv-jemalloc-ctl",
     "dep:tikv-jemallocator",
 ]
+# Uses mimalloc for Rust allocations and, via `override`, exports
+# malloc/free/etc. so C/C++ dependencies (RocksDB, zstd, lz4, ...) use it too.
+# Mutually exclusive with `jemalloc` on non-MSVC targets.
+mimalloc = [
+    "dep:libmimalloc-sys",
+    "dep:mimalloc",
+    "libmimalloc-sys/override",
+]
 jemalloc_conf = []
 jemalloc_prof = [
-    "tikv-jemalloc-sys/profiling",
+    "tikv-jemalloc-sys?/profiling",
 ]
 jemalloc_stats = [
-    "tikv-jemalloc-sys/stats",
-    "tikv-jemalloc-ctl/stats",
-    "tikv-jemallocator/stats",
+    "tikv-jemalloc-sys?/stats",
+    "tikv-jemalloc-ctl?/stats",
+    "tikv-jemallocator?/stats",
+]
+otlp_telemetry = [
+    "dep:tracing-opentelemetry",
 ]
 perf_measurements = []
 release_max_log_level = [
     "tracing/max_level_trace",
     "tracing/release_max_level_info",
-    "log/max_level_trace",
-    "log/release_max_level_info",
 ]
 sentry_telemetry = []
 zstd_compression = [
@@ -65,7 +68,7 @@ bytes.workspace = true
 bytesize.workspace = true
 cargo_toml.workspace = true
 checked_ops.workspace = true
-chrono.workspace = true
+jiff.workspace = true
 clap.workspace = true
 conduwuit-macros.workspace = true
 conduwuit-build-metadata.workspace = true
@@ -73,17 +76,14 @@ const-str.workspace = true
 core_affinity.workspace = true
 ctor.workspace = true
 dtor.workspace = true
-cyborgtime.workspace = true
 either.workspace = true
 figment.workspace = true
 futures.workspace = true
+governor.workspace = true
 http-body-util.workspace = true
 http.workspace = true
 ipaddress.workspace = true
 libc.workspace = true
-libloading.workspace = true
-libloading.optional = true
-log.workspace = true
 lettre.workspace = true
 num-traits.workspace = true
 rand.workspace = true
@@ -109,6 +109,8 @@ tokio.workspace = true
 tokio-metrics.workspace = true
 toml.workspace = true
 tracing-core.workspace = true
+tracing-opentelemetry.optional = true
+tracing-opentelemetry.workspace = true
 tracing-subscriber.workspace = true
 tracing.workspace = true
 url.workspace = true
@@ -120,13 +122,13 @@ lock_api.workspace = true
 hyper-util.workspace = true
 resolvematrix.workspace = true
 openidconnect.workspace = true
+libmimalloc-sys.optional = true
+libmimalloc-sys.workspace = true
+mimalloc.optional = true
+mimalloc.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 nix.workspace = true
-
-[target.'cfg(all(not(target_env = "msvc"), target_os = "linux"))'.dependencies]
-hardened_malloc-rs.workspace = true
-hardened_malloc-rs.optional = true
 
 [dev-dependencies]
 maplit.workspace = true

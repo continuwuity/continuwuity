@@ -1,3 +1,5 @@
+import { Tab, Tabs } from '@rspress/core/theme';
+
 # Delegated authentication with OIDC
 
 Continuwuity supports delegating user authentication to an external identity provider that implements the OpenID Connect (OIDC) specification, such as Authentik, Kanidm, or Keycloak.
@@ -12,56 +14,110 @@ An account on the homeserver can only be associated with one OIDC subject claim 
 
 A simple OIDC configuration is as easy as creating a new OIDC application in your identity provider's settings and supplying Continuwuity with the client ID and client secret.
 
+The instructions below make the following assumptions:
+
+- Continuwuity's base URL: `https://matrix.example.com`. Note that if you employ [well-known delegation](../guides/delegation), this must match the client well-known domain rather than your server name.
+- OIDC provider's base URL: `https://idm.example.com`
+
 ### Configuring the OIDC provider
 
-This guide will use [**Kanidm**][kanidm] as an example, but the described steps are broadly applicable to other identity providers. Contributions for them are welcome.
+This guide will cover [**Kanidm**][kanidm] and [**Authelia**][authelia], but the basic concepts apply to most identity providers. Contributions for them are welcome.
 
-First, create a new application for Continuwuity in your identity provider.
+<Tabs groupId="idp">
+<Tab label="KanIDM">
+
+Create a new application for continuwuity in kanidm. We will use `c10y` as the client ID.
 
 ```sh
-# Here, `c10y` is the client ID that Kanidm will use, and `Continuwuity` is the display name.
-# Other identity providers may generate a client ID for you.
-# Use the domain that clients can reach Continuwuity at, which may not be the same as your server name
-# if you have configured well-known delegation.
-kanidm system oauth2 create c10y Continuwuity https://matrix.yourdomain.com
+kanidm system oauth2 create c10y Continuwuity https://matrix.example.com
 ```
 
 Configure the redirect URL that Continuwuity uses.
 
 ```sh
-kanidm system oauth2 add-redirect-url c10y https://matrix.yourdomain.com/_continuwuity/oidc/complete
+kanidm system oauth2 add-redirect-url c10y https://matrix.example.com/_continuwuity/oidc/complete
 ```
 
-Allow Continuwuity to request the `openid` scope. Other identity providers may not require this step.
+Allow Continuwuity to request the `openid` scope.
 
 ```sh
 kanidm system oauth2 update-scope-map c10y idm_all_persons openid
 ```
 
-Find the client secret that was generated. Other identity providers may show this information in their web UI.
+Find the client secret that was generated.
 ```sh
 kanidm system oauth2 show-basic-secret c10y
 d1qgx352kkuvs1j70b6w293d65x68jve1f7b27fyk90gjhpr
 ```
 
+Now the discovery URL for KanIDM is: `https://idm.example.com/oauth2/openid/c10y`
+
+</Tab>
+<Tab label="Authelia">
+
+To create a new client in Authelia, it is [recommended][authelia-faq-client-secret] to randomly generate both the client id and client secret. The commands below should get you those:
+
+<Tabs groupId="authelia-generate-client-details">
+<Tab label="Bare Binary">
+```sh
+# Generate random value for Client ID
+authelia crypto rand --length 72 --charset rfc3986
+# Generate Client Secret (labeled Random Password) and its Digest
+authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
+```
+</Tab>
+<Tab label="Docker">
+```sh
+# Generate random value for Client ID
+docker run --rm authelia/authelia:latest authelia crypto rand --length 72 --charset rfc3986
+# Generate Client Secret (labeled Random Password) and its Digest
+docker run --rm authelia/authelia:latest authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
+```
+</Tab>
+</Tabs>
+
+Authelia only needs to know the digest of the secret, whereas Continuwuity requires the secret itself.
+
+Go to your Authelia configuration file, find the `identity_provers` block, and add a block for Continuwuity to the `clients` list:
+
+```yaml
+identity_providers:
+  oidc:
+    jwks:
+       # This part has the JWKs and is what you configured previously
+       # ...
+    clients:
+      # Add this block below to the clients list
+      - client_name: continuwuity
+        client_id: "client-id-goes-here"
+        # Use the client secret's DIGEST, not the client secret itself
+        client_secret: "client-secret-DIGEST-goes-here"
+        redirect_uris: ["https://matrix.example.com/_continuwuity/oidc/complete"]
+        scopes: [openid]
+```
+Then restart Authelia to load the new configuration.
+
+The discovery URL is simply the root domain of your Authelia, where it can be reached by clients, i.e. `https://idm.example.com`.
+
+</Tab>
+</Tabs>
+
 [kanidm]: https://kanidm.com
+[authelia]: https://www.authelia.com
+[authelia-faq-client-secret]: https://www.authelia.com/integration/openid-connect/frequently-asked-questions/#how-do-i-generate-a-client-identifier-or-client-secret
 
 ### Configuring Continuwuity
 
-Configure Continuwuity with the client ID, client secret, and discovery URL provided from the steps above. Kanidm has a different discovery URL for each client, but other identity providers may have a single discovery URL at the root of their domain.
+Configure Continuwuity with the client ID, client secret, and discovery URL provided from the steps above.
 
 ```toml
 [global.oauth.oidc]
 
 # `/.well-known/openid-configuration` will be appended automatically
-discovery_url = "https://idm.example.com/oauth2/openid/c10y"
+discovery_url = "https://your-discovery-url"
 
-# This may be randomly generated by your identity provider. Kanidm requires
-# you to set it manually when you create the application.
-client_id = "c10y"
-
-# From the previous step
-client_secret = "d1qgx352kkuvs1j70b6w293d65x68jve1f7b27fyk90gjhpr"
+client_id = "your-client-id"
+client_secret = "your-client-secret"
 ```
 
 ### Testing that it works

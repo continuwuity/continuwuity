@@ -1,9 +1,27 @@
-import { HomeLayout as BasicHomeLayout, DocContent } from "@rspress/core/theme-original";
-
-import { useFrontmatter } from '@rspress/core/runtime';
+import { Banner, HomeLayout as BasicHomeLayout, Layout as BasicLayout, DocContent } from "@rspress/core/theme-original";
+import { useFrontmatter, useSite } from '@rspress/core/runtime';
 interface HomeLayoutProps {
     components?: Record<string, React.FC>;
 }
+
+const Layout = () => {
+    const { site } = useSite();
+    const sitePath: string = site.base;
+    const prNumber: string = sitePath.substring(sitePath.indexOf("@") + 1, sitePath.lastIndexOf("/"));
+
+    return (
+        <BasicLayout
+            beforeNav={
+                sitePath != "/" ? (
+                    <Banner
+                    href={`https://forgejo.ellis.link/continuwuation/continuwuity/pulls/${prNumber}`}
+                    message={`Documentation preview for PR #${prNumber}`}
+                    />
+                ) : null
+            }
+        />
+    );
+};
 
 function HomeLayout(props: HomeLayoutProps) {
     console.log(props)
@@ -41,6 +59,6 @@ function HomeLayout(props: HomeLayoutProps) {
         />
     );
 }
-export { HomeLayout };
+export { HomeLayout, Layout };
 export * from "@rspress/core/theme-original";
 import "./index.css";

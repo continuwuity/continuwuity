@@ -65,7 +65,10 @@ impl Service {
 		room_id: &RoomId,
 		event: ReceiptEvent,
 	) {
-		self.db.readreceipt_update(user_id, room_id, &event).await;
+		if !self.db.readreceipt_update(user_id, room_id, &event).await {
+			return;
+		}
+
 		self.services.sync.wake_all_joined(room_id).await;
 		// update appservices
 		let edu = EphemeralData::Receipt(event);
@@ -93,7 +96,7 @@ impl Service {
 		});
 
 		let (pdu_count, shortroomid) = try_join!(pdu_count, shortroomid)?;
-		let shorteventid = PduCount::Normal(pdu_count);
+		let shorteventid = PduCount::from_unsigned(pdu_count);
 		let pdu_id: RawPduId = PduId { shortroomid, shorteventid }.into();
 		let pdu = self.services.timeline.get_pdu_from_id(&pdu_id).await?;
 
@@ -101,8 +104,7 @@ impl Service {
 		let user_id: OwnedUserId = user_id.to_owned();
 
 		let mut receipt = ruma::events::receipt::Receipt::default();
-		// TODO: start storing the timestamp so we can return one
-		receipt.ts = None;
+		receipt.ts = Some(pdu.origin_server_ts());
 		receipt.thread = ruma::events::receipt::ReceiptThread::Unthreaded;
 
 		let content: BTreeMap<OwnedEventId, Receipts> = BTreeMap::from_iter([(
@@ -143,7 +145,9 @@ impl Service {
 		event_id: &EventId,
 		count: u64,
 	) {
-		self.db.private_read_set(room_id, user_id, count);
+		if !self.db.private_read_set(room_id, user_id, count).await {
+			return;
+		}
 
 		// update appservices matching the user's namespace (MSC2409)
 		let receipt_content = [(
@@ -266,5 +270,55 @@ mod tests {
 		assert_eq!(users.len(), 2);
 		assert!(users.contains_key(user_id!("@alice:example.org")));
 		assert!(users.contains_key(user_id!("@bob:example.org")));
+	}
+
+	#[test]
+	fn pack_receipts_merges_threaded_and_private_receipts() {
+		let event_a: OwnedEventId = "$event_a:example.org".try_into().expect("valid event ID");
+		let event_b: OwnedEventId = "$event_b:example.org".try_into().expect("valid event ID");
+
+		let mut public_threaded_receipt = Receipt::default();
+		public_threaded_receipt.thread = ruma::events::receipt::ReceiptThread::Main;
+
+		let r1_content = ReceiptEventContent::from_iter([(
+			event_a.clone(),
+			BTreeMap::from([(
+				ReceiptType::Read,
+				BTreeMap::from([(
+					user_id!("@alice:example.org").to_owned(),
+					public_threaded_receipt,
+				)]),
+			)]),
+		)]);
+		let r1: Raw<AnySyncEphemeralRoomEvent> = Raw::from_json(
+			serde_json::value::to_raw_value(&SyncEphemeralRoomEvent::new(r1_content)).unwrap(),
+		);
+
+		let mut private_receipt = Receipt::default();
+		private_receipt.thread = ruma::events::receipt::ReceiptThread::Unthreaded;
+		let r2_content = ReceiptEventContent::from_iter([(
+			event_b.clone(),
+			BTreeMap::from([(
+				ReceiptType::ReadPrivate,
+				BTreeMap::from([(user_id!("@alice:example.org").to_owned(), private_receipt)]),
+			)]),
+		)]);
+		let r2: Raw<AnySyncEphemeralRoomEvent> = Raw::from_json(
+			serde_json::value::to_raw_value(&SyncEphemeralRoomEvent::new(r2_content)).unwrap(),
+		);
+
+		let packed = pack_receipts([r1, r2].into_iter());
+		let packed: SyncEphemeralRoomEvent<ReceiptEventContent> =
+			serde_json::from_str(packed.json().get()).expect("packed receipt is valid");
+
+		assert_eq!(
+			packed.content[&event_a][&ReceiptType::Read][user_id!("@alice:example.org")].thread,
+			ruma::events::receipt::ReceiptThread::Main
+		);
+		assert_eq!(
+			packed.content[&event_b][&ReceiptType::ReadPrivate][user_id!("@alice:example.org")]
+				.thread,
+			ruma::events::receipt::ReceiptThread::Unthreaded
+		);
 	}
 }

@@ -54,7 +54,7 @@ pub fn pdu_fits(owned_obj: &CanonicalJsonObject) -> bool {
 	}
 	// Now check the full PDU size
 	match serde_json::to_string(owned_obj) {
-		| Ok(s) => s.len() <= 65535,
+		| Ok(s) => s.len() <= 65536,
 		| Err(_) => false,
 	}
 }
@@ -206,7 +206,8 @@ impl super::Service {
 		let redacts = match redacts {
 			// If this isn't a real redaction event, there's no redacts field.
 			| _ if event_type != TimelineEventType::RoomRedaction || state_key.is_some() => None,
-			// If the redaction is itself in the event content, we don't set the top-level field.
+			// If the redaction is itself in the event content, we don't set the
+			// top-level field.
 			| Some(_) if room_version_rules.redaction.content_field_redacts => None,
 			// Otherwise, we do if it's present
 			| other => other,
@@ -268,15 +269,10 @@ impl super::Service {
 			| _ => create_pdu.as_ref().unwrap().as_pdu(),
 		};
 
-		let auth_check = state_res::auth_check(
-			&room_version_rules,
-			&pdu,
-			None, // TODO: third_party_invite
-			auth_fetch,
-			create_event,
-		)
-		.await
-		.map_err(|e| err!(Request(Forbidden(warn!("Auth check failed: {e:?}")))))?;
+		let auth_check =
+			state_res::auth_check(&room_version_rules, &pdu, auth_fetch, create_event)
+				.await
+				.map_err(|e| err!(Request(Forbidden(warn!("Auth check failed: {e:?}")))))?;
 
 		if !auth_check {
 			return Err!(Request(Forbidden("Event is not authorized.")));
@@ -322,7 +318,7 @@ impl super::Service {
 		{
 			return match e {
 				| Error::SignatureJson(ruma::signatures::JsonError::PduTooLarge) => {
-					Err!(Request(TooLarge("Message/PDU is too long (exceeds 65535 bytes)")))
+					Err!(Request(TooLarge("Message/PDU is too long (exceeds 65536 bytes)")))
 				},
 				| _ => Err!(Request(Unknown(warn!("Signing event failed: {e}")))),
 			};
@@ -347,9 +343,9 @@ impl super::Service {
 		pdu_json
 			.insert("event_id".into(), CanonicalJsonValue::String(pdu.event_id.clone().into()));
 		// Verify that the *full* PDU isn't over 64KiB.
-		if !pdu_fits(&pdu_json.clone()) {
+		if !pdu_fits(&pdu_json) {
 			// feckin huge PDU mate
-			return Err!(Request(TooLarge("Message/PDU is too long (exceeds 65535 bytes)")));
+			return Err!(Request(TooLarge("Message/PDU is too long (exceeds 65536 bytes)")));
 		}
 
 		// Check with the policy server

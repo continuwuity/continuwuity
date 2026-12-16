@@ -5,7 +5,7 @@ use figment::Figment;
 use ruma::{OwnedServerName, events::room::server_acl::RoomServerAclEventContent};
 
 use super::DEPRECATED_KEYS;
-use crate::{Config, Err, Result, Server, debug, debug_info, debug_warn, error, warn};
+use crate::{Config, Err, Result, Server, debug, debug_info, error, warn};
 
 /// Performs check() with additional checks specific to reloading old config
 /// with new config.
@@ -41,13 +41,6 @@ pub fn check(config: &Config) -> Result {
 			"sentry_endpoint",
 			"Sentry cannot be enabled without an endpoint set"
 		));
-	}
-
-	if cfg!(all(feature = "hardened_malloc", feature = "jemalloc", not(target_env = "msvc"))) {
-		debug_warn!(
-			"hardened_malloc and jemalloc compile-time features are both enabled, this causes \
-			 jemalloc to be used."
-		);
 	}
 
 	if cfg!(not(unix)) && config.unix_socket_path.is_some() {
@@ -352,6 +345,15 @@ pub fn check(config: &Config) -> Result {
 				Ok(servers)
 			}
 		})?;
+
+	for (id, client) in &config.oauth.clients {
+		if client.scopes.is_empty() {
+			warn!(
+				"The static OAuth client `{id}` has no scopes configured. It will not be able \
+				 to access any API endpoints."
+			);
+		}
+	}
 
 	Ok(())
 }

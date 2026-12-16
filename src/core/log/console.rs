@@ -67,6 +67,8 @@ pub struct ConsoleFormat {
 	_compact: Format<Compact>,
 	full: Format<Full>,
 	pretty: Format<Pretty>,
+	#[cfg(feature = "otlp_telemetry")]
+	trace_ids: bool,
 }
 
 impl ConsoleFormat {
@@ -88,6 +90,9 @@ impl ConsoleFormat {
 				.with_file(true)
 				.with_line_number(true)
 				.with_source_location(true),
+
+			#[cfg(feature = "otlp_telemetry")]
+			trace_ids: config.allow_otlp,
 		}
 	}
 }
@@ -100,9 +105,21 @@ where
 	fn format_event(
 		&self,
 		ctx: &FmtContext<'_, S, N>,
-		writer: Writer<'_>,
+		#[cfg_attr(not(feature = "otlp_telemetry"), allow(unused_mut))] mut writer: Writer<'_>,
 		event: &Event<'_>,
 	) -> Result<(), std::fmt::Error> {
+		#[cfg(feature = "otlp_telemetry")]
+		if self.trace_ids {
+			use opentelemetry::trace::TraceContextExt;
+			use tracing_opentelemetry::OpenTelemetrySpanExt;
+
+			let context = tracing::Span::current().context();
+			let span_context = context.span().span_context().clone();
+			if span_context.is_valid() {
+				write!(writer, "trace_id={} ", span_context.trace_id())?;
+			}
+		}
+
 		let is_debug =
 			cfg!(debug_assertions) && event.fields().any(|field| field.name() == "_debug");
 

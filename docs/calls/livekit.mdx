@@ -1,12 +1,14 @@
-import { Tab, Tabs} from '@rspress/core/theme';
+import { Tab, Tabs } from '@rspress/core/theme';
 
-# MatrixRTC/Element Call Setup
+# MatrixRTC/LiveKit Setup
 
-This guide assumes that you are using docker compose for deployment.
+This guide assumes that you are using `docker compose` for deployment.
 
 :::tip
-You can find help setting up MatrixRTC in our dedicated room - [#matrixrtc:continuwuity.org](https://matrix.to/#/%23matrixrtc%3Acontinuwuity.org)
+You can find help setting up MatrixRTC in our support room - [`#continuwuity:continuwuity.org`][support-room]
 :::
+
+[support-room]: https://matrix.to/#/%23continuwuity:continuwuity.org
 
 ## Instructions
 
@@ -36,7 +38,7 @@ Create a `docker-compose.yml` file as following:
 ```yaml
 services:
   lk-jwt-service:
-    image: ghcr.io/element-hq/lk-jwt-service:latest
+    image: ghcr.io/element-hq/lk-jwt-service:0.10.1
     container_name: lk-jwt-service
     environment:
       - LIVEKIT_JWT_BIND=:8081
@@ -58,7 +60,9 @@ services:
       - ./livekit.yaml:/etc/livekit.yaml:ro
     network_mode: "host" # /!\ LiveKit binds to all addresses by default.
     # Make sure port 7880 is blocked by your firewall to prevent access bypassing your reverse proxy
-    # Alternatively, uncomment the lines below and comment `network_mode: "host"` above to specify port mappings.
+
+    # Alternatively, uncomment the lines below and comment out `network_mode: "host"`
+    # above to use bridge networking and manually specify port mappings.
 #    ports:
 #      - "127.0.0.1:7880:7880/tcp"
 #      - "7881:7881/tcp"
@@ -218,7 +222,9 @@ Start up the services using your usual method - for example `docker compose up -
 
 ## Testing
 
-To test that LiveKit is successfully integrated with Continuwuity, you will need to replicate its [Token Exchange Flow](https://github.com/element-hq/lk-jwt-service#%EF%B8%8F-how-it-works--token-exchange-flow). Follow the steps below while checking Docker logs (`docker compose logs --follow`), in order to help [troubleshooting](#troubleshooting) any issues.
+To test that LiveKit is successfully integrated with Continuwuity, you will need to replicate its [Token Exchange Flow][token-exchange-flow]. Follow the steps below while checking Docker logs (`docker compose logs --follow`), in order to help [troubleshooting](#troubleshooting) any issues.
+
+[token-exchange-flow]: https://github.com/element-hq/lk-jwt-service/tree/v0.6.0#%EF%B8%8F-how-it-works--token-exchange-flow
 
 First, you will need an access token for your current login session. These can be found in your client's settings or obtained via [this website][starstruck-mxtoken2].
 
@@ -279,7 +285,7 @@ You can then send this payload to the lk-jwt-service:
 curl -X POST -d @payload.json https://livekit.example.com/get_token
 ```
 
-The lk-jwt-service will, after checking against Continuwuity, answer with a `jwt` token to create a LiveKit media room:
+The lk-jwt-service will, after checking against Continuwuity, answer with a `jwt` token to [create a LiveKit media room](#livekit-cli):
 
 ```json
 {"url":"wss://livekit.example.com","jwt":"a_really_really_long_string"}
@@ -293,47 +299,35 @@ Use this token to test at the [LiveKit Connection Tester][livekit-connection-tes
 
 To debug any issues, you can place a call or redo the Testing instructions, and check the container logs for any specific errors. Use `docker compose logs --follow` to follow these logs in real-time.
 
+Before debugging, ensure the following prerequisites:
+
+- The user has permissions to send call events into the room. See the Appendix section on [call modes](#call-modes) for more details.
+- WebRTC is enabled, if using a browser client.
+
 ### Common errors in Element Call UI
 
-- `MISSING_MATRIX_RTC_FOCUS`/`MISSING_MATRIX_RTC_TRANSPORT`: LiveKit is missing from Continuwuity's config file
-- "Waiting for media" popup always showing for yourself: a LiveKit URL has been configured in Continuwuity, but your client cannot connect to it for some reason
-- `OPEN_ID_ERROR`: Your client can reach out to `lk-jwt-service`, but has problems authenticating with it. In this case, check `lk-jwt-service` logs for more details
+- `MISSING_MATRIX_RTC_FOCUS`/`MISSING_MATRIX_RTC_TRANSPORT`: the client cannot find a suitable SFU. This is likely due to LiveKit being missing from Continuwuity's config file, and therefore not being exposed properly.
 
-For browser-based clients, you can also inspect connections using DevTools' Networking tab, to see which requests are erroring out.
+- `OPEN_ID_ERROR`: Your client can reach out to `lk-jwt-service`, but `lk-jwt-service` has problems authenticating you against Continuwuity. In this case, check `lk-jwt-service` logs for more details. The section below on [Docker loopback networking issues](#docker-loopback-networking-issues) may be of help.
+
+- Calls fail to start with `ServerUnreachable` error: a LiveKit URL has been properly configured and exposed in Continuwuity, but the client cannot connect to it for some reason.
+
+For browser-based clients, you can inspect connections using DevTools' Networking tab, to see which requests are erroring out. You may also want to toggle on Element Call's Developer tab via _Settings > Preferences > Developer mode_ \- various call details and advanced settings can be further tweaked there.
 
 ### Docker loopback networking issues
 
-Some distros do not allow Docker containers in bridge networks to connect to their host's public IP by default. This makes `lk-jwt-service` fail connecting to `livekit` or `continuwuity` on the same host, causing refused and timed out connections to appear in the log entries of the JWT service, even when `LIVEKIT_URL` has been configured correctly.
-
-You can also test that this is the case by cURLing from a sidecar container:
+Some distros do not allow Docker containers to connect to the host's public IP, and this breaks connections from `lk-jwt-service` towards `livekit` and `continuwuity` if they're on the same host. This can be tested by the following command:
 
 ```bash
 docker run --rm --net container:lk-jwt-service docker.io/curlimages/curl https://livekit.example.com
 # --- some errors ---
 ```
 
-To resolve this, configure an `extra_hosts` file mapping LiveKit's and Continuwuity's domain names to Docker's custom host loopback address, represented here by `host-gateway`:
+To resolve this, follow the steps in [Docker loopback networking issues](../troubleshooting.mdx#docker-loopback-networking-issues) of the Troubleshooting page.
 
-```diff
-# in docker-compose.yaml
-services:
-  lk-jwt-service:
-    ...
-+    extra_hosts:
-+     - "livekit.example.com:host-gateway"
-+     - "matrix.example.com:host-gateway"
-```
+### Incorrect IP addresses for LiveKit
 
-After implementing the changes and restarting your compose, `lk-jwt-service` should now connect to your other services. The sidecar container test above should now return an `OK` from LiveKit.
-
-For more information about the `host-gateway` parameter, kindly refer to the `--add-host` documentation for [Docker][docker-add-host] and [Podman][podman-add-host]. Should you have further difficulties, feel free to enquire in the support rooms.
-
-[docker-add-host]: https://docs.docker.com/reference/cli/docker/container/run/#add-host
-[podman-add-host]: https://docs.podman.io/en/latest/markdown/podman-run.1.html#add-host-hostname-hostname-ip
-
-### Incorrect IP address for LiveKit
-
-By default, LiveKit automatically finds its public IP address(es), which can be seen in the "Establishing WebRTC connection" section of the connection test page. If these IPs are incorrect, you may want to hardcode your own IP by doing the following:
+By default, LiveKit automatically finds its public IP address(es), which are reflected in the "Establishing WebRTC connection" section of the connection test page. If these IPs are incorrect, you may want to hardcode your own IP by doing the following:
 
 ```diff
 ### in your livekit.yaml ###
@@ -344,19 +338,20 @@ rtc:
 + node_ip: "1.2.3.4"
 ```
 
-### Workaround for non-federating servers
+Run the LiveKit tests again, and the new updated `node_ip` should be included as one of the candidates.
 
-When deploying on servers with federation disabled (`allow_federation = false`), LiveKit will fail as it can't fetch the required [OpenID endpoint](https://spec.matrix.org/v1.17/server-server-api/#get_matrixfederationv1openiduserinfo) via federation paths.
+You may further restrict the advertised address to only the `node_ip` with the following configurations:
 
-As a workaround, you can enable federation, but forbid all remote servers via the following config parameters:
-
-```toml
-### in your continuwuity.toml file ###
-allow_federation = true
-forbidden_remote_server_names = [".*"]
+```diff
+### in your livekit.yaml ###
+rtc:
+  # ... other configs here ...
++ enable_loopback_candidate: false
++ interfaces:
++   includes: []
++ ips:
++   includes: [ "1.2.3.4/32" ]
 ```
-
-Subscribe to issue [!1440](https://forgejo.ellis.link/continuwuation/continuwuity/issues/1440) for future updates on this matter.
 
 ## Related Documentation
 
@@ -378,9 +373,15 @@ Specifications:
 
 - [MSC4143: MatrixRTC \- Real-time communication over Matrix][MSC4143]
 - [MSC4195: MatrixRTC Transport using LiveKit Backend][MSC4195]
+- [MSC3401: Native Group VoIP Signalling][MSC3401] - state events for legacy calls
+- [MSC4075: MatrixRTC invites and notifications][MSC4075] - for ringing users
+- [MSC4354: Sticky Events][MSC4354] - for MatrixRTC 2.0 calls
 
 [MSC4143]: https://github.com/matrix-org/matrix-spec-proposals/pull/4143
 [MSC4195]: https://github.com/matrix-org/matrix-spec-proposals/pull/4195
+[MSC3401]: https://github.com/matrix-org/matrix-spec-proposals/pull/3401
+[MSC4075]: https://github.com/matrix-org/matrix-spec-proposals/pull/4075
+[MSC4354]: https://github.com/matrix-org/matrix-spec-proposals/pull/4354
 
 Source code:
 
@@ -399,6 +400,47 @@ Other:
 [sspaeth-matrix-voip]: https://sspaeth.de/2026/04/matrix-voip-and-livekit/
 
 ## Appendix
+
+### MatrixRTC calling modes and enabling sticky events {#call-modes}
+
+MatrixRTC currently supports 3 calling modes:
+
+- **Legacy mode** (deprecated): calls are established by sending state events to a room. The call initiator's SFU hosts the entire call for all remote and local participants.
+- **Compatibility mode*: same as Legacy mode, but utilizes multiple SFUs between federating servers. Clients publish media streams to their own SFUs, and fetch remote streams from remote SFUs. This is the most commonly used mode nowadays.
+- **MatrixRTC 2.0 mode**: also utilizes multiple SFUs, but establishes calls with [sticky events] instead of state events.
+
+To support Legacy and Compatibility mode, ensure that the user is allowed to send the relevant state events. Usually, this means promoting them to a power level of 50 or above. Alternatively, set the power level required to send `org.matrix.msc3401.call.member` events to 0.
+
+To support MatrixRTC 2.0 mode, sticky events has to be enabled on the Matrix server. In Continuwuity, this is as easy as setting `enable_sticky_events = true` in the config file.
+
+### Creating LiveKit tokens via `livekit-cli` {#livekit-cli}
+
+To create room tokens directly without going through `lk-jwt-service`, use the [Livekit CLI tool][livekit-cli].
+
+<Tabs groupId="livekit">
+<Tab label="Bare Binary">
+
+First, download the [release tarball][livekit-cli-releases] and extract it. Then:
+
+```sh
+./lk --url https://livekit.example.com \
+  --api-key APIUxUnMnSkuFWV \
+  --api-secret t93ZVjPeoEdyx7Wbet3kG4L3NGZIZVEFvqe0UuiVc22A \
+  token create --create --join
+```
+</Tab>
+<Tab label="Docker">
+```sh
+docker run --rm docker.io/livekit/livekit-cli --url https://livekit.example.com \
+  --api-key APIUxUnMnSkuFWV \
+  --api-secret t93ZVjPeoEdyx7Wbet3kG4L3NGZIZVEFvqe0UuiVc22A \
+  token create --create --join
+```
+</Tab>
+</Tabs>
+
+[livekit-cli]: https://github.com/livekit/livekit-cli
+[livekit-cli-releases]: https://github.com/livekit/livekit-cli
 
 ### Additional TURN-over-TLS on 443 configuration
 
@@ -506,6 +548,8 @@ Then configure LiveKit, making sure to replace `COTURN_SECRET` with the one you 
 ### in your livekit.yaml ###
 rtc:
   # ... other configs here ...
+  stun_servers:
+    - coturn.example.com
   turn_servers:
     - host: coturn.example.com
       port: 443

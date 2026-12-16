@@ -40,18 +40,6 @@ pub(crate) async fn send_message_event_route(
 		.update_device_last_seen(sender_user, sender_device, client_ip)
 		.await;
 
-	// Forbid m.room.encrypted if encryption is disabled
-	if MessageLikeEventType::RoomEncrypted == body.event_type && !services.config.allow_encryption
-	{
-		return Err!(Request(Forbidden("Encryption has been disabled")));
-	}
-
-	if body.event_type == MessageLikeEventType::CallInvite
-		&& services.rooms.directory.is_public_room(&body.room_id).await
-	{
-		return Err!(Request(Forbidden("Room call invites are not allowed in public rooms")));
-	}
-
 	// Check if this is a new transaction id
 	if let Ok(response) = services
 		.transactions
@@ -89,16 +77,11 @@ pub(crate) async fn send_message_event_route(
 	let event_id = services
 		.rooms
 		.timeline
-		.build_and_append_pdu(
+		.send_timeline_event(
 			PartialPdu {
 				event_type: body.event_type.clone().into(),
 				content,
-				sticky: services
-					.config
-					.allow_sticky_events
-					.then_some(body.sticky_duration_ms)
-					.flatten()
-					.map(sticky::object),
+				sticky: body.sticky_duration_ms.map(sticky::object),
 				unsigned: Some(unsigned),
 				timestamp: if body.identity.is_appservice()
 					|| services.admin.user_is_admin(sender_user).await
@@ -111,7 +94,7 @@ pub(crate) async fn send_message_event_route(
 				..Default::default()
 			},
 			sender_user,
-			Some(&body.room_id),
+			&body.room_id,
 			None,
 		)
 		.await?;
