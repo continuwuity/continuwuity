@@ -20,9 +20,12 @@ pub(crate) trait Service: Any + Send + Sync {
 	/// service type. Note that it may be called again after a server reload,
 	/// but the prior instance will have been dropped first. Failure will
 	/// shutdown the server with an error.
-	fn build(args: Args<'_>) -> Result<Arc<impl Service>>
+	fn build(_args: Args<'_>) -> Result<Arc<Self>>
 	where
-		Self: Sized;
+		Self: Sized,
+	{
+		unimplemented!("service migrated to inherent constructor")
+	}
 
 	/// Implement the service's worker loop. The service manager spawns a
 	/// task and calls this function after all services have been built.

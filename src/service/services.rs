@@ -70,6 +70,14 @@ impl Services {
 				built
 			}};
 		}
+		#[allow(unused_macros)]
+		macro_rules! register {
+			($expr:expr) => {{
+				let built = $expr?;
+				add_service(&service, built.clone(), built.clone());
+				built
+			}};
+		}
 
 		let services = Arc::new(Self {
 			// firstrun service should be built first so other services
