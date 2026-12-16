@@ -22,6 +22,10 @@ pub(crate) async fn knock_room_route(
 		return Err!(Request(UserSuspended("You cannot perform this action while suspended.")));
 	}
 
+	if body.via.len() > super::MAX_VIAS {
+		return Err!(Request(TooLarge("Too many vias, please be less indecisive.")));
+	}
+
 	let (room_id, servers) = services
 		.rooms
 		.alias
