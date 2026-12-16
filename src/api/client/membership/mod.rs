@@ -27,6 +27,10 @@ pub(crate) use self::{
 };
 use crate::Ruma;
 
+/// The maximum number of via servers that may be supplied for membership change
+/// requests.
+const MAX_VIAS: usize = 32;
+
 /// # `POST /_matrix/client/r0/joined_rooms`
 ///
 /// Lists all rooms the user has joined.
