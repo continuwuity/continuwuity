@@ -907,7 +907,6 @@ name = "conduwuit_admin"
 version = "26.11.1"
 dependencies = [
  "clap",
- "conduwuit_api",
  "conduwuit_core",
  "conduwuit_database",
  "conduwuit_macros",
@@ -933,7 +932,6 @@ dependencies = [
  "axum",
  "base64 0.23.1",
  "bytes",
- "client-ip",
  "conduwuit_core",
  "conduwuit_macros",
  "conduwuit_service",
@@ -980,6 +978,7 @@ dependencies = [
  "cargo_toml",
  "checked_ops",
  "clap",
+ "client-ip",
  "conduwuit_build_metadata",
  "conduwuit_macros",
  "const-str",
@@ -1164,7 +1163,6 @@ dependencies = [
  "askama",
  "async-trait",
  "axum",
- "conduwuit_api",
  "conduwuit_build_metadata",
  "conduwuit_core",
  "conduwuit_database",

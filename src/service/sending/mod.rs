@@ -439,6 +439,107 @@ impl Service {
 		self.services.federation.execute(dest, request).await
 	}
 
+	/// Send a federation request to multiple servers in parallel, returning the
+	/// first successful response.
+	///
+	/// This function will panic if `destinations` is empty.
+	pub async fn send_federation_request_candidates<'i, Request>(
+		&self,
+		destinations: impl IntoIterator<Item = OwnedServerName>,
+		request: Request,
+	) -> Result<
+		Result<
+			(OwnedServerName, Request::IncomingResponse),
+			HashMap<OwnedServerName, error::Error>,
+		>,
+	>
+	where
+		Request: OutgoingRequest<
+				Authentication = ServerSignatures,
+				PathBuilder: PathBuilder<Input<'i>: FederationPathBuilderInput>,
+			> + Debug
+			+ Send
+			+ 'static,
+		<Request as OutgoingRequest>::IncomingResponse: Send + 'static,
+	{
+		self.send_federation_request_candidates_mapped(destinations, request, |_, response| {
+			Ok(response)
+		})
+		.await
+	}
+
+	/// Send a federation request to multiple servers in parallel. The first
+	/// successful response for which `map_response` returns `Ok` will be
+	/// returned.
+	///
+	/// This function will return:
+	/// - Ok(Ok((server_name, response))) if a request succeeds and passes the
+	///   filter
+	/// - Ok(Err(errors)) if no requests succeeded
+	/// - Err(err) if an internal error occurs
+	///
+	/// This function will panic if `destinations` is empty.
+	pub async fn send_federation_request_candidates_mapped<'i, Request, FilterFn, Response>(
+		&self,
+		destinations: impl IntoIterator<Item = OwnedServerName>,
+		request: Request,
+		mut map_response: FilterFn,
+	) -> Result<Result<(OwnedServerName, Response), HashMap<OwnedServerName, error::Error>>>
+	where
+		Request: OutgoingRequest<
+				Authentication = ServerSignatures,
+				PathBuilder: PathBuilder<Input<'i>: FederationPathBuilderInput>,
+			> + Debug
+			+ Send
+			+ 'static,
+		<Request as OutgoingRequest>::IncomingResponse: Send + 'static,
+		FilterFn: FnMut(
+			&ServerName,
+			<Request as OutgoingRequest>::IncomingResponse,
+		) -> Result<Response>,
+	{
+		let mut requests = JoinSet::new();
+
+		for server in destinations {
+			let request = request.clone();
+			let federation = self.services.federation.clone();
+
+			requests.spawn(async move {
+				let response = federation.execute(&server, request).await;
+
+				(server, response)
+			});
+		}
+
+		let mut errors = HashMap::new();
+
+		while let Some(result) = requests.join_next().await {
+			match result {
+				| Ok((server, Ok(response))) => match map_response(&server, response) {
+					| Ok(response) => return Ok(Ok((server, response))),
+					| Err(err) => {
+						errors.insert(server, err);
+					},
+				},
+				| Ok((server, Err(err))) => {
+					errors.insert(server, err);
+				},
+				| Err(join_err) => match join_err.try_into_panic() {
+					| Ok(panic) => {
+						return Err(error::Error::from_panic(panic));
+					},
+					| Err(join_err) => {
+						panic!("failed to join request: {join_err}");
+					},
+				},
+			}
+		}
+
+		assert!(!errors.is_empty(), "no destinations supplied");
+
+		Ok(Err(errors))
+	}
+
 	/// Like send_federation_request() but with a very large timeout
 	#[inline]
 	pub async fn send_slow_federation_request<'i, T>(

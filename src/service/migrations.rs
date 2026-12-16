@@ -25,10 +25,10 @@ use itertools::Itertools;
 use ruma::{
 	CanonicalJsonValue, MilliSecondsSinceUnixEpoch, OwnedDeviceId, OwnedEventId, OwnedRoomId,
 	OwnedUserId, RoomId, UserId,
-	api::{OAuthClientScope, client::backup::BackupAlgorithm},
+	api::OAuthClientScope,
 	events::{
-		AnyStrippedStateEvent, GlobalAccountDataEventType, StateEventType,
-		push_rules::PushRulesEvent,
+		AnyStrippedStateEvent, StateEventType,
+		push_rules::PushRulesEventContent,
 		room::member::{MembershipState, RoomMemberEventContent},
 	},
 	push::Ruleset,
@@ -38,9 +38,7 @@ use serde::Deserialize;
 use serde_json::{Value, value::to_raw_value};
 
 use crate::{
-	Services,
-	key_backups::BackupMetadata,
-	media, rooms,
+	Services, media, rooms,
 	rooms::short::{ShortRoomId, ShortStateHash},
 };
 
@@ -263,10 +261,10 @@ migration!(stringify!($name) => $name)
 				Ok(())
 			})
 		}),
-		// v23: `backupid_algorithm` and `backupid_etag` are consolidated into
-		// `backupid_metadata` with a persisted key count, and dropped.
+		// v23: Old versions may fail to deserialize the new format used for
+		// entries in `roomid_inviteviaservers`.
 		VersionBump(23),
-		migration!(migrate_backupid_metadata),
+		migration!(clear_invite_vias),
 	]
 };
 
@@ -464,17 +462,16 @@ async fn fix_push_rule_names(services: &Services) -> Result<()> {
 			},
 		};
 
-		let Some(mut account_data) = services
+		let Some(mut push_rules) = services
 			.account_data
-			.get_global::<PushRulesEvent>(&user, GlobalAccountDataEventType::PushRules)
+			.get::<PushRulesEventContent>(&user, None)
 			.await
-			.ok()
 		else {
 			// Skip users with no push rules
 			continue;
 		};
 
-		let rules_list = &mut account_data.content.global;
+		let rules_list = &mut push_rules.global;
 
 		//content rule
 		{
@@ -515,15 +512,7 @@ async fn fix_push_rule_names(services: &Services) -> Result<()> {
 			}
 		}
 
-		services
-			.account_data
-			.update(
-				None,
-				&user,
-				GlobalAccountDataEventType::PushRules.to_string().into(),
-				&serde_json::to_value(account_data).expect("to json value always works"),
-			)
-			.await?;
+		services.account_data.set(&user, None, push_rules).await;
 	}
 
 	Ok(())
@@ -546,31 +535,21 @@ async fn fix_server_default_push_rules(services: &Services) -> Result<()> {
 			},
 		};
 
-		let Some(mut account_data) = services
+		let Some(mut push_rules) = services
 			.account_data
-			.get_global::<PushRulesEvent>(&user, GlobalAccountDataEventType::PushRules)
+			.get::<PushRulesEventContent>(&user, None)
 			.await
-			.ok()
 		else {
 			// Skip users with no push rules
 			continue;
 		};
 
 		let user_default_rules = Ruleset::server_default(&user);
-		account_data
-			.content
+		push_rules
 			.global
 			.update_with_server_default(user_default_rules);
 
-		services
-			.account_data
-			.update(
-				None,
-				&user,
-				GlobalAccountDataEventType::PushRules.to_string().into(),
-				&serde_json::to_value(account_data).expect("to json value always works"),
-			)
-			.await?;
+		services.account_data.set(&user, None, push_rules).await;
 	}
 
 	Ok(())
@@ -921,7 +900,7 @@ async fn fix_local_invite_state(services: &Services) -> Result {
 				&& services.globals.user_is_local(&membership_event.sender) {
 
 				// build and save stripped state for their invite in the database
-				let stripped_state = services.rooms.state.summary_stripped(&membership_event, &room_id, &user_id, false).await;
+				let stripped_state = services.rooms.state.room_stripped_state(&membership_event, &room_id, &user_id, false).await;
 				userroomid_invitestate.put((&user_id, &room_id), Json(stripped_state));
 				fixed = fixed.saturating_add(1);
 			}
@@ -1504,51 +1483,12 @@ async fn consistency_check_extremity_tracker(services: &Services) -> Result {
 	Ok(())
 }
 
-pub(crate) async fn migrate_backupid_metadata(services: &Services) -> Result {
-	type BackupKey<'a> = (OwnedUserId, &'a str);
-	type SessionKey<'a> = (OwnedUserId, &'a str, Ignore, Ignore);
+async fn clear_invite_vias(services: &Services) -> Result {
+	// Clear the roomid_inviteviaservers table, which previously
+	// stored invite via servers in a very unhelpful format.
 
-	let db = &services.db;
-	let backupid_algorithm = db["backupid_algorithm"].clone();
-	let backupid_etag = db["backupid_etag"].clone();
-	let backupid_metadata = db["backupid_metadata"].clone();
-	let backupkeyid_backup = db["backupkeyid_backup"].clone();
-
-	let mut counts = HashMap::<(OwnedUserId, String), u64>::new();
-	backupkeyid_backup
-		.keys::<SessionKey<'_>>()
-		.ignore_err()
-		.ready_for_each(|(user_id, version, ..)| {
-			let count = counts.entry((user_id, version.to_owned())).or_default();
-			*count = count.saturating_add(1);
-		})
-		.await;
-
-	let mut migrated = 0_usize;
-	let mut entries = backupid_algorithm
-		.stream::<BackupKey<'_>, Raw<BackupAlgorithm>>()
-		.ignore_err();
-	while let Some(((user_id, version), algorithm)) = entries.next().await {
-		let key = (&user_id, version);
-		let etag = backupid_etag
-			.qry(&key)
-			.await
-			.deserialized::<u64>()
-			.unwrap_or(0);
-		let count = counts
-			.remove(&(user_id.clone(), version.to_owned()))
-			.unwrap_or(0);
-
-		let metadata = BackupMetadata { algorithm, etag, count };
-		backupid_metadata.put(key, Json(metadata));
-		migrated = migrated.saturating_add(1);
-	}
-	drop(entries);
-
-	db.db.drop_column("backupid_algorithm")?;
-	db.db.drop_column("backupid_etag")?;
-
-	info!(?migrated, "Migrated key backup metadata.");
+	services.db["roomid_inviteviaservers"].clear().await;
+	info!("Cleared roomid_inviteviaservers.");
 
 	Ok(())
 }

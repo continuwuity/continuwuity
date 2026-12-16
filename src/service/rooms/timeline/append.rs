@@ -29,8 +29,8 @@ use ruma::{
 	CanonicalJsonObject, CanonicalJsonValue, OwnedEventId, OwnedRoomId, OwnedServerName, RoomId,
 	RoomVersionId, ServerName, UserId,
 	events::{
-		AnySyncTimelineEvent, GlobalAccountDataEventType, TimelineEventType,
-		push_rules::PushRulesEvent,
+		AnySyncTimelineEvent, TimelineEventType,
+		push_rules::PushRulesEventContent,
 		relation::RelationType,
 		room::{
 			member::{MembershipState, RoomMemberEventContent},
@@ -450,12 +450,9 @@ impl super::Service {
 			let rules_for_user = self
 				.services
 				.account_data
-				.get_global(user, GlobalAccountDataEventType::PushRules)
+				.get::<PushRulesEventContent>(user, None)
 				.await
-				.map_or_else(
-					|_| Ruleset::server_default(user),
-					|ev: PushRulesEvent| ev.content.global,
-				);
+				.map_or_else(|| Ruleset::server_default(user), |content| content.global);
 
 			let mut highlight = false;
 			let mut notify = false;

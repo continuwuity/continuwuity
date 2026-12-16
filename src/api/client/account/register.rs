@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use axum::extract::State;
-use conduwuit::{Err, Result, info};
+use conduwuit::{Err, Result, client_ip::ClientIp, info};
 use conduwuit_service::Services;
 use futures::StreamExt;
 use lettre::{Address, message::Mailbox};
@@ -21,7 +21,7 @@ use service::{
 	users::{DeviceToken, HashedPassword},
 };
 
-use crate::{Ruma, client_ip::ClientIp};
+use crate::Ruma;
 
 /// # `POST /_matrix/client/v3/register`
 ///

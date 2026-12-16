@@ -56,14 +56,6 @@ Gets all the room state events at the specified event.
 
 State at event might not be available for some PDUs, such as rejected ones.
 
-## `!admin debug get-signing-keys`
-
-Get and display signing keys from local cache or remote server
-
-## `!admin debug get-verify-keys`
-
-Get and display signing keys from local cache or remote server
-
 ## `!admin debug ping`
 
 Sends a federation request to the remote server's `/_matrix/federation/v1/version` endpoint and measures the latency it took for the server to respond
@@ -116,7 +108,7 @@ Useful for debugging well-known issues
 
 Print extended memory usage
 
-Optional argument is a character mask (a sequence of characters in any order) which enable additional extended statistics. Known characters are "abdeglmx". For convenience, a '*' will enable everything.
+Optional argument is a character mask (a sequence of characters in any order) which enable additional extended statistics. Known characters are "abdeglmx" and 'J' for JSON output. For convenience, a '*' will enable everything.
 
 ## `!admin debug runtime-metrics`
 
@@ -149,6 +141,18 @@ Send a test email to the invoking admin's email address
 ## `!admin debug rooms-by-extremity-count`
 
 Lists room IDs by forward extremity count in descending order
+
+## `!admin debug servers-in-backoff`
+
+Lists remote servers that are currently in a "backoff" state.
+
+Servers in this list will not be contacted until the retry time elapses, or they make contact first.
+
+"Stale" indicates that routing information may be out of date, and the remote will be re-resolved immediately before the next contact attempt.
+
+## `!admin debug recalculate-presence-recipients`
+
+Recalculate a local user's presence recipients list
 
 ## `!admin debug tester`
 

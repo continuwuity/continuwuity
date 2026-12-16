@@ -250,6 +250,10 @@ impl Services {
 	}
 }
 
+impl conduwuit::client_ip::ConfigProvider for Services {
+	fn config(&self) -> &conduwuit::Config { &self.config }
+}
+
 #[allow(clippy::needless_pass_by_value)]
 fn add_service(map: &Arc<Map>, s: Arc<dyn Service>, a: Arc<dyn Any + Send + Sync>) {
 	let name = s.name();

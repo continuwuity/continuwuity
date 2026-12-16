@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use conduwuit::trace;
+use conduwuit::{Pdu, trace};
 use conduwuit_core::{
 	Err, Result,
 	matrix::{event::Event, pdu::PartialPdu},
@@ -8,7 +8,7 @@ use conduwuit_core::{
 };
 use futures::{FutureExt, StreamExt};
 use ruma::{
-	OwnedEventId, OwnedServerName, RoomId, UserId,
+	CanonicalJsonObject, OwnedEventId, OwnedServerName, RoomId, UserId,
 	events::{
 		TimelineEventType,
 		room::{
@@ -36,10 +36,31 @@ impl super::Service {
 			.create_hash_and_sign_event(partial_pdu, sender, room_id, state_lock)
 			.await?;
 
+		self.append_local_pdu(pdu, pdu_json, state_lock).await
+	}
+
+	/// Appends a persisted data unit to the room it belongs to and federates it
+	/// to other servers. The PDU _must_ have been created by the local server
+	/// via [`Self::create_hash_and_sign_event`] or similar code.
+	pub async fn append_local_pdu(
+		&self,
+		pdu: Pdu,
+		pdu_json: CanonicalJsonObject,
+		state_lock: &RoomMutexGuard,
+	) -> Result<OwnedEventId> {
 		let room_id = pdu.room_id_or_hash();
+		let sender = pdu.sender();
+
 		if self.services.admin.is_admin_room(&room_id).await {
 			self.check_pdu_for_admin_room(&pdu, sender).boxed().await?;
 		}
+
+		let mut recipient_servers: HashSet<OwnedServerName> = self
+			.services
+			.state_cache
+			.room_servers(&room_id)
+			.collect()
+			.await;
 
 		// If redaction event is not authorized, do not append it to the
 		// timeline
@@ -78,6 +99,9 @@ impl super::Service {
 		if *pdu.kind() == TimelineEventType::RoomMember {
 			trace!("Running room member checks for room {room_id}");
 			let content: RoomMemberEventContent = pdu.get_content()?;
+			let target_user = pdu
+				.state_key()
+				.and_then(|state_key| UserId::parse(state_key).ok());
 
 			if content.join_authorized_via_users_server.is_some()
 				&& content.membership != MembershipState::Join
@@ -97,7 +121,19 @@ impl super::Service {
 					"Authorising user does not belong to this homeserver"
 				)));
 			}
+
+			// For membership events, we want to tell the user's server
+			// that the membership change happened even if it isn't a resident.
+			// The exception is if the event is a ban, to avoid needlessly
+			// telling other servers when someone bans their users from rooms
+			// they aren't in.
+			if let Some(target_user) = target_user
+				&& content.membership != MembershipState::Ban
+			{
+				recipient_servers.insert(target_user.server_name().to_owned());
+			}
 		}
+
 		if *pdu.kind() == TimelineEventType::RoomCreate {
 			trace!("Creating shortroomid for {room_id}");
 			self.services
@@ -159,33 +195,13 @@ impl super::Service {
 			}
 		}
 
-		let mut servers: HashSet<OwnedServerName> = self
-			.services
-			.state_cache
-			.room_servers(&room_id)
-			.collect()
-			.await;
+		// Don't send the event to ourselves, we already have it
+		recipient_servers.remove(self.services.globals.server_name());
 
-		// In case we are kicking or banning a user, we need to inform their
-		// server of the change
-		if *pdu.kind() == TimelineEventType::RoomMember {
-			if let Some(state_key_uid) = &pdu
-				.state_key
-				.as_ref()
-				.and_then(|state_key| UserId::parse(state_key.as_str()).ok())
-			{
-				servers.insert(state_key_uid.server_name().to_owned());
-			}
-		}
-
-		// Remove our server from the server list since it will be added to it
-		// by room_servers() and/or the if statement above
-		servers.remove(self.services.globals.server_name());
-
-		trace!("Sending PDU {} to {} servers", pdu.event_id(), servers.len());
+		trace!("Sending PDU {} to {} servers", pdu.event_id(), recipient_servers.len());
 		self.services
 			.sending
-			.send_pdu_servers(servers.stream(), &pdu_id)
+			.send_pdu_servers(recipient_servers.stream(), &pdu_id)
 			.await?;
 
 		trace!("Event {} in room {:?} has been appended", pdu.event_id(), room_id);

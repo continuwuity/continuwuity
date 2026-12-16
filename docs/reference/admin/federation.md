@@ -27,3 +27,7 @@ Respecting homeservers put this file here for listing administration, moderation
 ## `!admin federation remote-user-in-rooms`
 
 Lists all the rooms we share/track with the specified *remote* user
+
+## `!admin federation get-signing-keys`
+
+Queries the remote server for their current signing keys

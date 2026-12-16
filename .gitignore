@@ -95,6 +95,7 @@ rustc-ice-*
 
 # complement test logs are huge
 tests/test_results/complement/test_logs.jsonl
+tests/test_results/complement/test_logs/
 
 # Node
 node_modules/
