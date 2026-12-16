@@ -12,7 +12,7 @@ use conduwuit::{
 	utils::{IterStream, ReadyExt, to_canonical_object},
 	warn,
 };
-use futures::{FutureExt, StreamExt, TryFutureExt, join};
+use futures::{FutureExt, StreamExt, TryFutureExt};
 use ruma::{
 	OwnedRoomId, OwnedServerName, OwnedUserId, RoomId, ServerName, UserId,
 	api::federation::membership::{create_join_event, prepare_join_event},
@@ -57,15 +57,29 @@ impl<'id> From<&'id ServerName> for JoinConditionEntity<'id> {
 	fn from(value: &'id ServerName) -> Self { Self::Server(value) }
 }
 
+/// Whether or not the local server can potentially authorize
+/// a join to a room.
+pub enum LocalJoinAuth {
+	/// The local server can authorize the join, potentially
+	/// with an authorizing user.
+	Authorized(Option<OwnedUserId>),
+	/// The local server cannot authorize the join.
+	UnableToAuthorizeJoin,
+	/// The local server knows that the joining user is authorized
+	/// to join the room, but cannot grant their join request.
+	UnableToGrantJoin,
+}
+
 impl super::Service {
 	/// Join a local user to a room.
+	#[tracing::instrument(skip_all, fields(%sender_user, %room_id, ?reason), level = "info")]
 	pub async fn join_room(
 		&self,
 		sender_user: &UserId,
 		room_id: &RoomId,
 		reason: Option<String>,
 		additional_vias: HashSet<OwnedServerName>,
-	) -> Result<OwnedRoomId> {
+	) -> Result {
 		assert!(self.services.globals.user_is_local(sender_user), "user should be local");
 
 		let state_lock = self.services.state.mutex.lock(room_id).await;
@@ -83,10 +97,19 @@ impl super::Service {
 			.await
 			.unwrap_or(MembershipState::Leave);
 
-		if current_membership == MembershipState::Join {
-			return Ok(room_id.to_owned());
-		} else if current_membership == MembershipState::Ban {
-			return Err!(Request(Forbidden("You are banned from this room.")));
+		let servers = self
+			.collect_remote_membership_vias(
+				sender_user,
+				room_id,
+				&current_membership,
+				additional_vias,
+			)
+			.await;
+
+		if !server_in_room && servers.is_empty() {
+			return Err!(Request(NotFound(
+				"No servers could be found to assist with joining this room."
+			)));
 		}
 
 		if let Err(e) = self
@@ -104,7 +127,66 @@ impl super::Service {
 		{
 			warn!("Antispam prevented user {} from joining room {}: {}", sender_user, room_id, e);
 			return Err!(Request(Forbidden("You are not allowed to join this room.")));
-		} else if self.services.antispam.check_all_joins() {
+		}
+
+		let local_join_auth = if server_in_room {
+			Some(
+				self.can_authorize_join(sender_user, room_id, current_membership, &state_lock)
+					.await?,
+			)
+		} else {
+			None
+		};
+
+		// Check if we can join locally first.
+		if let Some(LocalJoinAuth::Authorized(auth_user)) = local_join_auth {
+			let content = assign!(
+				self.create_member_event_content_with_profile(MembershipState::Join, sender_user, reason).await,
+				{ join_authorized_via_users_server: auth_user }
+			);
+
+			self.services
+				.timeline
+				.build_and_append_pdu(
+					PartialPdu::state(sender_user.to_string(), &content),
+					sender_user,
+					Some(room_id),
+					&state_lock,
+				)
+				.await
+				.inspect_err(|err| error!("Failed to join room locally: {err}"))?;
+
+			info!("Successfully joined room locally.");
+
+			return Ok(());
+		}
+
+		drop(state_lock);
+
+		// If we aren't a resident of the room, or can't authorize a join
+		// locally, try to join over federation.
+
+		self.join_remote_room(sender_user, room_id, reason, servers, local_join_auth.is_some())
+			.boxed()
+			.await
+			.inspect_err(|err| error!("Failed to join room over federation: {err}"))?;
+
+		Ok(())
+	}
+
+	/// Check if we can create an authorized join event for `sender_user` to
+	/// `room_id` based off of `sender_user`'s membership and `room_id`'s join
+	/// rules.
+	///
+	/// This function assumes we are already a resident of `room_id`.
+	pub async fn can_authorize_join(
+		&self,
+		sender_user: &UserId,
+		room_id: &RoomId,
+		current_membership: MembershipState,
+		state_lock: &RoomMutexGuard,
+	) -> Result<LocalJoinAuth> {
+		if self.services.antispam.check_all_joins() {
 			if self
 				.services
 				.antispam
@@ -112,129 +194,112 @@ impl super::Service {
 				.await
 				!= JoinConditionResult::Satisfied
 			{
-				warn!("Antispam prevented user {} from joining room {}", sender_user, room_id);
-				return Err!(Request(Forbidden("Antispam rejected join request.")));
+				warn!("Local join blocked by antispam");
+				return Err!(Request(Forbidden(
+					"Your request to join has been flagged as spam."
+				)));
 			}
 		}
 
-		let servers = self
-			.collect_remote_membership_vias(
-				sender_user,
-				room_id,
-				&current_membership,
-				additional_vias,
-			)
-			.await;
+		match current_membership {
+			| MembershipState::Invite | MembershipState::Join => {
+				// We can always authorize a local join if the user is invited
+				// or joined, without any authorizing user.
+				info!("Local join is authorized, user is invited or joined already");
+				Ok(LocalJoinAuth::Authorized(None))
+			},
+			| MembershipState::Leave => {
+				// If the user is left, we might need an authorizing user
+				// depending on the join conditions.
 
-		if !server_in_room && servers.is_empty() {
-			return Err!(Request(NotFound(
-				"No servers were provided to assist in joining the room remotely, and we are \
-				 not already participating in the room."
-			)));
-		}
+				let join_rules = self.services.state_accessor.get_join_rules(room_id).await;
 
-		if server_in_room {
-			// Try to join the room locally.
-			match self
-				.join_local_room(
-					sender_user,
-					room_id,
-					current_membership,
-					reason.clone(),
-					&state_lock,
-				)
-				.boxed()
-				.await
-			{
-				| Ok(()) => {
-					// We were able to authorize a local join.
-					info!("Joined room locally");
-					return Ok(room_id.to_owned());
-				},
-				| Err(err) => {
-					// We couldn't authorize a local join, probably because it's
-					// restricted and we couldn't satisfy
-					// the join rules ourselves.
-					if servers.is_empty() {
-						return Err(err);
-					}
-					info!(?err, "Failed to join room locally, trying over federation instead");
-				},
-			}
-		}
+				match join_rules {
+					| JoinRule::Restricted(conditions)
+					| JoinRule::KnockRestricted(conditions) => {
+						// We might be able to authorize a local join if the
+						// room is restricted.
 
-		drop(state_lock);
+						match self
+							.evaluate_join_conditions(room_id, sender_user.into(), &conditions)
+							.await
+						{
+							| JoinConditionResult::Satisfied => {
+								// The user satisfies the join conditions, we
+								// need an authorizing user.
 
-		// If we aren't participating in the room, or failed to join locally,
-		// try to join over federation.
-
-		self.join_remote_room(sender_user, room_id, reason, servers)
-			.boxed()
-			.await?;
-
-		Ok(room_id.to_owned())
-	}
-
-	#[tracing::instrument(skip_all, fields(%sender_user, %room_id), name = "join_local", level = "info")]
-	async fn join_local_room(
-		&self,
-		sender_user: &UserId,
-		room_id: &RoomId,
-		current_membership: MembershipState,
-		reason: Option<String>,
-		state_lock: &RoomMutexGuard,
-	) -> Result {
-		info!("Joining room locally");
-
-		let (room_version, join_rules) = join!(
-			self.services.state.get_room_version(room_id),
-			self.services.state_accessor.get_join_rules(room_id),
-		);
-
-		let room_version = room_version?;
-		let room_version_rules = room_version.rules().unwrap();
-
-		let mut auth_user: Option<OwnedUserId> = None;
-
-		if !matches!(current_membership, MembershipState::Invite | MembershipState::Knock)
-			&& let JoinRule::Restricted(conditions) | JoinRule::KnockRestricted(conditions) =
-				&join_rules
-		{
-			if room_version_rules.authorization.restricted_join_rule {
-				// This is a restricted room, check if we can complete the join
-				// requirements locally.
-				if self
-					.evaluate_join_conditions(room_id, sender_user.into(), conditions)
-					.await
-					== JoinConditionResult::Satisfied
-				{
-					// Try to find an authorizing user. If we can't find one,
-					// the local join will fail to authorize and we'll fall back
-					// to federation.
-					auth_user = self
-						.select_authorizing_user(room_id, sender_user, state_lock)
-						.await
-						.ok();
+								if let Some(auth_user) = self
+									.select_authorizing_user(room_id, sender_user, state_lock)
+									.await
+								{
+									info!(
+										?auth_user,
+										"Local join to restricted room is authorized"
+									);
+									Ok(LocalJoinAuth::Authorized(Some(auth_user)))
+								} else {
+									Ok(LocalJoinAuth::UnableToGrantJoin)
+								}
+							},
+							| JoinConditionResult::Unsatisfied => {
+								// The user does not satisfy the join
+								// conditions.
+								Err!(Request(Forbidden(
+									"You do not satisfy this room's join conditions."
+								)))
+							},
+							| JoinConditionResult::UnableToAuthorizeJoin => {
+								// We couldn't check the join conditions.
+								info!(
+									"Local join is not authorized, we couldn't check all join \
+									 conditions"
+								);
+								Ok(LocalJoinAuth::UnableToAuthorizeJoin)
+							},
+						}
+					},
+					| JoinRule::Public => {
+						// We can always authorize a local join if the room is
+						// public, without any authorizing user.
+						info!("Local join to public room is authorized");
+						Ok(LocalJoinAuth::Authorized(None))
+					},
+					| JoinRule::Invite | JoinRule::Private => {
+						// Users need invites to join private rooms.
+						Err!(Request(Forbidden("This room is private.")))
+					},
+					| other => {
+						// We can't authorize joins to rooms with join rules we
+						// don't recognize.
+						info!(join_rule = ?other, "Local join is not authorized, we don't support this join rule");
+						Ok(LocalJoinAuth::UnableToAuthorizeJoin)
+					},
 				}
-			}
+			},
+			| MembershipState::Knock => {
+				// Users cannot join rooms they're knocking on.
+				Err!(Request(Forbidden("You are knocking on this room.")))
+			},
+			| MembershipState::Ban => {
+				// Users cannot join rooms they're banned from.
+				Err!(Request(Forbidden("You are banned from this room.")))
+			},
+			| other => {
+				// We don't know the user's membership, so we can't help them
+				// join.
+
+				if self.services.globals.user_is_local(sender_user) {
+					// How did we get here?
+					error!(membership = ?other, "Local user has unsupported membership state in a room");
+					Err!(Request(Forbidden(
+						"Your membership state is not supported by this server."
+					)))
+				} else {
+					info!(membership = ?other, "Local join is not authorized, we don't support this membership");
+					Ok(LocalJoinAuth::UnableToAuthorizeJoin)
+				}
+			},
 		}
-
-		let content = assign!(
-			self.create_member_event_content_with_profile(MembershipState::Join, sender_user, reason).await,
-			{ join_authorized_via_users_server: auth_user }
-		);
-
-		self.services
-			.timeline
-			.build_and_append_pdu(
-				PartialPdu::state(sender_user.to_string(), &content),
-				sender_user,
-				Some(room_id),
-				state_lock,
-			)
-			.await?;
-
-		Ok(())
 	}
 
 	#[tracing::instrument(skip_all, fields(%sender_user, %room_id), name = "join_remote_room", level = "info")]
@@ -244,6 +309,7 @@ impl super::Service {
 		room_id: &RoomId,
 		reason: Option<String>,
 		servers: HashSet<OwnedServerName>,
+		could_not_authorize_local_join: bool,
 	) -> Result {
 		info!(?servers, "Asking candidate servers to provide a join event");
 
@@ -309,6 +375,7 @@ impl super::Service {
 		// If the room we're joining is restricted, the assisting server will
 		// include a copy of the join event, signed by itself, in the response.
 		// We need to copy that signature into our version of the join event.
+
 		if let Some(raw_remote_signed_join_event) = &send_join_response.room_state.event {
 			debug!("Including assisting server's join event signature");
 
@@ -346,7 +413,11 @@ impl super::Service {
 					.as_object_mut()
 					.expect("event should be well-formed")
 					.insert(assisting_server.to_string(), remote_signatures.into());
-			} else {
+			} else if could_not_authorize_local_join {
+				// We're a resident of this room but couldn't authorize the join
+				// locally, so the remote probably should have provided a
+				// signature.
+
 				warn!(
 					"Assisting server {assisting_server} did not provide its own signature on \
 					 this join event, our join may fail to authorize."
@@ -586,7 +657,7 @@ impl super::Service {
 			.process_pending_join_pdus(room_id)
 			.await;
 
-		info!(?assisting_server, "Joined room over federation");
+		info!(?assisting_server, "Successfully join room over federation.");
 
 		Ok(())
 	}
@@ -598,7 +669,7 @@ impl super::Service {
 		room_id: &'a RoomId,
 		user_id: &'a UserId,
 		state_lock: &'a RoomMutexGuard,
-	) -> Result<OwnedUserId> {
+	) -> Option<OwnedUserId> {
 		let candidates = self.services.state_cache.local_users_in_room(room_id);
 
 		let mut candidates = std::pin::pin!(candidates);
@@ -610,13 +681,11 @@ impl super::Service {
 				.user_can_invite(room_id, &candidate, user_id, state_lock)
 				.await
 			{
-				return Ok(candidate);
+				return Some(candidate);
 			}
 		}
 
-		Err!(Request(UnableToGrantJoin(
-			"No user on this server is able to assist in joining."
-		)))
+		None
 	}
 
 	/// Checks whether the given user can join the given room via a restricted

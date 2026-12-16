@@ -337,13 +337,13 @@ impl super::Service {
 				.boxed()
 				.await
 			{
+				| Ok(()) => {
+					info!("Automatically joined room {room} for user {user_id}");
+				},
 				| Err(e) => {
 					// don't return this error so we don't fail
 					// registrations
 					error!("Failed to automatically join room {room} for user {user_id}: {e}");
-				},
-				| _ => {
-					info!("Automatically joined room {room} for user {user_id}");
 				},
 			}
 		}

@@ -29,14 +29,14 @@ pub(crate) async fn join_room_by_id_route(
 	banned_room_check(&services, sender_user, Some(&body.room_id), body.room_id.server_name())
 		.await?;
 
-	let room_id = services
+	services
 		.rooms
 		.membership
 		.join_room(sender_user, &body.room_id, body.reason.clone(), HashSet::new())
 		.boxed()
 		.await?;
 
-	Ok(join_room_by_id::v3::Response::new(room_id))
+	Ok(join_room_by_id::v3::Response::new(body.room_id.clone()))
 }
 
 /// # `POST /_matrix/client/r0/join/{roomIdOrAlias}`
@@ -71,7 +71,7 @@ pub(crate) async fn join_room_by_id_or_alias_route(
 
 	banned_room_check(&services, sender_user, Some(&room_id), room_id.server_name()).await?;
 
-	let room_id = services
+	services
 		.rooms
 		.membership
 		.join_room(sender_user, &room_id, body.reason.clone(), HashSet::from_iter(servers))

@@ -47,7 +47,7 @@ mod join;
 mod knock;
 mod leave;
 
-pub use join::{JoinConditionEntity, JoinConditionResult};
+pub use join::{JoinConditionEntity, JoinConditionResult, LocalJoinAuth};
 
 pub struct Service {
 	services: Services,
