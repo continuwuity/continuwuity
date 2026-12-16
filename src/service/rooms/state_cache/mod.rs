@@ -12,11 +12,7 @@ use conduwuit::{
 	utils::{ReadyExt, stream::TryIgnore},
 };
 use database::{Deserialized, Ignore, Interfix, Map};
-use futures::{
-	Stream, StreamExt,
-	future::{join5, ready},
-	pin_mut,
-};
+use futures::{Stream, StreamExt, future::ready, pin_mut};
 use ruma::{
 	OwnedRoomId, OwnedServerName, OwnedUserId, RoomId, ServerName, UserId,
 	events::{AnyStrippedStateEvent, room::member::MembershipState},
@@ -469,22 +465,29 @@ impl Service {
 		user_id: &UserId,
 		room_id: &RoomId,
 	) -> Option<MembershipState> {
-		let states = join5(
+		let (is_joined, is_left, is_knocked, is_invited, once_joined, is_resident) = futures::join!(
 			self.is_joined(user_id, room_id),
 			self.is_left(user_id, room_id),
 			self.is_knocked(user_id, room_id),
 			self.is_invited(user_id, room_id),
 			self.once_joined(user_id, room_id),
-		)
-		.await;
+			self.server_in_room(self.services.globals.server_name(), room_id)
+		);
 
-		match states {
-			| (true, ..) => Some(MembershipState::Join),
-			| (_, true, ..) => Some(MembershipState::Leave),
-			| (_, _, true, ..) => Some(MembershipState::Knock),
-			| (_, _, _, true, ..) => Some(MembershipState::Invite),
-			| (false, false, false, false, true) => Some(MembershipState::Ban),
-			| _ => None,
+		if is_joined {
+			Some(MembershipState::Join)
+		} else if is_left {
+			Some(MembershipState::Leave)
+		} else if is_knocked {
+			Some(MembershipState::Knock)
+		} else if is_invited {
+			Some(MembershipState::Invite)
+		} else if once_joined && is_resident {
+			// Only return Ban if we're a resident of the room
+			// See: https://forgejo.ellis.link/continuwuation/continuwuity/issues/855
+			Some(MembershipState::Ban)
+		} else {
+			None
 		}
 	}
 

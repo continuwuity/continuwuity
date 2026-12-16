@@ -76,18 +76,12 @@ impl super::Service {
 			.server_in_room(self.services.globals.server_name(), room_id)
 			.await;
 
-		// Only check our known membership if we're already in the room.
-		// See: https://forgejo.ellis.link/continuwuation/continuwuity/issues/855
-		let current_membership = if server_in_room {
-			self.services
-				.state_accessor
-				.get_member(room_id, sender_user)
-				.await
-				.ok()
-				.map_or(MembershipState::Leave, |content| content.membership)
-		} else {
-			MembershipState::Leave
-		};
+		let current_membership = self
+			.services
+			.state_cache
+			.user_membership(sender_user, room_id)
+			.await
+			.unwrap_or(MembershipState::Leave);
 
 		if current_membership == MembershipState::Join {
 			return Ok(room_id.to_owned());
