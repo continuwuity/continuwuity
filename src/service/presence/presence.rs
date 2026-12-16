@@ -43,7 +43,7 @@ impl Presence {
 	pub(super) async fn to_presence_event(
 		&self,
 		user_id: &UserId,
-		users: &users::Service,
+		users: &users::Data,
 	) -> PresenceEvent {
 		let now = utils::millis_since_unix_epoch();
 		let last_active_ago = Some(UInt::new_saturating(now.saturating_sub(self.last_active_ts)));

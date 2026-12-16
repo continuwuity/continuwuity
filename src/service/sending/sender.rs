@@ -672,7 +672,7 @@ impl Service {
 		let receipts = self
 			.services
 			.read_receipt
-			.readreceipts_since(room_id, Some(since.0));
+			.readreceipts_since(room_id, since.0);
 
 		pin_mut!(receipts);
 		let mut maps = Vec::new();

@@ -22,44 +22,51 @@ use ruma::{
 	serde::Raw,
 };
 
-use self::data::{Data, ReceiptItem};
+pub(crate) use self::data::{Data, ReceiptItem};
 use crate::{
-	Dep, rooms,
+	rooms,
 	sending::{self, EduBuf},
 	sync,
 };
 
 pub struct Service {
 	services: Services,
-	db: Data,
+	db: Arc<Data>,
 }
 
 struct Services {
-	sending: Dep<sending::Service>,
-	short: Dep<rooms::short::Service>,
-	state_cache: Dep<rooms::state_cache::Service>,
-	sync: Dep<sync::Service>,
-	timeline: Dep<rooms::timeline::Service>,
+	sending: Arc<sending::Service>,
+	short: Arc<rooms::short::Service>,
+	state_cache: Arc<rooms::state_cache::Service>,
+	sync: Arc<sync::Service>,
+	timeline: Arc<rooms::timeline::Data>,
 }
 
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			services: Services {
-				sending: args.depend::<sending::Service>("sending"),
-				short: args.depend::<rooms::short::Service>("rooms::short"),
-				state_cache: args.depend::<rooms::state_cache::Service>("rooms::state_cache"),
-				sync: args.depend::<sync::Service>("sync"),
-				timeline: args.depend::<rooms::timeline::Service>("rooms::timeline"),
-			},
-			db: Data::new(&args),
-		}))
-	}
-
 	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 }
 
 impl Service {
+	pub(crate) fn build(
+		db: Arc<Data>,
+		sending: Arc<sending::Service>,
+		short: Arc<rooms::short::Service>,
+		state_cache: Arc<rooms::state_cache::Service>,
+		sync: Arc<sync::Service>,
+		timeline: Arc<rooms::timeline::Data>,
+	) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self {
+			services: Services {
+				sending,
+				short,
+				state_cache,
+				sync,
+				timeline,
+			},
+			db,
+		}))
+	}
+
 	/// Replaces the previous read receipt.
 	pub async fn readreceipt_update(
 		&self,

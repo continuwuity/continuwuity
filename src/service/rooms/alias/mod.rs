@@ -1,3 +1,4 @@
+mod data;
 mod remote;
 
 use std::sync::Arc;
@@ -6,24 +7,19 @@ use conduwuit::{
 	Err, Result, err,
 	utils::{ReadyExt, stream::TryIgnore},
 };
-use database::{Deserialized, Ignore, Interfix, Map};
+use database::{Deserialized, Ignore, Interfix};
 use futures::{Stream, StreamExt};
 use ruma::{
 	OwnedRoomAliasId, OwnedRoomId, OwnedServerName, OwnedUserId, RoomAliasId, RoomId,
 	RoomOrAliasId, UserId, events::StateEventType,
 };
 
+pub(crate) use self::data::Data;
 use crate::{Dep, admin, appservice, appservice::RegistrationInfo, globals, rooms, sending};
 
 pub struct Service {
-	db: Data,
+	db: Arc<Data>,
 	services: Services,
-}
-
-struct Data {
-	alias_userid: Arc<Map>,
-	alias_roomid: Arc<Map>,
-	aliasid_alias: Arc<Map>,
 }
 
 struct Services {
@@ -38,11 +34,7 @@ struct Services {
 impl crate::Service for Service {
 	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
 		Ok(Arc::new(Self {
-			db: Data {
-				alias_userid: args.db["alias_userid"].clone(),
-				alias_roomid: args.db["alias_roomid"].clone(),
-				aliasid_alias: args.db["aliasid_alias"].clone(),
-			},
+			db: Data::new(args.db),
 			services: Services {
 				admin: args.depend::<admin::Service>("admin"),
 				appservice: args.depend::<appservice::Service>("appservice"),

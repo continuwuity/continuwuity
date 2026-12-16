@@ -109,6 +109,10 @@ impl Services {
 		let account_data =
 			register!(account_data::Service::build(&db, globals.clone(), sync.clone()));
 		let users_store = users::Data::new(&db, globals.clone(), account_data.clone());
+		let sending_store = sending::Data::new(&db, globals.clone());
+		let appservice_registry = appservice::Registry::new();
+		let read_receipt_store = rooms::read_receipt::Data::new(&db, globals.clone());
+		let alias_store = rooms::alias::Data::new(&db);
 		let state_store = rooms::state::Data::new(&db);
 		let state_cache_store = rooms::state_cache::Data::new(&db);
 		let threads_store = rooms::threads::Data::new(&db, pdu_store.clone());
@@ -193,6 +197,53 @@ impl Services {
 			rooms_pdu_metadata.clone(),
 			pdu_store.clone(),
 		));
+		let pusher = register!(pusher::Service::build(
+			&server,
+			&db,
+			globals.clone(),
+			account_data.clone(),
+			client.clone(),
+			config.clone(),
+			rooms_state_accessor.clone(),
+			rooms_state_cache.clone(),
+			users_store.clone(),
+			sending_store.clone(),
+		));
+		let sending = register!(sending::Service::build(
+			&server,
+			sending_store.clone(),
+			alias_store.clone(),
+			client.clone(),
+			globals.clone(),
+			rooms_state_cache.clone(),
+			rooms_user.clone(),
+			users_store.clone(),
+			read_receipt_store.clone(),
+			pdu_store.clone(),
+			account_data.clone(),
+			appservice_registry.clone(),
+			pusher.clone(),
+			federation.clone(),
+		));
+		let rooms_read_receipt = register!(rooms::read_receipt::Service::build(
+			read_receipt_store,
+			sending.clone(),
+			rooms_short.clone(),
+			rooms_state_cache.clone(),
+			sync.clone(),
+			pdu_store.clone(),
+		));
+		let presence = register!(presence::Service::build(
+			&server,
+			&db,
+			globals.clone(),
+			users_store.clone(),
+			account_data.clone(),
+			sending.clone(),
+			rooms_state_accessor.clone(),
+			rooms_state_cache.clone(),
+			config.clone(),
+		));
 
 		let services = Arc::new(Self {
 			// firstrun service should be built first so other services
@@ -210,8 +261,8 @@ impl Services {
 			oauth: build!(oauth::Service),
 			oidc: build!(oidc::Service),
 			mailer,
-			presence: build!(presence::Service),
-			pusher: build!(pusher::Service),
+			presence,
+			pusher,
 			registration_tokens: build!(registration_tokens::Service),
 			rendezvous,
 			rooms: rooms::Service {
@@ -225,7 +276,7 @@ impl Services {
 				metadata: rooms_metadata,
 				outlier: rooms_outlier,
 				pdu_metadata: rooms_pdu_metadata,
-				read_receipt: build!(rooms::read_receipt::Service),
+				read_receipt: rooms_read_receipt,
 				search: rooms_search,
 				short: rooms_short,
 				state: rooms_state,
@@ -239,7 +290,7 @@ impl Services {
 				user: rooms_user,
 			},
 			federation,
-			sending: build!(sending::Service),
+			sending,
 			server_keys,
 			sync,
 			threepid,

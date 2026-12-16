@@ -21,7 +21,7 @@ use std::{
 
 use async_trait::async_trait;
 use conduwuit::{
-	Result, Server, debug, debug_warn, err, error,
+	Result, Server, debug, err, error,
 	metrics::KeyValue,
 	smallvec::SmallVec,
 	utils::{ReadyExt, TryReadyExt, available_parallelism, math::usize_from_u64_truncated},
@@ -37,13 +37,13 @@ use ruma::{
 };
 use tokio::{task, task::JoinSet, time::sleep};
 
-use self::data::Data;
 pub use self::{
+	data::Data,
 	dest::Destination,
 	sender::{EDU_LIMIT, PDU_LIMIT},
 };
 use crate::{
-	Dep, account_data,
+	account_data,
 	appservice::{NamespaceRegex, RegistrationInfo},
 	client,
 	federation::{self, FederationPathBuilderInput},
@@ -53,7 +53,7 @@ use crate::{
 };
 
 pub struct Service {
-	pub db: Data,
+	pub db: Arc<Data>,
 	server: Arc<Server>,
 	services: Services,
 	channels: Vec<(loole::Sender<Msg>, loole::Receiver<Msg>)>,
@@ -61,18 +61,18 @@ pub struct Service {
 }
 
 struct Services {
-	alias: Dep<rooms::alias::Service>,
-	client: Dep<client::Service>,
-	globals: Dep<globals::Service>,
-	state_cache: Dep<rooms::state_cache::Service>,
-	user: Dep<rooms::user::Service>,
-	users: Dep<users::Service>,
-	read_receipt: Dep<rooms::read_receipt::Service>,
-	timeline: Dep<rooms::timeline::Service>,
-	account_data: Dep<account_data::Service>,
-	appservice: Dep<crate::appservice::Service>,
-	pusher: Dep<pusher::Service>,
-	federation: Dep<federation::Service>,
+	alias: Arc<rooms::alias::Data>,
+	client: Arc<client::Service>,
+	globals: Arc<globals::Service>,
+	state_cache: Arc<rooms::state_cache::Service>,
+	user: Arc<rooms::user::Service>,
+	users: Arc<users::Data>,
+	read_receipt: Arc<rooms::read_receipt::Data>,
+	timeline: Arc<rooms::timeline::Data>,
+	account_data: Arc<account_data::Service>,
+	appservice: Arc<crate::appservice::Registry>,
+	pusher: Arc<pusher::Service>,
+	federation: Arc<federation::Service>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -100,30 +100,6 @@ const WORKER_RESTART_DELAY_MAX: Duration = Duration::from_secs(30);
 
 #[async_trait]
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		let num_senders = num_senders(&args);
-		Ok(Arc::new(Self {
-			db: Data::new(&args),
-			server: args.server.clone(),
-			services: Services {
-				alias: args.depend::<rooms::alias::Service>("rooms::alias"),
-				client: args.depend::<client::Service>("client"),
-				globals: args.depend::<globals::Service>("globals"),
-				state_cache: args.depend::<rooms::state_cache::Service>("rooms::state_cache"),
-				user: args.depend::<rooms::user::Service>("rooms::user"),
-				users: args.depend::<users::Service>("users"),
-				read_receipt: args.depend::<rooms::read_receipt::Service>("rooms::read_receipt"),
-				timeline: args.depend::<rooms::timeline::Service>("rooms::timeline"),
-				account_data: args.depend::<account_data::Service>("account_data"),
-				appservice: args.depend::<crate::appservice::Service>("appservice"),
-				pusher: args.depend::<pusher::Service>("pusher"),
-				federation: args.depend::<federation::Service>("federation"),
-			},
-			channels: (0..num_senders).map(|_| loole::unbounded()).collect(),
-			workers_alive: AtomicUsize::new(0),
-		}))
-	}
-
 	async fn worker(self: Arc<Self>) -> Result {
 		if self.server.config.startup_netburst {
 			self.dispatch_queued(None).await;
@@ -201,6 +177,46 @@ impl crate::Service for Service {
 }
 
 impl Service {
+	#[allow(clippy::too_many_arguments)]
+	pub(crate) fn build(
+		server: &Arc<Server>,
+		db: Arc<Data>,
+		alias: Arc<rooms::alias::Data>,
+		client: Arc<client::Service>,
+		globals: Arc<globals::Service>,
+		state_cache: Arc<rooms::state_cache::Service>,
+		user: Arc<rooms::user::Service>,
+		users: Arc<users::Data>,
+		read_receipt: Arc<rooms::read_receipt::Data>,
+		timeline: Arc<rooms::timeline::Data>,
+		account_data: Arc<account_data::Service>,
+		appservice: Arc<crate::appservice::Registry>,
+		pusher: Arc<pusher::Service>,
+		federation: Arc<federation::Service>,
+	) -> Result<Arc<Self>> {
+		let num_senders = num_senders(server);
+		Ok(Arc::new(Self {
+			db,
+			server: server.clone(),
+			services: Services {
+				alias,
+				client,
+				globals,
+				state_cache,
+				user,
+				users,
+				read_receipt,
+				timeline,
+				account_data,
+				appservice,
+				pusher,
+				federation,
+			},
+			channels: (0..num_senders).map(|_| loole::unbounded()).collect(),
+			workers_alive: AtomicUsize::new(0),
+		}))
+	}
+
 	fn spawn_sender(
 		self: &Arc<Self>,
 		senders: &mut JoinSet<Result>,
@@ -488,26 +504,9 @@ impl Service {
 		user_id: Option<&UserId>,
 		push_key: Option<&str>,
 	) -> Result {
-		match (appservice_id, user_id, push_key) {
-			| (None, Some(user_id), Some(push_key)) => {
-				self.db
-					.delete_all_requests_for(&Destination::Push(
-						user_id.to_owned(),
-						push_key.to_owned(),
-					))
-					.await;
-			},
-			| (Some(appservice_id), None, None) => {
-				self.db
-					.delete_all_requests_for(&Destination::Appservice(appservice_id.to_owned()))
-					.await;
-			},
-			| _ => {
-				debug_warn!("cleanup_events called with too many or too few arguments");
-			},
-		}
-
-		Ok(())
+		self.db
+			.cleanup_events(appservice_id, user_id, push_key)
+			.await
 	}
 
 	fn dispatch(&self, msg: Msg) -> Result {
@@ -581,11 +580,11 @@ impl Service {
 	}
 }
 
-fn num_senders(args: &crate::Args<'_>) -> usize {
+fn num_senders(server: &Arc<Server>) -> usize {
 	const MIN_SENDERS: usize = 1;
 	// Limit the number of senders to the number of workers threads or number of
 	// cores, conservatively.
-	let mut max_senders = args.server.metrics.num_workers();
+	let mut max_senders = server.metrics.num_workers();
 
 	// Work around some platforms not returning the number of cores.
 	let num_cores = available_parallelism();
@@ -593,7 +592,7 @@ fn num_senders(args: &crate::Args<'_>) -> usize {
 		max_senders = max_senders.min(num_cores);
 	}
 
-	let worker_count = args.server.config.sender_workers;
+	let worker_count = server.config.sender_workers;
 	if worker_count == 0 {
 		max_senders
 	} else {

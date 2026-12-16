@@ -1,5 +1,6 @@
 mod namespace_regex;
 mod registration_info;
+mod registry;
 
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -9,6 +10,7 @@ use database::Map;
 use futures::{Stream, TryStreamExt};
 use ruma::{RoomAliasId, RoomId, UserId, api::appservice::Registration};
 
+pub(crate) use self::registry::Registry;
 pub use self::{namespace_regex::NamespaceRegex, registration_info::RegistrationInfo};
 use crate::{Dep, globals, sending, users};
 

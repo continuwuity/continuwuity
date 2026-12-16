@@ -36,7 +36,7 @@ use tokio::time::sleep;
 
 use self::{data::Data, presence::Presence};
 use crate::{
-	Dep, account_data, config, globals, rooms,
+	account_data, config, globals, rooms,
 	sending::{self, EduBuf},
 	users,
 };
@@ -53,44 +53,19 @@ pub struct Service {
 struct Services {
 	server: Arc<Server>,
 	db: Arc<Database>,
-	globals: Dep<globals::Service>,
-	users: Dep<users::Service>,
-	account_data: Dep<account_data::Service>,
-	sending: Dep<sending::Service>,
-	state_accessor: Dep<rooms::state_accessor::Service>,
-	state_cache: Dep<rooms::state_cache::Service>,
-	config: Dep<config::Service>,
+	globals: Arc<globals::Service>,
+	users: Arc<users::Data>,
+	account_data: Arc<account_data::Service>,
+	sending: Arc<sending::Service>,
+	state_accessor: Arc<rooms::state_accessor::Service>,
+	state_cache: Arc<rooms::state_cache::Service>,
+	config: Arc<config::Service>,
 }
 
 type TimerType = (OwnedUserId, Duration);
 
 #[async_trait]
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		let config = &args.server.config;
-		let idle_timeout_s = config.presence_idle_timeout_s;
-		let offline_timeout_s = config.presence_offline_timeout_s;
-		Ok(Arc::new(Self {
-			timer_channel: loole::unbounded(),
-			timeout_remote_users: config.presence_timeout_remote_users,
-			idle_timeout: checked!(idle_timeout_s * 1_000)?,
-			offline_timeout: checked!(offline_timeout_s * 1_000)?,
-			db: Data::new(&args),
-			services: Services {
-				server: args.server.clone(),
-				db: args.db.clone(),
-				globals: args.depend::<globals::Service>("globals"),
-				users: args.depend::<users::Service>("users"),
-				account_data: args.depend::<account_data::Service>("account_data"),
-				sending: args.depend::<sending::Service>("sending"),
-				state_accessor: args
-					.depend::<rooms::state_accessor::Service>("rooms::state_accessor"),
-				state_cache: args.depend::<rooms::state_cache::Service>("rooms::state_cache"),
-				config: args.depend::<config::Service>("config"),
-			},
-		}))
-	}
-
 	async fn worker(self: Arc<Self>) -> Result<()> {
 		let receiver = self.timer_channel.1.clone();
 
@@ -124,6 +99,41 @@ impl crate::Service for Service {
 }
 
 impl Service {
+	#[allow(clippy::too_many_arguments)]
+	pub(crate) fn build(
+		server: &Arc<Server>,
+		db: &Arc<Database>,
+		globals: Arc<globals::Service>,
+		users: Arc<users::Data>,
+		account_data: Arc<account_data::Service>,
+		sending: Arc<sending::Service>,
+		state_accessor: Arc<rooms::state_accessor::Service>,
+		state_cache: Arc<rooms::state_cache::Service>,
+		config: Arc<config::Service>,
+	) -> Result<Arc<Self>> {
+		let cfg = &server.config;
+		let idle_timeout_s = cfg.presence_idle_timeout_s;
+		let offline_timeout_s = cfg.presence_offline_timeout_s;
+		Ok(Arc::new(Self {
+			timer_channel: loole::unbounded(),
+			timeout_remote_users: cfg.presence_timeout_remote_users,
+			idle_timeout: checked!(idle_timeout_s * 1_000)?,
+			offline_timeout: checked!(offline_timeout_s * 1_000)?,
+			db: Data::new(db, globals.clone(), users.clone()),
+			services: Services {
+				server: server.clone(),
+				db: db.clone(),
+				globals,
+				users,
+				account_data,
+				sending,
+				state_accessor,
+				state_cache,
+				config,
+			},
+		}))
+	}
+
 	/// Returns the latest presence event for the given user.
 	#[inline]
 	pub async fn get_presence(&self, user_id: &UserId) -> Result<PresenceEvent> {

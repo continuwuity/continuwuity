@@ -4,7 +4,7 @@ use conduwuit::{
 	Result,
 	utils::{ReadyExt, stream::TryIgnore},
 };
-use database::{Deserialized, Json, Map};
+use database::{Database, Deserialized, Json, Map};
 use futures::{Stream, StreamExt};
 use ruma::{
 	CanonicalJsonObject, OwnedRoomId, OwnedUserId, RoomId, UserId,
@@ -15,9 +15,9 @@ use ruma::{
 	serde::Raw,
 };
 
-use crate::{Dep, globals};
+use crate::globals;
 
-pub(super) struct Data {
+pub(crate) struct Data {
 	roomuserid_privateread: Arc<Map>,
 	roomuserid_lastprivatereadupdate: Arc<Map>,
 	services: Services,
@@ -25,22 +25,19 @@ pub(super) struct Data {
 }
 
 struct Services {
-	globals: Dep<globals::Service>,
+	globals: Arc<globals::Service>,
 }
 
-pub(super) type ReceiptItem = (OwnedUserId, u64, Raw<AnySyncEphemeralRoomEvent>);
+pub(crate) type ReceiptItem = (OwnedUserId, u64, Raw<AnySyncEphemeralRoomEvent>);
 
 impl Data {
-	pub(super) fn new(args: &crate::Args<'_>) -> Self {
-		let db = &args.db;
-		Self {
+	pub(crate) fn new(db: &Arc<Database>, globals: Arc<globals::Service>) -> Arc<Self> {
+		Arc::new(Self {
 			roomuserid_privateread: db["roomuserid_privateread"].clone(),
 			roomuserid_lastprivatereadupdate: db["roomuserid_lastprivatereadupdate"].clone(),
 			readreceiptid_readreceipt: db["readreceiptid_readreceipt"].clone(),
-			services: Services {
-				globals: args.depend::<globals::Service>("globals"),
-			},
-		}
+			services: Services { globals },
+		})
 	}
 
 	pub(super) async fn readreceipt_update(
@@ -101,7 +98,7 @@ impl Data {
 		true
 	}
 
-	pub(super) fn readreceipts_since<'a>(
+	pub(crate) fn readreceipts_since<'a>(
 		&'a self,
 		room_id: &'a RoomId,
 		since: u64,

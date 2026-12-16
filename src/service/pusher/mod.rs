@@ -10,7 +10,7 @@ use conduwuit_core::{
 	utils::{stream::TryIgnore, string_from_bytes},
 	warn,
 };
-use conduwuit_database::{Deserialized, Ignore, Interfix, Json, Map};
+use conduwuit_database::{Database, Deserialized, Ignore, Interfix, Json, Map};
 use futures::{Stream, StreamExt};
 use ruma::{
 	DeviceId, OwnedDeviceId, RoomId, UInt, UserId,
@@ -39,7 +39,7 @@ use url::Host;
 
 pub use self::webpush::ActivationOutcome;
 use self::webpush::Vapid;
-use crate::{Dep, account_data, client, config, globals, rooms, sending, users};
+use crate::{account_data, client, config, globals, rooms, sending, users};
 
 const PUSH_GATEWAY_SCHEMES: &[&str] = &["http", "https"];
 const WEBPUSH_SCHEMES: &[&str] = &["https"];
@@ -59,14 +59,14 @@ pub struct Service {
 
 struct Services {
 	server: Arc<Server>,
-	globals: Dep<globals::Service>,
-	account_data: Dep<account_data::Service>,
-	config: Dep<config::Service>,
-	client: Dep<client::Service>,
-	state_accessor: Dep<rooms::state_accessor::Service>,
-	state_cache: Dep<rooms::state_cache::Service>,
-	users: Dep<users::Service>,
-	sending: Dep<sending::Service>,
+	globals: Arc<globals::Service>,
+	account_data: Arc<account_data::Service>,
+	config: Arc<config::Service>,
+	client: Arc<client::Service>,
+	state_accessor: Arc<rooms::state_accessor::Service>,
+	state_cache: Arc<rooms::state_cache::Service>,
+	users: Arc<users::Data>,
+	sending: Arc<sending::Data>,
 }
 
 struct Data {
@@ -77,37 +77,48 @@ struct Data {
 }
 
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		let vapid = Vapid::init(args.db, args.server.config.webpush_vapid_contact().to_string())?;
+	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
+}
+
+impl Service {
+	#[allow(clippy::too_many_arguments)]
+	pub(crate) fn build(
+		server: &Arc<Server>,
+		db: &Arc<Database>,
+		globals: Arc<globals::Service>,
+		account_data: Arc<account_data::Service>,
+		client: Arc<client::Service>,
+		config: Arc<config::Service>,
+		state_accessor: Arc<rooms::state_accessor::Service>,
+		state_cache: Arc<rooms::state_cache::Service>,
+		users: Arc<users::Data>,
+		sending: Arc<sending::Data>,
+	) -> Result<Arc<Self>> {
+		let vapid = Vapid::init(db, server.config.webpush_vapid_contact().to_string())?;
 
 		Ok(Arc::new_cyclic(|me| Self {
 			db: Data {
-				senderkey_pusher: args.db["senderkey_pusher"].clone(),
-				senderkey_webpushbackoff: args.db["senderkey_webpushbackoff"].clone(),
-				senderkey_webpushstate: args.db["senderkey_webpushstate"].clone(),
-				pushkey_deviceid: args.db["pushkey_deviceid"].clone(),
+				senderkey_pusher: db["senderkey_pusher"].clone(),
+				senderkey_webpushbackoff: db["senderkey_webpushbackoff"].clone(),
+				senderkey_webpushstate: db["senderkey_webpushstate"].clone(),
+				pushkey_deviceid: db["pushkey_deviceid"].clone(),
 			},
 			services: Services {
-				server: args.server.clone(),
-				globals: args.depend::<globals::Service>("globals"),
-				account_data: args.depend::<account_data::Service>("account_data"),
-				client: args.depend::<client::Service>("client"),
-				config: args.depend::<config::Service>("config"),
-				state_accessor: args
-					.depend::<rooms::state_accessor::Service>("rooms::state_accessor"),
-				state_cache: args.depend::<rooms::state_cache::Service>("rooms::state_cache"),
-				users: args.depend::<users::Service>("users"),
-				sending: args.depend::<sending::Service>("sending"),
+				server: server.clone(),
+				globals,
+				account_data,
+				client,
+				config,
+				state_accessor,
+				state_cache,
+				users,
+				sending,
 			},
 			me: me.clone(),
 			vapid,
 		}))
 	}
 
-	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
-}
-
-impl Service {
 	pub async fn set_pusher(
 		&self,
 		sender: &UserId,

@@ -1,7 +1,7 @@
 use std::{fmt::Debug, sync::Arc};
 
 use conduwuit::{
-	Error, Result, at, utils,
+	Error, Result, at, debug_warn, utils,
 	utils::{ReadyExt, stream::TryIgnore},
 	warn,
 };
@@ -10,7 +10,7 @@ use futures::{Stream, StreamExt};
 use ruma::{ServerName, UserId};
 
 use super::{Destination, SendingEvent};
-use crate::{Dep, globals};
+use crate::globals;
 
 pub(super) type OutgoingItem = (Key, SendingEvent, Destination);
 pub(super) type SendingItem = (Key, SendingEvent);
@@ -26,21 +26,47 @@ pub struct Data {
 }
 
 struct Services {
-	globals: Dep<globals::Service>,
+	globals: Arc<globals::Service>,
 }
 
 impl Data {
-	pub(super) fn new(args: &crate::Args<'_>) -> Self {
-		let db = &args.db;
-		Self {
+	pub(crate) fn new(db: &Arc<Database>, globals: Arc<globals::Service>) -> Arc<Self> {
+		Arc::new(Self {
 			servercurrentevent_data: db["servercurrentevent_data"].clone(),
 			servernameevent_data: db["servernameevent_data"].clone(),
 			servername_educount: db["servername_educount"].clone(),
-			db: args.db.clone(),
-			services: Services {
-				globals: args.depend::<globals::Service>("globals"),
+			db: db.clone(),
+			services: Services { globals },
+		})
+	}
+
+	/// Used after we remove an appservice registration or a user deletes a push
+	/// key
+	#[tracing::instrument(skip(self), level = "debug")]
+	pub(crate) async fn cleanup_events(
+		&self,
+		appservice_id: Option<&str>,
+		user_id: Option<&UserId>,
+		push_key: Option<&str>,
+	) -> Result {
+		match (appservice_id, user_id, push_key) {
+			| (None, Some(user_id), Some(push_key)) => {
+				self.delete_all_requests_for(&Destination::Push(
+					user_id.to_owned(),
+					push_key.to_owned(),
+				))
+				.await;
+			},
+			| (Some(appservice_id), None, None) => {
+				self.delete_all_requests_for(&Destination::Appservice(appservice_id.to_owned()))
+					.await;
+			},
+			| _ => {
+				debug_warn!("cleanup_events called with too many or too few arguments");
 			},
 		}
+
+		Ok(())
 	}
 
 	pub(super) fn delete_active_request(&self, key: &[u8]) {

@@ -4,12 +4,12 @@ use conduwuit::{
 	Result, debug_warn, utils,
 	utils::{ReadyExt, stream::TryIgnore},
 };
-use database::{Deserialized, Json, Map};
+use database::{Database, Deserialized, Json, Map};
 use futures::Stream;
 use ruma::{UInt, UserId, events::presence::PresenceEvent, presence::PresenceState};
 
 use super::{Presence, recipients::PresenceRecipients};
-use crate::{Dep, globals, users};
+use crate::{globals, users};
 
 pub(crate) struct Data {
 	presenceid_presence: Arc<Map>,
@@ -19,21 +19,21 @@ pub(crate) struct Data {
 }
 
 struct Services {
-	globals: Dep<globals::Service>,
-	users: Dep<users::Service>,
+	globals: Arc<globals::Service>,
+	users: Arc<users::Data>,
 }
 
 impl Data {
-	pub(super) fn new(args: &crate::Args<'_>) -> Self {
-		let db = &args.db;
+	pub(super) fn new(
+		db: &Arc<Database>,
+		globals: Arc<globals::Service>,
+		users: Arc<users::Data>,
+	) -> Self {
 		Self {
 			presenceid_presence: db["presenceid_presence"].clone(),
 			userid_presenceid: db["userid_presenceid"].clone(),
 			userid_presencerecipients: db["userid_presencerecipients"].clone(),
-			services: Services {
-				globals: args.depend::<globals::Service>("globals"),
-				users: args.depend::<users::Service>("users"),
-			},
+			services: Services { globals, users },
 		}
 	}
 
