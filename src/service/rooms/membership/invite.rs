@@ -3,7 +3,9 @@ use conduwuit::{
 	utils::to_canonical_object, warn,
 };
 use ruma::{
-	RoomId, UserId, api::federation::membership::create_invite, assign,
+	RoomId, UserId,
+	api::{error::ErrorKind, federation::membership::create_invite},
+	assign,
 	events::room::member::MembershipState,
 };
 use ruminuwuity::invite_permission_config::FilterLevel;
@@ -161,7 +163,19 @@ impl super::Service {
                 )
             )
             .await
-            .map_err(|err| err!(BadServerResponse(error!("{recipient_server} refused the invite request: {err}"))))?;
+            .map_err(|err| {
+				match err.kind() {
+					ErrorKind::InviteBlocked => {
+						err!(Request(InviteBlocked(error!("{recipient_user} has blocked invites from you."))))
+					},
+					ErrorKind::Forbidden => {
+						err!(Request(Forbidden(error!("{recipient_server} refused the invite: {err}"))))
+					},
+					_ => {
+						err!(BadServerResponse(error!("{recipient_server} refused the invite: {err}")))
+					}
+				}
+			})?;
 
 			let RemoteSelfSignedEvent { mut signatures } =
 				serde_json::from_str(signature_response.event.get()).map_err(|err| {
