@@ -95,8 +95,6 @@ impl crate::Service for Service {
 			timer_sender.close();
 		}
 	}
-
-	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 }
 
 impl Service {

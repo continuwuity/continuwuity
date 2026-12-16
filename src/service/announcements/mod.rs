@@ -108,8 +108,6 @@ impl crate::Service for Service {
 	}
 
 	fn interrupt(&self) { self.interrupt.notify_waiters(); }
-
-	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 }
 
 impl Service {

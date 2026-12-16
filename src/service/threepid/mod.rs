@@ -61,9 +61,7 @@ struct Services {
 	mailer: Arc<mailer::Service>,
 }
 
-impl crate::Service for Service {
-	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
-}
+impl crate::Service for Service {}
 
 impl Service {
 	// Each address gets two tickets to send an email, which refill at a rate of

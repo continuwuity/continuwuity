@@ -177,9 +177,7 @@ impl OAuthTicket {
 	}
 }
 
-impl crate::Service for Service {
-	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
-}
+impl crate::Service for Service {}
 
 impl Service {
 	const ACCESS_TOKEN_MAX_AGE: Duration = Duration::from_hours(1);

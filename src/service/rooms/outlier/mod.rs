@@ -12,9 +12,7 @@ struct Data {
 	eventid_outlierpdu: Arc<Map>,
 }
 
-impl crate::Service for Service {
-	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
-}
+impl crate::Service for Service {}
 
 impl Service {
 	pub(crate) fn build(db: &Arc<Database>) -> Result<Arc<Self>> {

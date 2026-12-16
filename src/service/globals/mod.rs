@@ -9,8 +9,6 @@ use database::Database;
 use regex::RegexSet;
 use ruma::{OwnedEventId, OwnedRoomAliasId, OwnedUserId, ServerName, UserId};
 
-use crate::service;
-
 pub struct Service {
 	pub db: Data,
 	server: Arc<Server>,
@@ -42,8 +40,6 @@ impl crate::Service for Service {
 	}
 
 	async fn clear_cache(&self) { self.bad_event_ratelimiter.write().clear(); }
-
-	fn name(&self) -> &str { service::make_name(std::module_path!()) }
 }
 
 impl Service {

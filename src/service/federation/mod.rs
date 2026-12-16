@@ -37,8 +37,6 @@ struct Services {
 
 #[async_trait]
 impl crate::Service for Service {
-	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
-
 	async fn clear_cache(&self) {
 		let mut map = self.remote_health.write();
 		map.clear();

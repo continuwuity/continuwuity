@@ -84,8 +84,6 @@ impl crate::Service for Service {
 
 	fn interrupt(&self) { self.interrupt.try_send(()).ok(); }
 
-	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
-
 	async fn memory_usage(&self, out: &mut (dyn Write + Send)) -> Result {
 		let mem_usage = self.mem_usage.load(Ordering::Relaxed);
 		writeln!(out, "submission_queue: {mem_usage} bytes")?;

@@ -42,9 +42,7 @@ pub enum Status {
 pub type MemberSet = HashSet<OwnedUserId>;
 type Key<'a> = (&'a UserId, Option<&'a DeviceId>, &'a RoomId, &'a UserId);
 
-impl crate::Service for Service {
-	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
-}
+impl crate::Service for Service {}
 
 impl Service {
 	pub(crate) fn build(db: &Arc<Database>) -> Result<Arc<Self>> {

@@ -61,8 +61,6 @@ pub type PubKeys = PublicKeySet;
 #[async_trait]
 impl crate::Service for Service {
 	async fn clear_cache(&self) { self.last_lookup.write().clear(); }
-
-	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 }
 
 impl Service {

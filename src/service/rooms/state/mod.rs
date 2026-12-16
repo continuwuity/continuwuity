@@ -62,8 +62,6 @@ impl crate::Service for Service {
 
 		Ok(())
 	}
-
-	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 }
 
 impl Service {

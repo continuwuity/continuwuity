@@ -19,8 +19,6 @@ pub struct Service {
 
 #[async_trait::async_trait]
 impl crate::Service for Service {
-	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
-
 	async fn worker(self: Arc<Self>) -> Result<()> {
 		if let Some((_, ref transport)) = self.transport {
 			match transport.test_connection().await {

@@ -74,9 +74,7 @@ impl FlowStatus {
 	}
 }
 
-impl crate::Service for Service {
-	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
-}
+impl crate::Service for Service {}
 
 impl Service {
 	#[allow(clippy::too_many_arguments)]

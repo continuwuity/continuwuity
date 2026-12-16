@@ -5,7 +5,7 @@ use std::{
 };
 
 use async_trait::async_trait;
-use conduwuit::{Result, SyncRwLock, utils::string::SplitInfallible};
+use conduwuit::{Result, SyncRwLock};
 
 /// Abstract interface for a Service
 #[async_trait]
@@ -25,8 +25,13 @@ pub(crate) trait Service: Send + Sync {
 	async fn memory_usage(&self, _out: &mut (dyn Write + Send)) -> Result { Ok(()) }
 
 	/// Return the name of the service.
-	/// i.e. `crate::service::make_name(std::module_path!())`
-	fn name(&self) -> &str;
+	fn name(&self) -> &str {
+		let full = std::any::type_name_of_val(self);
+		let without_crate = full.split_once("::").map_or(full, |(_, rest)| rest);
+		without_crate
+			.strip_suffix("::Service")
+			.unwrap_or(without_crate)
+	}
 
 	/// Return true if the service worker opts out of the tokio cooperative
 	/// budgeting. This can reduce tail latency at the risk of event loop
@@ -38,7 +43,3 @@ pub(crate) type Map = SyncRwLock<MapType>;
 pub(crate) type MapType = BTreeMap<MapKey, MapVal>;
 pub(crate) type MapVal = Weak<dyn Service>;
 pub(crate) type MapKey = String;
-
-/// Utility for service implementations; see Service::name() in the trait.
-#[inline]
-pub(crate) fn make_name(module_path: &str) -> &str { module_path.split_once_infallible("::").1 }

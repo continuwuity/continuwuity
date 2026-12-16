@@ -32,8 +32,6 @@ impl crate::Service for Service {
 			error!("Could not set the configured emergency password for the server user: {e}");
 		})
 	}
-
-	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 }
 
 impl Service {

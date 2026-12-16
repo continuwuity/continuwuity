@@ -34,9 +34,7 @@ struct Services {
 
 type Bucket<'a> = BTreeSet<(u64, &'a EventId)>;
 
-impl crate::Service for Service {
-	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
-}
+impl crate::Service for Service {}
 
 impl Service {
 	pub(crate) fn build(

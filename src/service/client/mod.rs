@@ -20,8 +20,6 @@ use resolvematrix::server::{MatrixResolver, MatrixResolverBuilder};
 use serde::Deserialize;
 use url::{Host, Url};
 
-use crate::service;
-
 pub struct Service {
 	/// Regular DNS resolver
 	pub dns_resolver: Arc<TokioResolver>,
@@ -53,8 +51,6 @@ impl crate::Service for Service {
 		self.matrix_resolver.clear_cache();
 		self.dns_resolver.clear_cache();
 	}
-
-	fn name(&self) -> &str { service::make_name(module_path!()) }
 }
 
 impl Service {

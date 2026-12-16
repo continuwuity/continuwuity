@@ -106,8 +106,6 @@ impl crate::Service for Service {
 		// Only clear cached entries, preserve active transactions
 		state.retain(|_, v| matches!(v, TxnState::Active(_)));
 	}
-
-	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 }
 
 impl Service {

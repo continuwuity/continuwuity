@@ -129,9 +129,7 @@ fn wake_waker(wakers: &mut HashMap<OwnedUserId, watch::Sender<u64>>, user: &User
 	waker.send_modify(|generation| *generation = generation.wrapping_add(1));
 }
 
-impl crate::Service for Service {
-	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
-}
+impl crate::Service for Service {}
 
 impl Service {
 	pub(crate) fn build() -> Result<Arc<Self>> {
