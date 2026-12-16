@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 
 pub(crate) use self::data::Data;
 use crate::{
-	Dep, account_data, admin, appservice, config, firstrun, globals, oauth, presence,
+	account_data, admin, appservice, config, firstrun, globals, oauth, presence,
 	rooms::{self, alias, membership},
 	sync, threepid,
 };
@@ -54,54 +54,74 @@ pub struct Service {
 }
 
 struct Services {
-	account_data: Dep<account_data::Service>,
-	admin: Dep<admin::Service>,
-	alias: Dep<alias::Service>,
-	appservice: Dep<appservice::Service>,
-	config: Dep<config::Service>,
-	delayed_events: Dep<rooms::delayed_events::Service>,
-	firstrun: Dep<firstrun::Service>,
-	globals: Dep<globals::Service>,
-	membership: Dep<membership::Service>,
-	oauth: Dep<oauth::Service>,
-	presence: Dep<presence::Service>,
-	state: Dep<rooms::state::Service>,
-	state_accessor: Dep<rooms::state_accessor::Service>,
-	state_cache: Dep<rooms::state_cache::Service>,
-	sync: Dep<sync::Service>,
-	threepid: Dep<threepid::Service>,
-	timeline: Dep<rooms::timeline::Service>,
+	account_data: Arc<account_data::Service>,
+	admin: Arc<admin::Service>,
+	alias: Arc<alias::Service>,
+	appservice: Arc<appservice::Registry>,
+	config: Arc<config::Service>,
+	delayed_events: Arc<rooms::delayed_events::Service>,
+	firstrun: Arc<firstrun::Service>,
+	globals: Arc<globals::Service>,
+	membership: Arc<membership::Service>,
+	oauth: Arc<oauth::Data>,
+	presence: Arc<presence::Service>,
+	state: Arc<rooms::state::Service>,
+	state_accessor: Arc<rooms::state_accessor::Service>,
+	state_cache: Arc<rooms::state_cache::Service>,
+	sync: Arc<sync::Service>,
+	threepid: Arc<threepid::Service>,
+	timeline: Arc<rooms::timeline::Service>,
 }
 
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
+	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
+}
+
+impl Service {
+	#[allow(clippy::too_many_arguments)]
+	pub(crate) fn build(
+		db: Arc<Data>,
+		account_data: Arc<account_data::Service>,
+		admin: Arc<admin::Service>,
+		alias: Arc<alias::Service>,
+		appservice: Arc<appservice::Registry>,
+		config: Arc<config::Service>,
+		delayed_events: Arc<rooms::delayed_events::Service>,
+		firstrun: Arc<firstrun::Service>,
+		globals: Arc<globals::Service>,
+		membership: Arc<membership::Service>,
+		oauth: Arc<oauth::Data>,
+		presence: Arc<presence::Service>,
+		state: Arc<rooms::state::Service>,
+		state_accessor: Arc<rooms::state_accessor::Service>,
+		state_cache: Arc<rooms::state_cache::Service>,
+		sync: Arc<sync::Service>,
+		threepid: Arc<threepid::Service>,
+		timeline: Arc<rooms::timeline::Service>,
+	) -> Result<Arc<Self>> {
 		Ok(Arc::new(Self {
 			services: Services {
-				account_data: args.depend::<account_data::Service>("account_data"),
-				admin: args.depend::<admin::Service>("admin"),
-				alias: args.depend::<alias::Service>("rooms::alias"),
-				appservice: args.depend::<appservice::Service>("appservice"),
-				config: args.depend::<config::Service>("config"),
-				delayed_events: args
-					.depend::<rooms::delayed_events::Service>("rooms::delayed_events"),
-				firstrun: args.depend::<firstrun::Service>("firstrun"),
-				globals: args.depend::<globals::Service>("globals"),
-				membership: args.depend::<membership::Service>("rooms::membership"),
-				oauth: args.depend::<oauth::Service>("oauth"),
-				presence: args.depend::<presence::Service>("presence"),
-				state: args.depend::<rooms::state::Service>("rooms::state"),
-				state_accessor: args
-					.depend::<rooms::state_accessor::Service>("rooms::state_accessor"),
-				state_cache: args.depend::<rooms::state_cache::Service>("rooms::state_cache"),
-				sync: args.depend::<sync::Service>("sync"),
-				threepid: args.depend::<threepid::Service>("threepid"),
-				timeline: args.depend::<rooms::timeline::Service>("rooms::timeline"),
+				account_data,
+				admin,
+				alias,
+				appservice,
+				config,
+				delayed_events,
+				firstrun,
+				globals,
+				membership,
+				oauth,
+				presence,
+				state,
+				state_accessor,
+				state_cache,
+				sync,
+				threepid,
+				timeline,
 			},
-			db: Data::new(args.db, args.require("globals"), args.require("account_data")),
+			db,
 		}))
 	}
-
-	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 }
 
 pub fn parse_master_key(

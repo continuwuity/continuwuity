@@ -2,11 +2,11 @@ use std::{collections::HashMap, net::IpAddr, str::FromStr, sync::Arc, time::Dura
 
 use async_trait::async_trait;
 use conduwuit::{
-	Result, SyncRwLock,
+	Result, Server, SyncRwLock,
 	config::{OidcConfig, OidcProfileKeyImportMode},
 	debug, err, error, info, warn,
 };
-use database::{Deserialized, Map};
+use database::{Database, Deserialized, Map};
 use lettre::Address;
 use openidconnect::{
 	AdditionalClaims, AuthorizationCode, ClaimsVerificationError, ClientSecret, CsrfToken,
@@ -32,7 +32,7 @@ use tokio::{runtime, sync::SetOnce};
 use url::Url;
 
 use crate::{
-	Dep, client, config, globals, media,
+	client, config, globals, media,
 	oauth::grant::AuthorizationCodeResponse,
 	threepid,
 	users::{self, AccountStatus, ProfileFieldChange},
@@ -50,11 +50,11 @@ struct Data {
 	openidsubjectprofilefield_url: Arc<Map>,
 }
 struct Services {
-	config: Dep<config::Service>,
-	globals: Dep<globals::Service>,
-	media: Dep<media::Service>,
-	threepid: Dep<threepid::Service>,
-	users: Dep<users::Service>,
+	config: Arc<config::Service>,
+	globals: Arc<globals::Service>,
+	media: Arc<media::Service>,
+	threepid: Arc<threepid::Service>,
+	users: Arc<users::Service>,
 }
 
 struct OidcClient {
@@ -132,53 +132,6 @@ impl ClaimedLocalUser {
 
 #[async_trait]
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			services: Services {
-				config: args.depend::<config::Service>("config"),
-                globals: args.depend::<globals::Service>("globals"),
-				media: args.depend::<media::Service>("media"),
-                threepid: args.depend::<threepid::Service>("threepid"),
-                users: args.depend::<users::Service>("users"),
-			},
-			runtime: args.server.runtime().clone(),
-            db: Data {
-                openidsubject_localpart: args.db["openidsubject_localpart"].clone(),
-				openidsubjectprofilefield_url: args.db["openidsubjectprofilefield_url"].clone(),
-            },
-            client: args.server.config.oauth.oidc.as_ref().map(|config| -> Result<OidcClient> {
-				Ok(OidcClient {
-                    config: config.clone(),
-					client_secret: if let Some(client_secret_file) = &config.client_secret_file {
-						std::fs::read_to_string(client_secret_file)
-							.map(|client_secret| client_secret.trim().to_owned())
-							.map(ClientSecret::new)
-							.map_err(|err| err!("Failed to read OIDC client secret file: {err}"))?
-					} else if let Some(client_secret) = &config.client_secret {
-						client_secret.clone()
-					} else {
-						// The config check function should cause an early exit before this happens
-						panic!("neither client secret or client secret file were set");
-					},
-                    machine: SetOnce::new(),
-                    // This isn't in the client service because it has to use the `reqwest` shipped by `openidconnect`
-                    client: reqwest::ClientBuilder::new()
-						.dns_resolver(args.depend::<client::Service>("client").reqwest_resolver.clone())
-                        .connect_timeout(Duration::from_secs(args.server.config.request_conn_timeout))
-                        .read_timeout(Duration::from_secs(args.server.config.request_timeout))
-                        .timeout(Duration::from_secs(args.server.config.request_total_timeout))
-                        .pool_idle_timeout(Duration::from_secs(args.server.config.request_idle_timeout))
-                        .pool_max_idle_per_host(args.server.config.request_idle_per_host.into())
-                        .user_agent(conduwuit::user_agent())
-                        .redirect(reqwest::redirect::Policy::none())
-                        .danger_accept_invalid_certs(args.server.config.allow_invalid_tls_certificates_yes_i_know_what_the_fuck_i_am_doing_with_this_and_i_know_this_is_insecure)
-                        .build()
-                        .expect("client should build")
-                })}
-			).transpose()?,
-		}))
-	}
-
 	async fn worker(self: Arc<Self>) -> Result {
 		if let Some(OidcClient { machine, .. }) = &self.client {
 			let discovered = self.discover().await?;
@@ -200,6 +153,56 @@ impl Service {
 	const IMAGE_PROFILE_KEYS: &[&str] = &["avatar_url", "chat.commet.profile_banner"];
 	const SERVER_MISCONFIGURED: &str =
 		"Identity server is misconfigured. Contact your homeserver's administrator.";
+
+	#[allow(clippy::too_many_arguments)]
+	pub(crate) fn build(
+		server: &Arc<Server>,
+		db: &Arc<Database>,
+		client: &Arc<client::Service>,
+		config: Arc<config::Service>,
+		globals: Arc<globals::Service>,
+		media: Arc<media::Service>,
+		threepid: Arc<threepid::Service>,
+		users: Arc<users::Service>,
+	) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self {
+			services: Services { config, globals, media, threepid, users },
+			runtime: server.runtime().clone(),
+			db: Data {
+				openidsubject_localpart: db["openidsubject_localpart"].clone(),
+				openidsubjectprofilefield_url: db["openidsubjectprofilefield_url"].clone(),
+			},
+			client: server.config.oauth.oidc.as_ref().map(|cfg| -> Result<OidcClient> {
+				Ok(OidcClient {
+					config: cfg.clone(),
+					client_secret: if let Some(client_secret_file) = &cfg.client_secret_file {
+						std::fs::read_to_string(client_secret_file)
+							.map(|client_secret| client_secret.trim().to_owned())
+							.map(ClientSecret::new)
+							.map_err(|err| err!("Failed to read OIDC client secret file: {err}"))?
+					} else if let Some(client_secret) = &cfg.client_secret {
+						client_secret.clone()
+					} else {
+						panic!("neither client secret or client secret file were set");
+					},
+					machine: SetOnce::new(),
+					client: reqwest::ClientBuilder::new()
+						.dns_resolver(client.reqwest_resolver.clone())
+						.connect_timeout(Duration::from_secs(server.config.request_conn_timeout))
+						.read_timeout(Duration::from_secs(server.config.request_timeout))
+						.timeout(Duration::from_secs(server.config.request_total_timeout))
+						.pool_idle_timeout(Duration::from_secs(server.config.request_idle_timeout))
+						.pool_max_idle_per_host(server.config.request_idle_per_host.into())
+						.user_agent(conduwuit::user_agent())
+						.redirect(reqwest::redirect::Policy::none())
+						.danger_accept_invalid_certs(server.config.allow_invalid_tls_certificates_yes_i_know_what_the_fuck_i_am_doing_with_this_and_i_know_this_is_insecure)
+						.build()
+						.expect("client should build")
+				})
+			})
+			.transpose()?,
+		}))
+	}
 
 	pub fn enabled(&self) -> bool { self.client.is_some() }
 

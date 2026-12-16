@@ -15,7 +15,7 @@ use ruma::{
 	events::{EphemeralRoomEvent, SyncEphemeralRoomEvent, typing::TypingEventContent},
 };
 
-use crate::{Dep, globals, rooms, sending, sending::EduBuf, sync, users};
+use crate::{globals, rooms, sending, sending::EduBuf, sync, users};
 
 pub struct Service {
 	server: Arc<Server>,
@@ -27,33 +27,40 @@ pub struct Service {
 }
 
 struct Services {
-	globals: Dep<globals::Service>,
-	sending: Dep<sending::Service>,
-	state_cache: Dep<rooms::state_cache::Service>,
-	sync: Dep<sync::Service>,
-	users: Dep<users::Service>,
+	globals: Arc<globals::Service>,
+	sending: Arc<sending::Service>,
+	state_cache: Arc<rooms::state_cache::Service>,
+	sync: Arc<sync::Service>,
+	users: Arc<users::Service>,
 }
 
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
+	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
+}
+
+impl Service {
+	pub(crate) fn build(
+		server: &Arc<Server>,
+		globals: Arc<globals::Service>,
+		sending: Arc<sending::Service>,
+		state_cache: Arc<rooms::state_cache::Service>,
+		sync: Arc<sync::Service>,
+		users: Arc<users::Service>,
+	) -> Result<Arc<Self>> {
 		Ok(Arc::new(Self {
-			server: args.server.clone(),
+			server: server.clone(),
 			services: Services {
-				globals: args.depend::<globals::Service>("globals"),
-				sending: args.depend::<sending::Service>("sending"),
-				state_cache: args.depend::<rooms::state_cache::Service>("rooms::state_cache"),
-				sync: args.depend::<sync::Service>("sync"),
-				users: args.depend::<users::Service>("users"),
+				globals,
+				sending,
+				state_cache,
+				sync,
+				users,
 			},
 			typing: SyncRwLock::new(BTreeMap::new()),
 			last_typing_update: SyncRwLock::new(BTreeMap::new()),
 		}))
 	}
 
-	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
-}
-
-impl Service {
 	/// Sets a user as typing until the timeout timestamp is reached or
 	/// roomtyping_remove is called.
 	pub async fn typing_add(

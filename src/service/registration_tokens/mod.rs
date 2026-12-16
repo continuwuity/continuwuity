@@ -2,9 +2,10 @@ mod data;
 
 use std::{future::ready, pin::Pin, sync::Arc};
 
-use conduwuit::{Err, Result, err, utils};
+use conduwuit::{Err, Result, Server, err, utils};
 use data::Data;
 pub use data::{DatabaseTokenInfo, TokenExpires};
+use database::Database;
 use futures::{
 	Stream, StreamExt,
 	stream::{iter, once},
@@ -12,7 +13,7 @@ use futures::{
 use ruma::OwnedUserId;
 use serde::{Deserialize, Serialize};
 
-use crate::{Dep, config, firstrun};
+use crate::{config, firstrun};
 
 pub struct Service {
 	db: Data,
@@ -23,8 +24,8 @@ pub struct Service {
 }
 
 struct Services {
-	config: Dep<config::Service>,
-	firstrun: Dep<firstrun::Service>,
+	config: Arc<config::Service>,
+	firstrun: Arc<firstrun::Service>,
 }
 
 /// A validated registration token which may be used to create an account.
@@ -71,9 +72,19 @@ impl std::fmt::Display for ValidTokenSource {
 }
 
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		let registration_tokens_from_file = args
-			.server
+	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
+}
+
+impl Service {
+	const RANDOM_TOKEN_LENGTH: usize = 16;
+
+	pub(crate) fn build(
+		server: &Arc<Server>,
+		db: &Arc<Database>,
+		config: Arc<config::Service>,
+		firstrun: Arc<firstrun::Service>,
+	) -> Result<Arc<Self>> {
+		let registration_tokens_from_file = server
 			.config
 			.registration_token_file
 			.clone()
@@ -93,20 +104,11 @@ impl crate::Service for Service {
 			})?;
 
 		Ok(Arc::new(Self {
-			db: Data::new(args.db),
-			services: Services {
-				config: args.depend::<config::Service>("config"),
-				firstrun: args.depend::<firstrun::Service>("firstrun"),
-			},
+			db: Data::new(db),
+			services: Services { config, firstrun },
 			registration_tokens_from_file,
 		}))
 	}
-
-	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
-}
-
-impl Service {
-	const RANDOM_TOKEN_LENGTH: usize = 16;
 
 	/// Generate a random string suitable to be used as a registration token.
 	#[must_use]

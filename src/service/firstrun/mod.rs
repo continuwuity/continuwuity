@@ -10,7 +10,7 @@ use futures::StreamExt;
 use ruma::{UserId, events::room::message::RoomMessageEventContent};
 
 use crate::{
-	Dep, admin, config, globals,
+	admin, config, globals,
 	registration_tokens::{self, ValidToken, ValidTokenSource},
 	users,
 };
@@ -42,28 +42,14 @@ pub struct Service {
 }
 
 struct Services {
-	config: Dep<config::Service>,
-	users: Dep<users::Service>,
-	globals: Dep<globals::Service>,
-	admin: Dep<admin::Service>,
+	config: Arc<config::Service>,
+	users: Arc<users::Data>,
+	globals: Arc<globals::Service>,
+	admin: Arc<admin::Service>,
 }
 
 #[async_trait]
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			services: Services {
-				config: args.depend::<config::Service>("config"),
-				users: args.depend::<users::Service>("users"),
-				globals: args.depend::<globals::Service>("globals"),
-				admin: args.depend::<admin::Service>("admin"),
-			},
-			// marker starts in an indeterminate state
-			first_run_marker: OnceLock::new(),
-			first_account_token: registration_tokens::Service::generate_token_string(),
-		}))
-	}
-
 	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 
 	async fn worker(self: Arc<Self>) -> Result {
@@ -94,6 +80,20 @@ impl crate::Service for Service {
 }
 
 impl Service {
+	pub(crate) fn build(
+		config: Arc<config::Service>,
+		users: Arc<users::Data>,
+		globals: Arc<globals::Service>,
+		admin: Arc<admin::Service>,
+	) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self {
+			services: Services { config, users, globals, admin },
+			// marker starts in an indeterminate state
+			first_run_marker: OnceLock::new(),
+			first_account_token: registration_tokens::Service::generate_token_string(),
+		}))
+	}
+
 	/// Check if first run mode is active.
 	pub fn is_first_run(&self) -> bool {
 		self.first_run_marker
@@ -124,7 +124,7 @@ impl Service {
 		#[derive(Template)]
 		#[template(path = "welcome.md")]
 		struct WelcomeMessage<'a> {
-			config: &'a Dep<config::Service>,
+			config: &'a config::Service,
 			domain: &'a str,
 		}
 

@@ -109,6 +109,7 @@ impl Services {
 		let account_data =
 			register!(account_data::Service::build(&db, globals.clone(), sync.clone()));
 		let users_store = users::Data::new(&db, globals.clone(), account_data.clone());
+		let oauth_store = oauth::Data::new(&db);
 		let sending_store = sending::Data::new(&db, globals.clone());
 		let appservice_registry = appservice::Registry::new();
 		let read_receipt_store = rooms::read_receipt::Data::new(&db, globals.clone());
@@ -341,26 +342,122 @@ impl Services {
 			account_data.clone(),
 			media.clone(),
 		));
+		let firstrun = register!(firstrun::Service::build(
+			config.clone(),
+			users_store.clone(),
+			globals.clone(),
+			admin.clone(),
+		));
+		let registration_tokens = register!(registration_tokens::Service::build(
+			&server,
+			&db,
+			config.clone(),
+			firstrun.clone(),
+		));
+		let users = register!(users::Service::build(
+			users_store,
+			account_data.clone(),
+			admin.clone(),
+			rooms_alias.clone(),
+			appservice_registry.clone(),
+			config.clone(),
+			rooms_delayed_events.clone(),
+			firstrun.clone(),
+			globals.clone(),
+			rooms_membership.clone(),
+			oauth_store.clone(),
+			presence.clone(),
+			rooms_state.clone(),
+			rooms_state_accessor.clone(),
+			rooms_state_cache.clone(),
+			sync.clone(),
+			threepid.clone(),
+			rooms_timeline.clone(),
+		));
+		let appservice = register!(appservice::Service::build(
+			&db,
+			appservice_registry,
+			globals.clone(),
+			sending_store,
+			users.clone(),
+		));
+		let oauth = register!(oauth::Service::build(
+			oauth_store,
+			admin.clone(),
+			users.clone(),
+			config.clone(),
+		));
+		let announcements = register!(announcements::Service::build(
+			&server,
+			&db,
+			admin.clone(),
+			client.clone(),
+			globals.clone(),
+		));
+		let emergency = register!(emergency::Service::build(
+			account_data.clone(),
+			config.clone(),
+			globals.clone(),
+			users.clone(),
+		));
+		let oidc = register!(oidc::Service::build(
+			&server,
+			&db,
+			&client,
+			config.clone(),
+			globals.clone(),
+			media.clone(),
+			threepid.clone(),
+			users.clone(),
+		));
+		let uiaa = register!(uiaa::Service::build(
+			config.clone(),
+			client.clone(),
+			firstrun.clone(),
+			globals.clone(),
+			oauth.clone(),
+			registration_tokens.clone(),
+			threepid.clone(),
+			users.clone(),
+		));
+		let rooms_summary = register!(rooms::summary::Service::build(
+			rooms_event_handler.clone(),
+			globals.clone(),
+			rooms_membership.clone(),
+			sending.clone(),
+			rooms_state.clone(),
+			rooms_state_accessor.clone(),
+			rooms_state_cache.clone(),
+			rooms_timeline.clone(),
+		));
+		let rooms_typing = register!(rooms::typing::Service::build(
+			&server,
+			globals.clone(),
+			sending.clone(),
+			rooms_state_cache.clone(),
+			sync.clone(),
+			users.clone(),
+		));
 
 		let services = Arc::new(Self {
 			// firstrun service should be built first so other services
 			// can check first-run state
-			firstrun: build!(firstrun::Service),
+			firstrun,
 			account_data,
 			admin,
-			appservice: build!(appservice::Service),
+			appservice,
 			client,
 			config,
-			emergency: build!(emergency::Service),
+			emergency,
 			globals,
 			key_backups,
 			media,
-			oauth: build!(oauth::Service),
-			oidc: build!(oidc::Service),
+			oauth,
+			oidc,
 			mailer,
 			presence,
 			pusher,
-			registration_tokens: build!(registration_tokens::Service),
+			registration_tokens,
 			rendezvous,
 			rooms: rooms::Service {
 				alias: rooms_alias,
@@ -380,10 +477,10 @@ impl Services {
 				state_accessor: rooms_state_accessor,
 				state_cache: rooms_state_cache,
 				state_compressor: rooms_state_compressor,
-				summary: build!(rooms::summary::Service),
+				summary: rooms_summary,
 				threads: rooms_threads,
 				timeline: rooms_timeline,
-				typing: build!(rooms::typing::Service),
+				typing: rooms_typing,
 				user: rooms_user,
 			},
 			federation,
@@ -392,10 +489,10 @@ impl Services {
 			sync,
 			threepid,
 			transactions,
-			uiaa: build!(uiaa::Service),
-			users: build!(users::Service),
+			uiaa,
+			users,
 			moderation,
-			announcements: build!(announcements::Service),
+			announcements,
 			antispam,
 
 			manager: Mutex::new(None),

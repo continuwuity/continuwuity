@@ -31,7 +31,7 @@ use ruma::{
 };
 
 use crate::{
-	Dep, globals,
+	globals,
 	rooms::{self, membership::JoinConditionResult},
 	sending,
 };
@@ -41,14 +41,14 @@ pub struct Service {
 }
 
 struct Services {
-	event_handler: Dep<rooms::event_handler::Service>,
-	globals: Dep<globals::Service>,
-	membership: Dep<rooms::membership::Service>,
-	sending: Dep<sending::Service>,
-	state: Dep<rooms::state::Service>,
-	state_accessor: Dep<rooms::state_accessor::Service>,
-	state_cache: Dep<rooms::state_cache::Service>,
-	timeline: Dep<rooms::timeline::Service>,
+	event_handler: Arc<rooms::event_handler::Service>,
+	globals: Arc<globals::Service>,
+	membership: Arc<rooms::membership::Service>,
+	sending: Arc<sending::Service>,
+	state: Arc<rooms::state::Service>,
+	state_accessor: Arc<rooms::state_accessor::Service>,
+	state_cache: Arc<rooms::state_cache::Service>,
+	timeline: Arc<rooms::timeline::Service>,
 }
 
 pub enum Accessibility<T> {
@@ -79,27 +79,35 @@ pub struct RoomStrippedState {
 }
 
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			services: Services {
-				event_handler: args
-					.depend::<rooms::event_handler::Service>("rooms::event_handler"),
-				globals: args.depend::<globals::Service>("globals"),
-				membership: args.depend::<rooms::membership::Service>("rooms::membership"),
-				sending: args.depend::<sending::Service>("sending"),
-				state: args.depend::<rooms::state::Service>("rooms::state"),
-				state_accessor: args
-					.depend::<rooms::state_accessor::Service>("rooms::state_accessor"),
-				state_cache: args.depend::<rooms::state_cache::Service>("rooms::state_cache"),
-				timeline: args.depend::<rooms::timeline::Service>("rooms::timeline"),
-			},
-		}))
-	}
-
 	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 }
 
 impl Service {
+	#[allow(clippy::too_many_arguments)]
+	pub(crate) fn build(
+		event_handler: Arc<rooms::event_handler::Service>,
+		globals: Arc<globals::Service>,
+		membership: Arc<rooms::membership::Service>,
+		sending: Arc<sending::Service>,
+		state: Arc<rooms::state::Service>,
+		state_accessor: Arc<rooms::state_accessor::Service>,
+		state_cache: Arc<rooms::state_cache::Service>,
+		timeline: Arc<rooms::timeline::Service>,
+	) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self {
+			services: Services {
+				event_handler,
+				globals,
+				membership,
+				sending,
+				state,
+				state_accessor,
+				state_cache,
+				timeline,
+			},
+		}))
+	}
+
 	/// Summarize a room for a local user, possibly by querying over federation
 	/// if we don't have the room locally.
 	pub async fn get_room_summary_for_user(

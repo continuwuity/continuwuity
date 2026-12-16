@@ -26,7 +26,7 @@ use serde_json::{
 use tokio::sync::Mutex;
 
 use crate::{
-	Dep, client, config, firstrun, globals,
+	client, config, firstrun, globals,
 	oauth::{self, OAuthTicket},
 	registration_tokens, threepid, users,
 };
@@ -37,14 +37,14 @@ pub struct Service {
 }
 
 struct Services {
-	config: Dep<config::Service>,
-	client: Dep<client::Service>,
-	firstrun: Dep<firstrun::Service>,
-	globals: Dep<globals::Service>,
-	oauth: Dep<oauth::Service>,
-	registration_tokens: Dep<registration_tokens::Service>,
-	threepid: Dep<threepid::Service>,
-	users: Dep<users::Service>,
+	config: Arc<config::Service>,
+	client: Arc<client::Service>,
+	firstrun: Arc<firstrun::Service>,
+	globals: Arc<globals::Service>,
+	oauth: Arc<oauth::Service>,
+	registration_tokens: Arc<registration_tokens::Service>,
+	threepid: Arc<threepid::Service>,
+	users: Arc<users::Service>,
 }
 
 #[derive(Debug)]
@@ -75,24 +75,35 @@ impl FlowStatus {
 }
 
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
+	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
+}
+
+impl Service {
+	#[allow(clippy::too_many_arguments)]
+	pub(crate) fn build(
+		config: Arc<config::Service>,
+		client: Arc<client::Service>,
+		firstrun: Arc<firstrun::Service>,
+		globals: Arc<globals::Service>,
+		oauth: Arc<oauth::Service>,
+		registration_tokens: Arc<registration_tokens::Service>,
+		threepid: Arc<threepid::Service>,
+		users: Arc<users::Service>,
+	) -> Result<Arc<Self>> {
 		Ok(Arc::new(Self {
 			services: Services {
-				config: args.depend::<config::Service>("config"),
-				client: args.depend::<client::Service>("client"),
-				firstrun: args.depend::<firstrun::Service>("firstrun"),
-				globals: args.depend::<globals::Service>("globals"),
-				oauth: args.depend::<oauth::Service>("oauth"),
-				registration_tokens: args
-					.depend::<registration_tokens::Service>("registration_tokens"),
-				threepid: args.depend::<threepid::Service>("threepid"),
-				users: args.depend::<users::Service>("users"),
+				config,
+				client,
+				firstrun,
+				globals,
+				oauth,
+				registration_tokens,
+				threepid,
+				users,
 			},
 			uiaa_sessions: Mutex::new(HashMap::new()),
 		}))
 	}
-
-	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 }
 
 struct UiaaSession {

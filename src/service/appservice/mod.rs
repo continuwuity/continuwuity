@@ -2,52 +2,37 @@ mod namespace_regex;
 mod registration_info;
 mod registry;
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::sync::Arc;
 
 use async_trait::async_trait;
-use conduwuit::{Err, Result, SyncRwLock, SyncRwLockReadGuard, err, utils::stream::IterStream};
-use database::Map;
+use conduwuit::{Err, Result, SyncRwLockReadGuard, err, utils::stream::IterStream};
+use database::{Database, Map};
 use futures::{Stream, TryStreamExt};
 use ruma::{RoomAliasId, RoomId, UserId, api::appservice::Registration};
 
+use self::registry::Registrations;
 pub(crate) use self::registry::Registry;
 pub use self::{namespace_regex::NamespaceRegex, registration_info::RegistrationInfo};
-use crate::{Dep, globals, sending, users};
+use crate::{globals, sending, users};
 
 pub struct Service {
-	registration_info: SyncRwLock<Registrations>,
+	registration_info: Arc<Registry>,
 	services: Services,
 	db: Data,
 }
 
 struct Services {
-	globals: Dep<globals::Service>,
-	sending: Dep<sending::Service>,
-	users: Dep<users::Service>,
+	globals: Arc<globals::Service>,
+	sending: Arc<sending::Data>,
+	users: Arc<users::Service>,
 }
 
 struct Data {
 	id_appserviceregistrations: Arc<Map>,
 }
 
-type Registrations = BTreeMap<String, RegistrationInfo>;
-
 #[async_trait]
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			registration_info: SyncRwLock::new(BTreeMap::new()),
-			services: Services {
-				globals: args.depend::<globals::Service>("globals"),
-				sending: args.depend::<sending::Service>("sending"),
-				users: args.depend::<users::Service>("users"),
-			},
-			db: Data {
-				id_appserviceregistrations: args.db["id_appserviceregistrations"].clone(),
-			},
-		}))
-	}
-
 	async fn worker(self: Arc<Self>) -> Result {
 		// First, collect all appservices to check for token conflicts
 		let appservices: Vec<(String, Registration)> = self.iter_db_ids().try_collect().await?;
@@ -99,6 +84,22 @@ impl crate::Service for Service {
 }
 
 impl Service {
+	pub(crate) fn build(
+		db: &Arc<Database>,
+		registration_info: Arc<Registry>,
+		globals: Arc<globals::Service>,
+		sending: Arc<sending::Data>,
+		users: Arc<users::Service>,
+	) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self {
+			registration_info,
+			services: Services { globals, sending, users },
+			db: Data {
+				id_appserviceregistrations: db["id_appserviceregistrations"].clone(),
+			},
+		}))
+	}
+
 	/// Starts an appservice, ensuring its sender_localpart user exists and is
 	/// active. Creates the user if it doesn't exist, or reactivates it if it
 	/// was deactivated. Then registers the appservice in memory for request
@@ -197,40 +198,28 @@ impl Service {
 	}
 
 	pub fn get_registration(&self, id: &str) -> Option<Registration> {
-		self.registration_info
-			.read()
-			.get(id)
-			.cloned()
-			.map(|info| info.registration)
+		self.registration_info.get_registration(id)
 	}
 
 	/// Returns Result to match users::find_from_token for select_ok usage
 	pub fn find_from_token(&self, token: &str) -> Result<RegistrationInfo> {
-		self.read()
-			.values()
-			.find(|info| info.registration.as_token == token)
-			.cloned()
-			.ok_or_else(|| err!(Request(NotFound("Appservice token not found"))))
+		self.registration_info.find_from_token(token)
 	}
 
 	/// Checks if a given user id matches any exclusive appservice regex
 	pub fn is_exclusive_user_id(&self, user_id: &UserId) -> bool {
-		self.read()
-			.values()
-			.any(|info| info.is_exclusive_user_match(user_id))
+		self.registration_info.is_exclusive_user_id(user_id)
 	}
 
 	/// Checks if a given user id matches any appservice regex, exclusive or
 	/// otherwise
 	pub fn is_user_id(&self, user_id: &UserId) -> bool {
-		self.read().values().any(|info| info.is_user_match(user_id))
+		self.registration_info.is_user_id(user_id)
 	}
 
 	/// Checks if a given room alias matches any exclusive appservice regex
 	pub fn is_exclusive_alias(&self, alias: &RoomAliasId) -> bool {
-		self.read()
-			.values()
-			.any(|info| info.aliases.is_exclusive_match(alias.as_str()))
+		self.registration_info.is_exclusive_alias(alias)
 	}
 
 	/// Checks if a given room id matches any exclusive appservice regex

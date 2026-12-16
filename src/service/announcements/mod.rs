@@ -23,7 +23,7 @@ use conduwuit::{
 	utils::{response::LimitReadExt, time::jitter},
 	warn,
 };
-use database::{Deserialized, Map};
+use database::{Database, Deserialized, Map};
 use ruma::events::{Mentions, room::message::RoomMessageEventContent};
 use serde::Deserialize;
 use tokio::{
@@ -31,7 +31,7 @@ use tokio::{
 	time::{MissedTickBehavior, interval},
 };
 
-use crate::{Dep, admin, client, globals};
+use crate::{admin, client, globals};
 
 pub struct Service {
 	interval: Duration,
@@ -41,9 +41,9 @@ pub struct Service {
 }
 
 struct Services {
-	admin: Dep<admin::Service>,
-	client: Dep<client::Service>,
-	globals: Dep<globals::Service>,
+	admin: Arc<admin::Service>,
+	client: Arc<client::Service>,
+	globals: Arc<globals::Service>,
 	server: Arc<Server>,
 }
 
@@ -69,20 +69,6 @@ const LAST_CHECK_FOR_ANNOUNCEMENTS_ID: &[u8; 25] = b"last_seen_announcement_id";
 
 #[async_trait]
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			interval: Duration::from_secs(CHECK_FOR_ANNOUNCEMENTS_INTERVAL),
-			interrupt: Notify::new(),
-			db: args.db["global"].clone(),
-			services: Services {
-				globals: args.depend::<globals::Service>("globals"),
-				admin: args.depend::<admin::Service>("admin"),
-				client: args.depend::<client::Service>("client"),
-				server: args.server.clone(),
-			},
-		}))
-	}
-
 	#[tracing::instrument(skip_all, name = "announcements", level = "debug")]
 	async fn worker(self: Arc<Self>) -> Result<()> {
 		if !self.services.globals.allow_announcements_check() {
@@ -127,6 +113,26 @@ impl crate::Service for Service {
 }
 
 impl Service {
+	pub(crate) fn build(
+		server: &Arc<Server>,
+		db: &Arc<Database>,
+		admin: Arc<admin::Service>,
+		client: Arc<client::Service>,
+		globals: Arc<globals::Service>,
+	) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self {
+			interval: Duration::from_secs(CHECK_FOR_ANNOUNCEMENTS_INTERVAL),
+			interrupt: Notify::new(),
+			db: db["global"].clone(),
+			services: Services {
+				admin,
+				client,
+				globals,
+				server: server.clone(),
+			},
+		}))
+	}
+
 	#[tracing::instrument(skip_all)]
 	async fn check(&self) -> Result<()> {
 		debug_assert!(self.services.server.running(), "server must not be shutting down");

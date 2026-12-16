@@ -10,10 +10,10 @@ use conduwuit::{
 	Result, SyncMappedMutexGuard, SyncMutex, SyncMutexGuard,
 	config::experiments::ToggledExperiment,
 	error, info,
-	utils::{self, MutexMap, hash::sha256, string::constant_time_eq},
+	utils::{self, hash::sha256, string::constant_time_eq},
 	warn,
 };
-use database::{Deserialized, Json, Map};
+use database::{Deserialized, Json};
 use itertools::Itertools;
 use lru_cache::LruCache;
 use rand::distr::{Distribution, slice::Choose};
@@ -21,8 +21,9 @@ use ruma::{DeviceId, OwnedDeviceId, OwnedUserId, UserId, api::OAuthClientScope};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
+pub(crate) use self::data::Data;
 use crate::{
-	Dep, admin, config,
+	admin, config,
 	oauth::{
 		client_metadata::{ApplicationType, ClientMetadata, GrantType, ResponseType},
 		grant::{
@@ -34,39 +35,23 @@ use crate::{
 	},
 	users::{self, DeviceToken, PreviousTokenAction},
 };
-
 pub mod client_metadata;
+mod data;
 pub mod grant;
-
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct SessionLockKey(OwnedUserId, OwnedDeviceId);
-
-impl From<&(&UserId, &DeviceId)> for SessionLockKey {
-	fn from((user_id, device_id): &(&UserId, &DeviceId)) -> Self {
-		Self((*user_id).to_owned(), (*device_id).to_owned())
-	}
-}
 
 pub struct Service {
 	services: Services,
-	db: Data,
-	session_mutex: MutexMap<SessionLockKey, ()>,
+	db: Arc<Data>,
 	tickets: SyncMutex<HashMap<String, HashMap<OAuthTicket, SystemTime>>>,
 	pending_auth_code_grants: SyncMutex<LruCache<String, PendingAuthCodeGrant>>,
 	pending_device_code_grants: SyncMutex<LruCache<String, PendingDeviceCodeGrant>>,
 	client_credential_sessions: SyncMutex<HashMap<String, ClientCredentialsSession>>,
 }
 
-struct Data {
-	clientid_clientmetadata: Arc<Map>,
-	userdeviceid_oauthsessioninfo: Arc<Map>,
-	refreshtoken_refreshtokeninfo: Arc<Map>,
-}
-
 struct Services {
-	admin: Dep<admin::Service>,
-	users: Dep<users::Service>,
-	config: Dep<config::Service>,
+	admin: Arc<admin::Service>,
+	users: Arc<users::Service>,
+	config: Arc<config::Service>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -193,26 +178,6 @@ impl OAuthTicket {
 }
 
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			services: Services {
-				admin: args.depend::<admin::Service>("admin"),
-				users: args.depend::<users::Service>("users"),
-				config: args.depend::<config::Service>("config"),
-			},
-			db: Data {
-				clientid_clientmetadata: args.db["clientid_clientmetadata"].clone(),
-				userdeviceid_oauthsessioninfo: args.db["userdeviceid_oauthsessioninfo"].clone(),
-				refreshtoken_refreshtokeninfo: args.db["refreshtoken_refreshtokeninfo"].clone(),
-			},
-			session_mutex: MutexMap::new(),
-			tickets: SyncMutex::default(),
-			pending_auth_code_grants: SyncMutex::new(LruCache::new(Self::MAX_PENDING_GRANTS)),
-			pending_device_code_grants: SyncMutex::new(LruCache::new(Self::MAX_PENDING_GRANTS)),
-			client_credential_sessions: SyncMutex::default(),
-		}))
-	}
-
 	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 }
 
@@ -225,6 +190,22 @@ impl Service {
 	const RANDOM_TOKEN_LENGTH: usize = 32;
 	const USER_CODE_CHARACTERS: &[char] = &['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
 	const USER_CODE_LENGTH: usize = 6;
+
+	pub(crate) fn build(
+		db: Arc<Data>,
+		admin: Arc<admin::Service>,
+		users: Arc<users::Service>,
+		config: Arc<config::Service>,
+	) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self {
+			services: Services { admin, users, config },
+			db,
+			tickets: SyncMutex::default(),
+			pending_auth_code_grants: SyncMutex::new(LruCache::new(Self::MAX_PENDING_GRANTS)),
+			pending_device_code_grants: SyncMutex::new(LruCache::new(Self::MAX_PENDING_GRANTS)),
+			client_credential_sessions: SyncMutex::default(),
+		}))
+	}
 
 	fn generate_token() -> String { utils::random_string(Self::RANDOM_TOKEN_LENGTH) }
 
@@ -275,16 +256,13 @@ impl Service {
 		device_id: &DeviceId,
 	) -> Option<SessionInfo> {
 		self.db
-			.userdeviceid_oauthsessioninfo
-			.qry(&(user_id, device_id))
+			.get_session_info_for_device(user_id, device_id)
 			.await
-			.deserialized::<SessionInfo>()
-			.ok()
 	}
 
 	/// Clear a session's previous refresh token, if it has one.
 	pub async fn clear_previous_refresh_token(&self, user_id: &UserId, device_id: &DeviceId) {
-		let _lock = self.session_mutex.lock(&(user_id, device_id)).await;
+		let _lock = self.db.session_mutex.lock(&(user_id, device_id)).await;
 
 		let Some(mut session_info) = self.get_session_info_for_device(user_id, device_id).await
 		else {
@@ -649,6 +627,7 @@ impl Service {
 			.ok_or_else(|| OAuthError::invalid_grant("No device ID scope supplied"))?;
 
 		let _lock = self
+			.db
 			.session_mutex
 			.lock(&(&*authorizing_user, &*device_id))
 			.await;
@@ -779,6 +758,7 @@ impl Service {
 		assert_eq!(&client_id, &refresh_token_info.client_id, "refresh token client id mismatch");
 
 		let _lock = self
+			.db
 			.session_mutex
 			.lock(&(&*refresh_token_info.user_id, &*refresh_token_info.device_id))
 			.await;
@@ -967,23 +947,7 @@ impl Service {
 	}
 
 	pub async fn remove_session(&self, user_id: &UserId, device_id: &DeviceId) {
-		let _lock = self.session_mutex.lock(&(user_id, device_id)).await;
-		let session_info = self.get_session_info_for_device(user_id, device_id).await;
-
-		if let Some(session_info) = session_info {
-			self.db
-				.refreshtoken_refreshtokeninfo
-				.remove(&session_info.current_refresh_token);
-			if let Some(previous_refresh_token) = session_info.previous_refresh_token {
-				self.db
-					.refreshtoken_refreshtokeninfo
-					.remove(&previous_refresh_token);
-			}
-			self.db
-				.userdeviceid_oauthsessioninfo
-				.del((user_id, device_id));
-			info!(?user_id, ?device_id, "Removed OAuth session");
-		}
+		self.db.remove_session(user_id, device_id).await;
 	}
 
 	async fn check_requested_scopes(
