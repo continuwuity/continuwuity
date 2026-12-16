@@ -30,7 +30,7 @@ use tokio::{
 	time::{MissedTickBehavior, interval},
 };
 
-use self::data::Data;
+pub(crate) use self::data::Data;
 pub use self::{
 	create::pdu_fits,
 	data::{PdusIterItem, TIMESTAMP_INDEX_MIGRATION, roomts_key},
@@ -48,7 +48,7 @@ struct ExtractBody {
 pub struct Service {
 	interrupt: Notify,
 	services: Services,
-	db: Data,
+	db: Arc<Data>,
 	pub mutex_insert: RoomMutexMap,
 }
 
@@ -115,7 +115,7 @@ impl crate::Service for Service {
 				user: args.depend::<rooms::user::Service>("rooms::user"),
 				users: args.depend::<users::Service>("users"),
 			},
-			db: Data::new(&args),
+			db: Data::new(args.db, args.require("rooms::short")),
 			mutex_insert: RoomMutexMap::new(),
 			interrupt: Notify::new(),
 		}))

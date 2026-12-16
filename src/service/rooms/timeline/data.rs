@@ -19,9 +19,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue as RawJsonValue;
 
 use super::{PduId, RawPduId};
-use crate::{Dep, rooms, rooms::short::ShortRoomId};
+use crate::{rooms, rooms::short::ShortRoomId};
 
-pub(super) struct Data {
+pub(crate) struct Data {
 	eventid_outlierpdu: Arc<Map>,
 	eventid_pduid: Arc<Map>,
 	pduid_pdu: Arc<Map>,
@@ -35,7 +35,7 @@ pub(super) struct Data {
 }
 
 struct Services {
-	short: Dep<rooms::short::Service>,
+	short: Arc<rooms::short::Service>,
 }
 
 pub type PdusIterItem = (PduCount, PduEvent);
@@ -47,9 +47,8 @@ pub(super) struct UnredactedContent {
 }
 
 impl Data {
-	pub(super) fn new(args: &crate::Args<'_>) -> Self {
-		let db = &args.db;
-		Self {
+	pub(crate) fn new(db: &Arc<Database>, short: Arc<rooms::short::Service>) -> Arc<Self> {
+		Arc::new(Self {
 			eventid_outlierpdu: db["eventid_outlierpdu"].clone(),
 			eventid_pduid: db["eventid_pduid"].clone(),
 			pduid_pdu: db["pduid_pdu"].clone(),
@@ -58,15 +57,13 @@ impl Data {
 			roomts_pduid: db["roomts_pduid"].clone(),
 			userroomid_highlightcount: db["userroomid_highlightcount"].clone(),
 			userroomid_notificationcount: db["userroomid_notificationcount"].clone(),
-			db: args.db.clone(),
-			services: Services {
-				short: args.depend::<rooms::short::Service>("rooms::short"),
-			},
-		}
+			db: db.clone(),
+			services: Services { short },
+		})
 	}
 
 	#[inline]
-	pub(super) async fn last_timeline_count(&self, room_id: &RoomId) -> Result<PduCount> {
+	pub(crate) async fn last_timeline_count(&self, room_id: &RoomId) -> Result<PduCount> {
 		let pdus_rev = self.pdus_rev(room_id, PduCount::max());
 
 		pin_mut!(pdus_rev);
@@ -80,7 +77,7 @@ impl Data {
 		Ok(last_count)
 	}
 
-	pub(super) async fn room_activity(&self, room_id: &RoomId) -> Result<u64> {
+	pub(crate) async fn room_activity(&self, room_id: &RoomId) -> Result<u64> {
 		if let Ok(count) = self
 			.roomid_lasttimelinecount
 			.get(room_id)
@@ -102,7 +99,7 @@ impl Data {
 	}
 
 	#[inline]
-	pub(super) async fn latest_pdu_in_room(&self, room_id: &RoomId) -> Result<PduEvent> {
+	pub(crate) async fn latest_pdu_in_room(&self, room_id: &RoomId) -> Result<PduEvent> {
 		let pdus_rev = self.pdus_rev(room_id, PduCount::max());
 
 		pin_mut!(pdus_rev);
@@ -114,14 +111,14 @@ impl Data {
 	}
 
 	/// Returns the `count` of this pdu's id.
-	pub(super) async fn get_pdu_count(&self, event_id: &EventId) -> Result<PduCount> {
+	pub(crate) async fn get_pdu_count(&self, event_id: &EventId) -> Result<PduCount> {
 		self.get_pdu_id(event_id)
 			.await
 			.map(|pdu_id| pdu_id.pdu_count())
 	}
 
 	/// Returns the json of a pdu.
-	pub(super) async fn get_pdu_json(&self, event_id: &EventId) -> Result<CanonicalJsonObject> {
+	pub(crate) async fn get_pdu_json(&self, event_id: &EventId) -> Result<CanonicalJsonObject> {
 		let accepted = self.get_non_outlier_pdu_json(event_id).boxed();
 		let outlier = self
 			.eventid_outlierpdu
@@ -133,7 +130,7 @@ impl Data {
 	}
 
 	/// Returns the json of a pdu.
-	pub(super) async fn get_non_outlier_pdu_json(
+	pub(crate) async fn get_non_outlier_pdu_json(
 		&self,
 		event_id: &EventId,
 	) -> Result<CanonicalJsonObject> {
@@ -144,7 +141,7 @@ impl Data {
 
 	/// Returns the pdu's id.
 	#[inline]
-	pub(super) async fn get_pdu_id(&self, event_id: &EventId) -> Result<RawPduId> {
+	pub(crate) async fn get_pdu_id(&self, event_id: &EventId) -> Result<RawPduId> {
 		self.eventid_pduid
 			.get(event_id)
 			.await
@@ -152,7 +149,7 @@ impl Data {
 	}
 
 	/// Returns the pdu directly from `eventid_pduid` only.
-	pub(super) async fn get_non_outlier_pdu(&self, event_id: &EventId) -> Result<PduEvent> {
+	pub(crate) async fn get_non_outlier_pdu(&self, event_id: &EventId) -> Result<PduEvent> {
 		let pduid = self.get_pdu_id(event_id).await?;
 
 		self.pduid_pdu.get(&pduid).await.deserialized()
@@ -160,7 +157,7 @@ impl Data {
 
 	/// Like get_non_outlier_pdu(), but without the expense of fetching and
 	/// parsing the PduEvent
-	pub(super) async fn non_outlier_pdu_exists(&self, event_id: &EventId) -> Result {
+	pub(crate) async fn non_outlier_pdu_exists(&self, event_id: &EventId) -> Result {
 		let pduid = self.get_pdu_id(event_id).await?;
 
 		self.pduid_pdu.exists(&pduid).await
@@ -169,7 +166,7 @@ impl Data {
 	/// Returns the pdu.
 	///
 	/// Checks the `eventid_outlierpdu` Tree if not found in the timeline.
-	pub(super) async fn get_pdu(&self, event_id: &EventId) -> Result<PduEvent> {
+	pub(crate) async fn get_pdu(&self, event_id: &EventId) -> Result<PduEvent> {
 		let accepted = self.get_non_outlier_pdu(event_id).boxed();
 		let outlier = self
 			.eventid_outlierpdu
@@ -188,7 +185,7 @@ impl Data {
 	}
 
 	/// Like get_pdu(), but without the expense of fetching and parsing the data
-	pub(super) async fn pdu_exists(&self, event_id: &EventId) -> Result {
+	pub(crate) async fn pdu_exists(&self, event_id: &EventId) -> Result {
 		let non_outlier = self.non_outlier_pdu_exists(event_id).boxed();
 		let outlier = self.outlier_pdu_exists(event_id).boxed();
 
@@ -198,12 +195,12 @@ impl Data {
 	/// Returns the pdu.
 	///
 	/// This does __NOT__ check the outliers `Tree`.
-	pub(super) async fn get_pdu_from_id(&self, pdu_id: &RawPduId) -> Result<PduEvent> {
+	pub(crate) async fn get_pdu_from_id(&self, pdu_id: &RawPduId) -> Result<PduEvent> {
 		self.pduid_pdu.get(pdu_id).await.deserialized()
 	}
 
 	/// Returns the pdu as a `BTreeMap<String, CanonicalJsonValue>`.
-	pub(super) async fn get_pdu_json_from_id(
+	pub(crate) async fn get_pdu_json_from_id(
 		&self,
 		pdu_id: &RawPduId,
 	) -> Result<CanonicalJsonObject> {
@@ -229,7 +226,7 @@ impl Data {
 			.put_raw(room_id.as_bytes(), count.into_unsigned().to_be_bytes());
 	}
 
-	pub(super) fn prepend_backfill_pdu(
+	pub(crate) fn prepend_backfill_pdu(
 		&self,
 		pdu_id: &RawPduId,
 		event_id: &EventId,
@@ -298,7 +295,7 @@ impl Data {
 	/// Returns an iterator over all events and their tokens in a room that
 	/// happened before the event with id `until` in reverse-chronological
 	/// order.
-	pub(super) fn pdus_rev<'a>(
+	pub(crate) fn pdus_rev<'a>(
 		&'a self,
 		room_id: &'a RoomId,
 		until: PduCount,
@@ -314,7 +311,7 @@ impl Data {
 			.try_flatten_stream()
 	}
 
-	pub(super) fn pdus<'a>(
+	pub(crate) fn pdus<'a>(
 		&'a self,
 		room_id: &'a RoomId,
 		from: PduCount,

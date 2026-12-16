@@ -1,7 +1,7 @@
 use std::{mem::size_of, sync::Arc};
 
-use conduwuit::{Err, Result, SyncMutex, err, utils, utils::math::usize_from_f64};
-use database::Map;
+use conduwuit::{Err, Result, Server, SyncMutex, err, utils, utils::math::usize_from_f64};
+use database::{Database, Map};
 use lru_cache::LruCache;
 
 use crate::rooms::short::ShortEventId;
@@ -12,9 +12,8 @@ pub(super) struct Data {
 }
 
 impl Data {
-	pub(super) fn new(args: &crate::Args<'_>) -> Self {
-		let db = &args.db;
-		let config = &args.server.config;
+	pub(super) fn new(server: &Arc<Server>, db: &Arc<Database>) -> Self {
+		let config = &server.config;
 		let cache_size = f64::from(config.auth_chain_cache_capacity);
 		let cache_size = usize_from_f64(cache_size * config.cache_capacity_modifier)
 			.expect("valid cache size");

@@ -98,6 +98,13 @@ impl Services {
 			globals.clone(),
 			rooms_short.clone(),
 		));
+		let pdu_store = rooms::timeline::Data::new(&db, rooms_short.clone());
+		let rooms_auth_chain = register!(rooms::auth_chain::Service::build(
+			&server,
+			&db,
+			rooms_short.clone(),
+			pdu_store.clone(),
+		));
 		let rooms_user = register!(rooms::user::Service::build(&db, globals.clone()));
 		let account_data =
 			register!(account_data::Service::build(&db, globals.clone(), sync.clone()));
@@ -154,7 +161,7 @@ impl Services {
 			rendezvous,
 			rooms: rooms::Service {
 				alias: build!(rooms::alias::Service),
-				auth_chain: build!(rooms::auth_chain::Service),
+				auth_chain: rooms_auth_chain,
 				delayed_events: build!(rooms::delayed_events::Service),
 				directory: rooms_directory,
 				event_handler: build!(rooms::event_handler::Service),

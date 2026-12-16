@@ -8,18 +8,19 @@ use std::{
 };
 
 use conduwuit::{
-	Err, Result, at, debug, debug_error, trace,
+	Err, Result, Server, at, debug, debug_error, trace,
 	utils::{
 		IterStream,
 		stream::{ReadyExt, TryBroadbandExt},
 	},
 	validated,
 };
+use database::Database;
 use futures::{FutureExt, Stream, StreamExt, TryFutureExt, TryStreamExt};
 use ruma::{EventId, OwnedEventId, RoomId};
 
 use self::data::Data;
-use crate::{Dep, rooms, rooms::short::ShortEventId};
+use crate::{rooms, rooms::short::ShortEventId};
 
 pub struct Service {
 	services: Services,
@@ -27,27 +28,29 @@ pub struct Service {
 }
 
 struct Services {
-	short: Dep<rooms::short::Service>,
-	timeline: Dep<rooms::timeline::Service>,
+	short: Arc<rooms::short::Service>,
+	timeline: Arc<rooms::timeline::Data>,
 }
 
 type Bucket<'a> = BTreeSet<(u64, &'a EventId)>;
 
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			services: Services {
-				short: args.depend::<rooms::short::Service>("rooms::short"),
-				timeline: args.depend::<rooms::timeline::Service>("rooms::timeline"),
-			},
-			db: Data::new(&args),
-		}))
-	}
-
 	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 }
 
 impl Service {
+	pub(crate) fn build(
+		server: &Arc<Server>,
+		db: &Arc<Database>,
+		short: Arc<rooms::short::Service>,
+		timeline: Arc<rooms::timeline::Data>,
+	) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self {
+			services: Services { short, timeline },
+			db: Data::new(server, db),
+		}))
+	}
+
 	pub fn event_ids_iter<'a, I>(
 		&'a self,
 		room_id: &'a RoomId,
