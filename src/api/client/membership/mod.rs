@@ -57,7 +57,7 @@ pub(crate) async fn banned_room_check(
 	room_id: Option<&RoomId>,
 	server_name: Option<&ServerName>,
 ) -> Result {
-	if services.users.is_admin(user_id).await {
+	if services.admin.user_is_admin(user_id).await {
 		return Ok(());
 	}
 

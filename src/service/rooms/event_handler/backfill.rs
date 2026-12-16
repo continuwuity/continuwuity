@@ -57,8 +57,8 @@ impl super::Service {
 			info!("Asking {backfill_server} for backfill in {room_id}");
 			let response = self
 				.services
-				.sending
-				.send_federation_request(
+				.federation
+				.execute(
 					&backfill_server,
 					federation::backfill::get_backfill::v1::Request::new(
 						room_id.to_owned(),
@@ -126,8 +126,8 @@ impl super::Service {
 			info!("Asking {backfill_server} for event {}", event_id);
 			let value = self
 				.services
-				.sending
-				.send_federation_request(
+				.federation
+				.execute(
 					&backfill_server,
 					federation::event::get_event::v1::Request::new(event_id.to_owned()),
 				)

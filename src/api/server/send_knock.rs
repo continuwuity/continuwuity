@@ -51,7 +51,11 @@ pub(crate) async fn create_knock_event_v1_route(
 		.acl_check(&body.identity, &body.room_id)
 		.await?;
 
-	let room_version = services.rooms.state.get_room_version(&body.room_id).await?;
+	let room_version = services
+		.rooms
+		.state_accessor
+		.get_room_version(&body.room_id)
+		.await?;
 	let create_event = services
 		.rooms
 		.state_accessor
@@ -110,7 +114,7 @@ pub(crate) async fn create_knock_event_v1_route(
 
 	let knock_room_state = services
 		.rooms
-		.state
+		.state_accessor
 		.summary_stripped(&pdu, &body.room_id, &sender, true)
 		.await;
 

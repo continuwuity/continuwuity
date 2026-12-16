@@ -18,8 +18,7 @@ use conduwuit_core::{
 use conduwuit_database::{Ignore, Interfix};
 use futures::{FutureExt, Stream, StreamExt, TryFutureExt, TryStreamExt, pin_mut};
 use ruma::{
-	EventId, OwnedEventId, OwnedRoomId, RoomId, RoomVersionId, UserId,
-	api::federation::membership::RawStrippedState, events::TimelineEventType,
+	EventId, OwnedEventId, OwnedRoomId, RoomId, UserId, events::TimelineEventType,
 	room_version_rules::RoomVersionRules,
 };
 
@@ -309,20 +308,6 @@ impl Service {
 		}
 	}
 
-	#[tracing::instrument(skip_all, level = "debug")]
-	pub async fn summary_stripped(
-		&self,
-		event: &PduEvent,
-		room_id: &RoomId,
-		target_user: &UserId,
-		federation: bool,
-	) -> Vec<RawStrippedState> {
-		self.services
-			.state_accessor
-			.summary_stripped(event, room_id, target_user, federation)
-			.await
-	}
-
 	/// Set the state hash to a new version, but does not update state_cache.
 	#[tracing::instrument(skip(self, _mutex_lock), level = "debug")]
 	pub fn set_room_state(
@@ -337,12 +322,6 @@ impl Service {
 		self.db
 			.roomid_shortstatehash
 			.raw_aput::<BUFSIZE, _, _>(room_id, shortstatehash);
-	}
-
-	/// Returns the room's version.
-	#[tracing::instrument(skip(self), level = "debug")]
-	pub async fn get_room_version(&self, room_id: &RoomId) -> Result<RoomVersionId> {
-		self.services.state_accessor.get_room_version(room_id).await
 	}
 
 	pub async fn get_room_shortstatehash(&self, room_id: &RoomId) -> Result<ShortStateHash> {

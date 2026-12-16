@@ -3,13 +3,12 @@ mod appservice;
 mod data;
 mod dest;
 mod sender;
-pub(crate) use sender::convert_to_outgoing_federation_event;
+pub use sender::convert_to_outgoing_federation_event;
 #[cfg(test)]
 mod tests;
 
 use std::{
 	collections::HashMap,
-	fmt::Debug,
 	hash::{DefaultHasher, Hash, Hasher},
 	iter::once,
 	sync::{
@@ -28,13 +27,7 @@ use conduwuit::{
 	warn,
 };
 use futures::{FutureExt, Stream, StreamExt, stream::FuturesUnordered};
-use ruma::{
-	OwnedServerName, RoomId, ServerName, UserId,
-	api::{
-		OutgoingRequest, auth_scheme::NoAuthentication,
-		federation::authentication::ServerSignatures, path_builder::PathBuilder,
-	},
-};
+use ruma::{OwnedServerName, RoomId, ServerName, UserId};
 use tokio::{task, task::JoinSet, time::sleep};
 
 pub use self::{
@@ -45,9 +38,7 @@ pub use self::{
 use crate::{
 	account_data,
 	appservice::{NamespaceRegex, RegistrationInfo},
-	client,
-	federation::{self, FederationPathBuilderInput},
-	globals, pusher,
+	client, federation, globals, pusher,
 	rooms::{self, timeline::RawPduId},
 	users,
 };
@@ -436,60 +427,6 @@ impl Service {
 					queue_id: Vec::<u8>::new(),
 				})
 			})
-			.await
-	}
-
-	/// Sends a request to a federation server
-	#[inline]
-	pub async fn send_federation_request<'i, T>(
-		&self,
-		dest: &ServerName,
-		request: T,
-	) -> Result<T::IncomingResponse>
-	where
-		T: OutgoingRequest<
-				Authentication = ServerSignatures,
-				PathBuilder: PathBuilder<Input<'i>: FederationPathBuilderInput>,
-			> + Debug
-			+ Send,
-	{
-		self.services.federation.execute(dest, request).await
-	}
-
-	/// Like send_federation_request() but with a very large timeout
-	#[inline]
-	pub async fn send_slow_federation_request<'i, T>(
-		&self,
-		dest: &ServerName,
-		request: T,
-	) -> Result<T::IncomingResponse>
-	where
-		T: OutgoingRequest<
-				Authentication = ServerSignatures,
-				PathBuilder: PathBuilder<Input<'i>: FederationPathBuilderInput>,
-			> + Debug
-			+ Send,
-	{
-		self.services.federation.execute_slow(dest, request).await
-	}
-
-	/// Send an unauthenticated federation request with no X-Matrix header.
-	#[inline]
-	pub async fn send_unauthenticated_request<'i, T>(
-		&self,
-		dest: &ServerName,
-		request: T,
-	) -> Result<T::IncomingResponse>
-	where
-		T: OutgoingRequest<
-				Authentication = NoAuthentication,
-				PathBuilder: PathBuilder<Input<'i>: FederationPathBuilderInput>,
-			> + Debug
-			+ Send,
-	{
-		self.services
-			.federation
-			.execute_unauthenticated(dest, request)
 			.await
 	}
 

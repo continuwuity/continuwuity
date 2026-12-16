@@ -50,7 +50,11 @@ pub(crate) async fn create_join_event_template_route(
 		.acl_check(&body.identity, &body.room_id)
 		.await?;
 
-	let room_version = services.rooms.state.get_room_version(&body.room_id).await?;
+	let room_version = services
+		.rooms
+		.state_accessor
+		.get_room_version(&body.room_id)
+		.await?;
 	let room_version_rules = room_version.rules().unwrap();
 	if !body.ver.contains(&room_version) {
 		return Err(Error::BadRequest(

@@ -37,8 +37,8 @@ pub use self::{
 	data::{PdusIterItem, TIMESTAMP_INDEX_MIGRATION, roomts_key},
 };
 use crate::{
-	account_data, admin, appservice, config, globals, pusher, rooms, sending, server_keys, sync,
-	users,
+	account_data, admin, appservice, config, federation, globals, pusher, rooms, sending,
+	server_keys, sync, users,
 };
 
 #[derive(Deserialize)]
@@ -65,6 +65,7 @@ struct Services {
 	pusher: Arc<pusher::Service>,
 	read_receipt: Arc<rooms::read_receipt::Service>,
 	search: Arc<rooms::search::Service>,
+	federation: Arc<federation::Service>,
 	sending: Arc<sending::Service>,
 	server_keys: Arc<server_keys::Service>,
 	short: Arc<rooms::short::Service>,
@@ -135,6 +136,7 @@ impl Service {
 		pusher: Arc<pusher::Service>,
 		read_receipt: Arc<rooms::read_receipt::Service>,
 		search: Arc<rooms::search::Service>,
+		federation: Arc<federation::Service>,
 		sending: Arc<sending::Service>,
 		server_keys: Arc<server_keys::Service>,
 		short: Arc<rooms::short::Service>,
@@ -160,6 +162,7 @@ impl Service {
 				pusher,
 				read_receipt,
 				search,
+				federation,
 				sending,
 				server_keys,
 				short,

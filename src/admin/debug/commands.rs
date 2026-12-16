@@ -460,8 +460,8 @@ impl crate::Context<'_> {
 
 		match self
 			.services
-			.sending
-			.send_federation_request(
+			.federation
+			.execute(
 				&server,
 				ruma::api::federation::event::get_event::v1::Request::new(event_id.clone()),
 			)
@@ -609,8 +609,8 @@ impl crate::Context<'_> {
 
 		match self
 			.services
-			.sending
-			.send_unauthenticated_request(
+			.federation
+			.execute_unauthenticated(
 				&server,
 				ruma::api::federation::discovery::get_server_version::v1::Request::new(),
 			)
@@ -836,18 +836,20 @@ impl crate::Context<'_> {
 				.to_owned(),
 		};
 
-		let room_version = self.services.rooms.state.get_room_version(&room_id).await?;
+		let room_version = self
+			.services
+			.rooms
+			.state_accessor
+			.get_room_version(&room_id)
+			.await?;
 		let room_version_rules = room_version.rules().unwrap();
 
 		let mut state: HashMap<u64, OwnedEventId> = HashMap::new();
 
 		let remote_state_response = self
 			.services
-			.sending
-			.send_federation_request(
-				&server_name,
-				get_room_state::v1::Request::new(at_event_id, room_id.clone()),
-			)
+			.federation
+			.execute(&server_name, get_room_state::v1::Request::new(at_event_id, room_id.clone()))
 			.await?;
 
 		for pdu in remote_state_response.pdus.clone() {

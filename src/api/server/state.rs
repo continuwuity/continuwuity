@@ -2,7 +2,8 @@ use std::{borrow::Borrow, iter::once};
 
 use axum::extract::State;
 use conduwuit::{Err, Event, Result, at, err, info, utils::IterStream};
-use futures::{FutureExt, StreamExt, TryStreamExt};
+use conduwuit_service::sending;
+use futures::{StreamExt, TryStreamExt};
 use ruma::{OwnedEventId, api::federation::event::get_room_state};
 
 use super::AccessCheck;
@@ -76,12 +77,7 @@ pub(crate) async fn get_room_state_route(
 		.iter()
 		.try_stream()
 		.and_then(|id| services.rooms.timeline.get_pdu_json(id))
-		.and_then(|pdu| {
-			services
-				.sending
-				.convert_to_outgoing_federation_event(pdu)
-				.map(Ok)
-		})
+		.map_ok(sending::convert_to_outgoing_federation_event)
 		.try_collect()
 		.await?;
 
@@ -90,12 +86,7 @@ pub(crate) async fn get_room_state_route(
 		.auth_chain
 		.event_ids_iter(&body.room_id, once(body.event_id.borrow()))
 		.and_then(|id| async move { services.rooms.timeline.get_pdu_json(&id).await })
-		.and_then(|pdu| {
-			services
-				.sending
-				.convert_to_outgoing_federation_event(pdu)
-				.map(Ok)
-		})
+		.map_ok(sending::convert_to_outgoing_federation_event)
 		.try_collect()
 		.await?;
 

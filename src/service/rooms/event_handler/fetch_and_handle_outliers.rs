@@ -220,8 +220,8 @@ impl super::Service {
 			);
 			let response: get_missing_events::v1::Response = self
 				.services
-				.sending
-				.send_federation_request(
+				.federation
+				.execute(
 					via,
 					assign!(
 						get_missing_events::v1::Request::new(
@@ -392,8 +392,8 @@ impl super::Service {
 	) -> Result<(OwnedEventId, CanonicalJsonObject)> {
 		let res = self
 			.services
-			.sending
-			.send_federation_request(&remote, get_event::v1::Request::new(event_id.clone()))
+			.federation
+			.execute(&remote, get_event::v1::Request::new(event_id.clone()))
 			.await?;
 
 		let (_, calculated_event_id, value) = self

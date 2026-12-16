@@ -1,5 +1,6 @@
 use axum::extract::State;
 use conduwuit::{Err, Result, err, info};
+use conduwuit_service::sending;
 use ruma::{MilliSecondsSinceUnixEpoch, RoomId, api::federation::event::get_event};
 
 use super::AccessCheck;
@@ -63,9 +64,6 @@ pub(crate) async fn get_event_route(
 	Ok(get_event::v1::Response::new(
 		services.globals.server_name().to_owned(),
 		MilliSecondsSinceUnixEpoch::now(),
-		services
-			.sending
-			.convert_to_outgoing_federation_event(event)
-			.await,
+		sending::convert_to_outgoing_federation_event(event),
 	))
 }

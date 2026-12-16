@@ -125,7 +125,7 @@ pub(crate) async fn set_room_visibility_route(
 	match &body.visibility {
 		| room::Visibility::Public => {
 			if services.server.config.lockdown_public_room_directory
-				&& !services.users.is_admin(sender_user).await
+				&& !services.admin.user_is_admin(sender_user).await
 				&& !body.identity.is_appservice()
 			{
 				info!(
@@ -205,8 +205,8 @@ pub(crate) async fn get_public_rooms_filtered_helper(
 		server.filter(|server_name| !services.globals.server_is_ours(server_name))
 	{
 		let response = services
-			.sending
-			.send_federation_request(
+			.federation
+			.execute(
 				other_server,
 				assign!(federation::directory::get_public_rooms_filtered::v1::Request::new(), {
 					limit,
@@ -340,13 +340,13 @@ async fn user_can_publish_room(
 	user_id: &UserId,
 	room_id: &RoomId,
 ) -> Result<bool> {
-	if services.users.is_admin(user_id).await {
+	if services.admin.user_is_admin(user_id).await {
 		// Server admins can always publish to their own room directory.
 		return Ok(true);
 	}
 
 	let (room_version, room_creators, power_levels) = join!(
-		services.rooms.state.get_room_version(room_id),
+		services.rooms.state_accessor.get_room_version(room_id),
 		services.rooms.state_accessor.get_room_creators(room_id),
 		services.rooms.state_accessor.get_room_power_levels(room_id),
 	);

@@ -34,9 +34,6 @@ impl super::Service {
 
 		let request = Request::new(room_alias.to_owned());
 
-		self.services
-			.sending
-			.send_federation_request(server, request)
-			.await
+		self.services.federation.execute(server, request).await
 	}
 }

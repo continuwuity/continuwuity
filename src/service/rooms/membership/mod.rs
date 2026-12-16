@@ -29,7 +29,7 @@ use ruma::{
 };
 
 use crate::{
-	antispam, globals,
+	antispam, federation as federation_service, globals,
 	rooms::{
 		event_handler, metadata, outlier, pdu_metadata, short,
 		state::{self, RoomMutexGuard},
@@ -79,7 +79,7 @@ struct Services {
 	metadata: Arc<metadata::Service>,
 	outlier: Arc<outlier::Service>,
 	pdu_metadata: Arc<pdu_metadata::Service>,
-	sending: Arc<sending::Service>,
+	federation: Arc<federation_service::Service>,
 	server_keys: Arc<server_keys::Service>,
 	short: Arc<short::Service>,
 	state: Arc<state::Service>,
@@ -106,7 +106,7 @@ impl Service {
 		metadata: Arc<metadata::Service>,
 		outlier: Arc<outlier::Service>,
 		pdu_metadata: Arc<pdu_metadata::Service>,
-		sending: Arc<sending::Service>,
+		federation: Arc<federation_service::Service>,
 		server_keys: Arc<server_keys::Service>,
 		short: Arc<short::Service>,
 		state: Arc<state::Service>,
@@ -127,7 +127,7 @@ impl Service {
 				metadata,
 				outlier,
 				pdu_metadata,
-				sending,
+				federation,
 				server_keys,
 				short,
 				state,
@@ -270,7 +270,7 @@ impl Service {
 		info!("Joining room locally");
 
 		let (room_version, join_rules) = join!(
-			self.services.state.get_room_version(room_id),
+			self.services.state_accessor.get_room_version(room_id),
 			self.services.state_accessor.get_join_rules(room_id),
 		);
 
@@ -418,10 +418,7 @@ impl Service {
 		let send_join_request = federation::membership::create_join_event::v2::Request::new(
 			room_id.to_owned(),
 			event_id.clone(),
-			self.services
-				.sending
-				.convert_to_outgoing_federation_event(join_event.clone())
-				.await,
+			sending::convert_to_outgoing_federation_event(join_event.clone()),
 		);
 
 		// NOTE: send_join can take a long time to respond, but from the point
@@ -440,8 +437,8 @@ impl Service {
 		info!("Asking {remote_server} for send_join in room {room_id}");
 		let send_join_response = match self
 			.services
-			.sending
-			.send_slow_federation_request(&remote_server, send_join_request)
+			.federation
+			.execute_slow(&remote_server, send_join_request)
 			.await
 		{
 			| Ok(response) => response,
@@ -771,8 +768,8 @@ impl Service {
 
 			let make_join_response = self
 				.services
-				.sending
-				.send_federation_request(remote_server, request)
+				.federation
+				.execute(remote_server, request)
 				.await;
 
 			trace!("make_join response: {:?}", make_join_response);

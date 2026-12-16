@@ -1205,7 +1205,7 @@ async fn push_sticky_event(
 ) {
 	let ctx = services
 		.rooms
-		.timeline
+		.state_accessor
 		.get_unsigned_context(&pdu, Some(sender_user))
 		.await;
 	pdu.set_unsigned(Some(ctx)).log_err().ok();

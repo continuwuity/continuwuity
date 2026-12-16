@@ -46,7 +46,11 @@ pub(crate) async fn create_leave_event_template_route(
 		.acl_check(&body.identity, &body.room_id)
 		.await?;
 
-	let room_version = services.rooms.state.get_room_version(&body.room_id).await?;
+	let room_version = services
+		.rooms
+		.state_accessor
+		.get_room_version(&body.room_id)
+		.await?;
 	let state_lock = services.rooms.state.mutex.lock(body.room_id.as_str()).await;
 
 	let (pdu, _) = services

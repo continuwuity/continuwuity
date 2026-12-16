@@ -5,6 +5,7 @@ use conduwuit::{
 	Err, Event, PduCount, Result, info,
 	utils::{IterStream, ReadyExt, stream::TryTools},
 };
+use conduwuit_service::sending;
 use futures::{FutureExt, StreamExt, TryStreamExt};
 use ruma::{MilliSecondsSinceUnixEpoch, api::federation::backfill::get_backfill};
 
@@ -87,12 +88,7 @@ pub(crate) async fn get_backfill_route(
 				.await
 				.ok())
 		})
-		.and_then(|pdu| {
-			services
-				.sending
-				.convert_to_outgoing_federation_event(pdu)
-				.map(Ok)
-		})
+		.map_ok(sending::convert_to_outgoing_federation_event)
 		.try_collect()
 		.await?;
 

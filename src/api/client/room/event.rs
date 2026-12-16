@@ -88,7 +88,7 @@ pub(crate) async fn get_room_event_route(
 
 	let ctx = services
 		.rooms
-		.timeline
+		.state_accessor
 		.get_unsigned_context(&event, Some(sender_user))
 		.await;
 	event.set_unsigned(Some(ctx))?;
@@ -97,7 +97,7 @@ pub(crate) async fn get_room_event_route(
 }
 
 async fn unredact(services: &crate::State, sender_user: &UserId, event: &mut PduEvent) -> Result {
-	if !services.users.is_admin(sender_user).await {
+	if !services.admin.user_is_admin(sender_user).await {
 		let power_levels = services
 			.rooms
 			.state_accessor

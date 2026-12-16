@@ -6,7 +6,7 @@ use conduwuit::{
 	utils::stream::{BroadbandExt, IterStream, TryBroadbandExt},
 	warn,
 };
-use conduwuit_service::Services;
+use conduwuit_service::{Services, sending};
 use futures::{FutureExt, StreamExt, TryStreamExt};
 use ruma::{
 	CanonicalJsonObject, CanonicalJsonValue, EventId, OwnedEventId, RoomId, ServerName, UserId,
@@ -211,12 +211,7 @@ async fn create_join_event(
 				.await
 				.map_err(|e| err!(Database("Could not fetch state event {event_id}: {e:?}")))
 		})
-		.broad_and_then(|pdu| {
-			services
-				.sending
-				.convert_to_outgoing_federation_event(pdu)
-				.map(Ok)
-		})
+		.map_ok(sending::convert_to_outgoing_federation_event)
 		.try_collect()
 		.boxed()
 		.await
@@ -240,12 +235,7 @@ async fn create_join_event(
 				.await
 				.map_err(|e| err!(Database("Could not fetch state event {event_id}: {e:?}")))
 		})
-		.broad_and_then(|pdu| {
-			services
-				.sending
-				.convert_to_outgoing_federation_event(pdu)
-				.map(Ok)
-		})
+		.map_ok(sending::convert_to_outgoing_federation_event)
 		.try_collect()
 		.boxed()
 		.await
@@ -302,7 +292,11 @@ pub(crate) async fn create_join_event_v2_route(
 		return Err!(Request(Forbidden("Server is banned on this homeserver.")));
 	}
 
-	let room_version = services.rooms.state.get_room_version(&body.room_id).await?;
+	let room_version = services
+		.rooms
+		.state_accessor
+		.get_room_version(&body.room_id)
+		.await?;
 	let create_event = services
 		.rooms
 		.state_accessor

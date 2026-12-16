@@ -21,7 +21,6 @@ use ruma::{
 	profile::ProfileFieldValue,
 	push::Ruleset,
 };
-use ruminuwuity::invite_permission_config::FilterLevel;
 
 use crate::{
 	appservice::RegistrationInfo,
@@ -135,28 +134,6 @@ impl super::Service {
 	/// The users `user_id` has ignored
 	pub async fn ignored_users(&self, user_id: &UserId) -> Vec<OwnedUserId> {
 		self.db.ignored_users(user_id).await
-	}
-
-	/// Returns the recipient's filter level for an invite from the sender.
-	///
-	/// If the sender is ignored by the recipient, `Ignore` is returned.
-	/// Otherwise, the resulting value depends on their invite blocking or
-	/// invite filtering configuration.
-	pub async fn invite_filter_level(
-		&self,
-		sender_user: &UserId,
-		recipient_user: &UserId,
-	) -> FilterLevel {
-		self.services
-			.state_cache
-			.invite_filter_level(sender_user, recipient_user)
-			.await
-	}
-
-	/// Check if a user is an admin
-	#[inline]
-	pub async fn is_admin(&self, user_id: &UserId) -> bool {
-		self.services.admin.user_is_admin(user_id).await
 	}
 
 	/// Create a new shadow user account on this server. Shadow accounts

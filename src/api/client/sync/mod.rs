@@ -88,7 +88,7 @@ async fn load_timeline(
 				.wide_filter_map(async |mut pdu| {
 					let ctx = services
 						.rooms
-						.timeline
+						.state_accessor
 						.get_unsigned_context(&pdu.1, Some(sender_user))
 						.await;
 					pdu.1.set_unsigned(Some(ctx)).log_err().ok();
@@ -118,7 +118,7 @@ async fn load_timeline(
 				.wide_filter_map(async |mut pdu| {
 					let ctx = services
 						.rooms
-						.timeline
+						.state_accessor
 						.get_unsigned_context(&pdu.1, Some(sender_user))
 						.await;
 					pdu.1.set_unsigned(Some(ctx)).log_err().ok();

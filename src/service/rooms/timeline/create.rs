@@ -105,7 +105,7 @@ impl super::Service {
 			| Some(room_id) => {
 				trace!(%room_id, "Looking up existing room ID");
 				self.services
-					.state
+					.state_accessor
 					.get_room_version(room_id)
 					.await
 					.or_else(|_| {

@@ -1,9 +1,6 @@
 //! Helpers for submitting events with the right checks performed
 
-pub(crate) use conduwuit::{
-	Err, Event, Result, err,
-	matrix::pdu::{PartialPdu, UnsignedContext},
-};
+pub(crate) use conduwuit::{Err, Result, err, matrix::pdu::PartialPdu};
 use ruma::{
 	OwnedEventId, RoomId, UserId,
 	events::{
@@ -290,23 +287,6 @@ impl super::Service {
 		}
 
 		Ok(())
-	}
-
-	/// Fetches contextual unsigned information, like prev content, membership,
-	/// and redacted because.
-	#[tracing::instrument(skip_all, fields(event_id=%event.event_id(), ?user_id))]
-	pub async fn get_unsigned_context<'a, E>(
-		&self,
-		event: E,
-		user_id: Option<&'a UserId>,
-	) -> UnsignedContext<'a>
-	where
-		E: Event,
-	{
-		self.services
-			.state_accessor
-			.get_unsigned_context(event, user_id)
-			.await
 	}
 
 	/// Checks if the target user can send a specific invite by creating and

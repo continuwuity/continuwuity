@@ -970,7 +970,7 @@ impl Service {
 			})
 			.stream()
 			.wide_filter_map(|pdu_id| self.services.timeline.get_pdu_json_from_id(pdu_id).ok())
-			.wide_then(|pdu| self.convert_to_outgoing_federation_event(pdu))
+			.map(convert_to_outgoing_federation_event)
 			.collect()
 			.await;
 
@@ -1044,18 +1044,10 @@ impl Service {
 			| Ok(_) => Ok(Destination::Federation(server)),
 		}
 	}
-
-	/// Converts and sanitises an outgoing PDU object for federation
-	/// transmission.
-	pub fn convert_to_outgoing_federation_event(
-		&self,
-		pdu_json: CanonicalJsonObject,
-	) -> impl Future<Output = Box<RawJsonValue>> {
-		std::future::ready(convert_to_outgoing_federation_event(pdu_json))
-	}
 }
 
-pub(crate) fn convert_to_outgoing_federation_event(
+/// Converts and sanitises an outgoing PDU object for federation transmission.
+pub fn convert_to_outgoing_federation_event(
 	mut pdu_json: CanonicalJsonObject,
 ) -> Box<RawJsonValue> {
 	// We don't support any room versions that have the event_id in the PDU

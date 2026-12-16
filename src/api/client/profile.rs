@@ -148,8 +148,8 @@ async fn fetch_full_profile(
 
 	// Otherwise ask their homeserver
 	let Ok(response) = services
-		.sending
-		.send_federation_request(
+		.federation
+		.execute(
 			user_id.server_name(),
 			federation::query::get_profile_information::v1::Request::new(user_id.to_owned()),
 		)
@@ -188,8 +188,8 @@ async fn fetch_profile_field(
 
 	// Otherwise ask their homeserver
 	let Ok(response) = services
-		.sending
-		.send_federation_request(
+		.federation
+		.execute(
 			user_id.server_name(),
 			assign!(federation::query::get_profile_information::v1::Request::new(user_id.to_owned()), {
 				field: Some(field.clone())

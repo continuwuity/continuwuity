@@ -41,7 +41,11 @@ pub(crate) async fn create_leave_event_v2_route(
 		.acl_check(origin, room_id)
 		.await?;
 
-	let room_version = services.rooms.state.get_room_version(room_id).await?;
+	let room_version = services
+		.rooms
+		.state_accessor
+		.get_room_version(room_id)
+		.await?;
 	let create_event = services
 		.rooms
 		.state_accessor

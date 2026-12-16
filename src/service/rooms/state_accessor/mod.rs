@@ -37,7 +37,7 @@ use ruma::{
 	serde::Raw,
 };
 
-use crate::{rooms, rooms::short::ShortStateHash};
+use crate::{rooms, sending};
 
 pub struct Service {
 	services: Services,
@@ -75,10 +75,8 @@ impl Service {
 		}))
 	}
 
-	pub async fn get_room_shortstatehash(&self, room_id: &RoomId) -> Result<ShortStateHash> {
-		self.services.state.get_room_shortstatehash(room_id).await
-	}
-
+	/// Returns the room's version.
+	#[tracing::instrument(skip(self), level = "debug")]
 	pub async fn get_room_version(&self, room_id: &RoomId) -> Result<RoomVersionId> {
 		self.room_state_get_content(room_id, &StateEventType::RoomCreate, "")
 			.await
@@ -86,6 +84,7 @@ impl Service {
 			.map_err(|e| err!(Request(NotFound("No create event found: {e:?}"))))
 	}
 
+	#[tracing::instrument(skip_all, level = "debug")]
 	pub async fn summary_stripped(
 		&self,
 		event: &PduEvent,
@@ -128,9 +127,7 @@ impl Service {
 			.stream()
 			.wide_then(async |pdu| {
 				let formatted = if federation {
-					crate::sending::convert_to_outgoing_federation_event(
-						pdu.to_canonical_object(),
-					)
+					sending::convert_to_outgoing_federation_event(pdu.to_canonical_object())
 				} else {
 					serde_json::value::to_raw_value(&pdu).unwrap()
 				};
@@ -140,6 +137,9 @@ impl Service {
 			.await
 	}
 
+	/// Fetches contextual unsigned information, like prev content, membership,
+	/// and redacted because.
+	#[tracing::instrument(skip_all, fields(event_id=%event.event_id(), ?user_id))]
 	pub async fn get_unsigned_context<'a, E>(
 		&self,
 		event: E,

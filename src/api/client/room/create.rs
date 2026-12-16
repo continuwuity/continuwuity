@@ -92,7 +92,7 @@ pub(crate) async fn create_room_route(
 
 	if !services.globals.allow_room_creation()
 		&& !body.identity.is_appservice()
-		&& !services.users.is_admin(sender_user).await
+		&& !services.admin.user_is_admin(sender_user).await
 	{
 		return Err!(Request(Forbidden("Room creation has been disabled.",)));
 	}
@@ -159,7 +159,7 @@ pub(crate) async fn create_room_route(
 
 	if body.visibility == room::Visibility::Public
 		&& services.server.config.lockdown_public_room_directory
-		&& !services.users.is_admin(sender_user).await
+		&& !services.admin.user_is_admin(sender_user).await
 		&& !body.identity.is_appservice()
 	{
 		warn!(
@@ -205,7 +205,8 @@ pub(crate) async fn create_room_route(
 		if services.globals.user_is_local(recipient_user)
 			&& matches!(
 				services
-					.users
+					.rooms
+					.state_cache
 					.invite_filter_level(sender_user, recipient_user)
 					.await,
 				FilterLevel::Block

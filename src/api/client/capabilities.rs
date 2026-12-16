@@ -53,7 +53,7 @@ pub(crate) async fn get_capabilities_route(
 	capabilities.forget_forced_upon_leave.enabled =
 		services.server.config.forget_forced_upon_leave;
 
-	if services.users.is_admin(sender_user).await {
+	if services.admin.user_is_admin(sender_user).await {
 		capabilities.account_moderation.lock = true;
 		capabilities.account_moderation.suspend = true;
 

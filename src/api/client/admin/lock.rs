@@ -12,14 +12,14 @@ pub(crate) async fn get_lock_status(
 	body: Ruma<is_user_locked::v1::Request>,
 ) -> Result<is_user_locked::v1::Response> {
 	let sender_user = body.identity.expect_sender_user()?;
-	let sender_is_admin = services.users.is_admin(sender_user).await;
+	let sender_is_admin = services.admin.user_is_admin(sender_user).await;
 
 	if !sender_is_admin {
 		return Err!(Request(Forbidden("Only server administrators can use this endpoint")));
 	}
 
 	if body.user_id != *sender_user {
-		let target_is_admin = services.users.is_admin(&body.user_id).await;
+		let target_is_admin = services.admin.user_is_admin(&body.user_id).await;
 
 		if target_is_admin {
 			return Err!(Request(Forbidden(
@@ -51,7 +51,7 @@ pub(crate) async fn put_lock_status(
 	body: Ruma<lock_user::v1::Request>,
 ) -> Result<lock_user::v1::Response> {
 	let sender_user = body.identity.expect_sender_user()?;
-	let sender_is_admin = services.users.is_admin(sender_user).await;
+	let sender_is_admin = services.admin.user_is_admin(sender_user).await;
 
 	if !sender_is_admin {
 		return Err!(Request(Forbidden("Only server administrators can use this endpoint")));
@@ -61,7 +61,7 @@ pub(crate) async fn put_lock_status(
 		return Err!(Request(Forbidden("You cannot lock yourself")));
 	}
 
-	let target_is_admin = services.users.is_admin(&body.user_id).await;
+	let target_is_admin = services.admin.user_is_admin(&body.user_id).await;
 	if target_is_admin {
 		return Err!(Request(Forbidden("You cannot lock another server administrator")));
 	}

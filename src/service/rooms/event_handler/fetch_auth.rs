@@ -30,8 +30,8 @@ impl super::Service {
 	{
 		let event_auth: get_event_authorization::v1::Response = self
 			.services
-			.sending
-			.send_federation_request(
+			.federation
+			.execute(
 				origin,
 				get_event_authorization::v1::Request::new(
 					incoming_event.room_id_or_hash().clone(),

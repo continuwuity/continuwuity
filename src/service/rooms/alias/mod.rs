@@ -15,7 +15,9 @@ use ruma::{
 };
 
 pub(crate) use self::data::Data;
-use crate::{admin, appservice, appservice::RegistrationInfo, globals, rooms, sending};
+use crate::{
+	admin, appservice, appservice::RegistrationInfo, federation, globals, rooms, sending,
+};
 
 pub struct Service {
 	db: Arc<Data>,
@@ -26,6 +28,7 @@ struct Services {
 	admin: Arc<admin::Handle>,
 	appservice: Arc<appservice::Registry>,
 	globals: Arc<globals::Service>,
+	federation: Arc<federation::Service>,
 	sending: Arc<sending::Service>,
 	state_accessor: Arc<rooms::state_accessor::Service>,
 	state_cache: Arc<rooms::state_cache::Service>,
@@ -41,6 +44,7 @@ impl Service {
 		admin: Arc<admin::Handle>,
 		appservice: Arc<appservice::Registry>,
 		globals: Arc<globals::Service>,
+		federation: Arc<federation::Service>,
 		sending: Arc<sending::Service>,
 		state_accessor: Arc<rooms::state_accessor::Service>,
 		state_cache: Arc<rooms::state_cache::Service>,
@@ -51,6 +55,7 @@ impl Service {
 				admin,
 				appservice,
 				globals,
+				federation,
 				sending,
 				state_accessor,
 				state_cache,

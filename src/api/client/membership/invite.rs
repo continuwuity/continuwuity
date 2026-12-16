@@ -15,7 +15,7 @@ use ruma::{
 	events::room::member::{MembershipState, RoomMemberEventContent},
 };
 use ruminuwuity::invite_permission_config::FilterLevel;
-use service::Services;
+use service::{Services, sending};
 
 use super::banned_room_check;
 use crate::Ruma;
@@ -33,7 +33,8 @@ pub(crate) async fn invite_user_route(
 		return Err!(Request(UserSuspended("You cannot perform this action while suspended.")));
 	}
 
-	if !services.users.is_admin(sender_user).await && services.config.block_non_admin_invites {
+	if !services.admin.user_is_admin(sender_user).await && services.config.block_non_admin_invites
+	{
 		debug_error!(
 			"User {sender_user} is not an admin and attempted to send an invite to room {}",
 			&body.room_id
@@ -73,7 +74,8 @@ pub(crate) async fn invite_user_route(
 			// check for blocked invites if the recipient is a local user.
 			if services.globals.user_is_local(recipient_user) {
 				let recipient_filter_level = services
-					.users
+					.rooms
+					.state_cache
 					.invite_filter_level(sender_user, recipient_user)
 					.await;
 
@@ -140,7 +142,8 @@ async fn send_invite(
 	reason: Option<String>,
 	is_direct: bool,
 ) -> Result {
-	if !services.users.is_admin(sender_user).await && services.config.block_non_admin_invites {
+	if !services.admin.user_is_admin(sender_user).await && services.config.block_non_admin_invites
+	{
 		info!(
 			"User {sender_user} is not an admin and attempted to send an invite to room \
 			 {room_id}"
@@ -183,7 +186,7 @@ async fn send_invite(
 
 			let invite_room_state = services
 				.rooms
-				.state
+				.state_accessor
 				.summary_stripped(&pdu, room_id, recipient_user, true)
 				.await;
 
@@ -192,16 +195,17 @@ async fn send_invite(
 			(pdu, pdu_json, invite_room_state)
 		};
 
-		let room_version_id = services.rooms.state.get_room_version(room_id).await?;
+		let room_version_id = services
+			.rooms
+			.state_accessor
+			.get_room_version(room_id)
+			.await?;
 
 		let mut request = create_invite::v2::Request::new(
 			room_id.to_owned(),
 			(*pdu.event_id).to_owned(),
 			room_version_id.clone(),
-			services
-				.sending
-				.convert_to_outgoing_federation_event(pdu_json.clone())
-				.await,
+			sending::convert_to_outgoing_federation_event(pdu_json.clone()),
 			invite_room_state,
 		);
 		request.via = services
@@ -213,8 +217,8 @@ async fn send_invite(
 
 		trace!(?request, "Sending invite");
 		let response = services
-			.sending
-			.send_federation_request(recipient_user.server_name(), request)
+			.federation
+			.execute(recipient_user.server_name(), request)
 			.await?;
 
 		// We do not add the event_id field to the pdu here because of signature

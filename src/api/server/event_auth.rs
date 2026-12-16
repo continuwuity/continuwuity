@@ -5,6 +5,7 @@ use conduwuit::{
 	Err, Event, Result, info,
 	utils::stream::{BroadbandExt, ReadyExt},
 };
+use conduwuit_service::sending;
 use futures::StreamExt;
 use ruma::api::federation::authorization::get_event_authorization;
 
@@ -70,7 +71,7 @@ pub(crate) async fn get_event_authorization_route(
 		.broad_filter_map(
 			|id| async move { services.rooms.timeline.get_pdu_json(&id).await.ok() },
 		)
-		.then(|pdu| services.sending.convert_to_outgoing_federation_event(pdu))
+		.map(sending::convert_to_outgoing_federation_event)
 		.collect()
 		.await;
 

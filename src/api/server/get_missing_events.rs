@@ -4,7 +4,7 @@ use axum::extract::State;
 use conduwuit::{Err, Event, Result, debug, debug_warn, info, trace, utils::to_canonical_object};
 use ruma::{OwnedEventId, api::federation::event::get_missing_events};
 use serde_json::value::RawValue;
-use service::rooms::event_handler::GET_MISSING_EVENTS_MAX_BATCH_SIZE;
+use service::{rooms::event_handler::GET_MISSING_EVENTS_MAX_BATCH_SIZE, sending};
 
 use super::AccessCheck;
 use crate::Ruma;
@@ -48,7 +48,11 @@ pub(crate) async fn get_missing_events_route(
 		return Err!(Request(InvalidParam("Too many latest_events")));
 	}
 
-	let room_version = services.rooms.state.get_room_version(&body.room_id).await?;
+	let room_version = services
+		.rooms
+		.state_accessor
+		.get_room_version(&body.room_id)
+		.await?;
 
 	let mut queue: VecDeque<OwnedEventId> = VecDeque::from(body.latest_events.clone());
 	let mut results: Vec<Box<RawValue>> = Vec::with_capacity(limit);
@@ -115,12 +119,7 @@ pub(crate) async fn get_missing_events_route(
 			continue; // Don't include latest_events in results,
 			// but do include their prev_events in the queue
 		}
-		results.push(
-			services
-				.sending
-				.convert_to_outgoing_federation_event(to_canonical_object(pdu)?)
-				.await,
-		);
+		results.push(sending::convert_to_outgoing_federation_event(to_canonical_object(pdu)?));
 		trace!(
 			%next_event_id,
 			queue_len = queue.len(),

@@ -107,7 +107,7 @@ impl super::Service {
 			| None => {
 				let room_version = self
 					.services
-					.state
+					.state_accessor
 					.get_room_version(&room_id)
 					.await
 					.map_err(|_| err!(Request(NotFound("no version associated with room ID"))))?;

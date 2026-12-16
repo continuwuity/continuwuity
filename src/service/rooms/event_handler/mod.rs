@@ -30,7 +30,7 @@ use ruma::{
 use serde_json::value::RawValue as RawJsonValue;
 use tokio::sync::{Notify, mpsc};
 
-use crate::{globals, rooms, sending, server_keys};
+use crate::{federation, globals, rooms, server_keys};
 
 pub type FailedPDUPull = (u32, Instant); // (pull count, last retry)
 
@@ -47,7 +47,7 @@ pub struct Service {
 
 struct Services {
 	globals: Arc<globals::Service>,
-	sending: Arc<sending::Service>,
+	federation: Arc<federation::Service>,
 	auth_chain: Arc<rooms::auth_chain::Service>,
 	metadata: Arc<rooms::metadata::Service>,
 	outlier: Arc<rooms::outlier::Service>,
@@ -96,7 +96,7 @@ impl Service {
 	pub(crate) fn build(
 		server: &Arc<Server>,
 		globals: Arc<globals::Service>,
-		sending: Arc<sending::Service>,
+		federation: Arc<federation::Service>,
 		auth_chain: Arc<rooms::auth_chain::Service>,
 		metadata: Arc<rooms::metadata::Service>,
 		outlier: Arc<rooms::outlier::Service>,
@@ -117,7 +117,7 @@ impl Service {
 			joining_rooms: HashMap::new().into(),
 			services: Services {
 				globals,
-				sending,
+				federation,
 				auth_chain,
 				metadata,
 				outlier,

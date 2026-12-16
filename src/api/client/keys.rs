@@ -504,14 +504,14 @@ where
 			}
 
 			let request = federation::keys::get_keys::v1::Request::new(device_keys_input_fed);
-			let response = tokio::time::timeout(
-				timeout,
-				services.sending.send_federation_request(server, request),
-			)
-			.await
-			// Need to flatten the Result<Result<V, E>, E> into Result<V, E>
-			.map_err(|_| err!(Request(Unknown("Timeout when getting keys over federation."))))
-			.and_then(|res| res);
+			let response =
+				tokio::time::timeout(timeout, services.federation.execute(server, request))
+					.await
+					// Need to flatten the Result<Result<V, E>, E> into Result<V, E>
+					.map_err(|_| {
+						err!(Request(Unknown("Timeout when getting keys over federation.")))
+					})
+					.and_then(|res| res);
 
 			Some((server, response))
 		})
@@ -652,7 +652,7 @@ pub(crate) async fn claim_keys_helper(
 			}
 			let response = tokio::time::timeout(
 				timeout,
-				services.sending.send_federation_request(
+				services.federation.execute(
 					server,
 					federation::keys::claim_keys::v1::Request::new(one_time_keys_input_fed),
 				),

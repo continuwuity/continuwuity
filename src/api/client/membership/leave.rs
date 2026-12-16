@@ -16,7 +16,7 @@ use ruma::{
 		room::member::{MembershipState, RoomMemberEventContent},
 	},
 };
-use service::{Services, rooms::membership::validate_remote_member_event_stub};
+use service::{Services, rooms::membership::validate_remote_member_event_stub, sending};
 
 use crate::Ruma;
 
@@ -279,8 +279,8 @@ pub async fn remote_leave_room<S: ::std::hash::BuildHasher>(
 
 	for remote_server in servers {
 		let make_leave_response = services
-			.sending
-			.send_federation_request(
+			.federation
+			.execute(
 				remote_server.as_ref(),
 				federation::membership::prepare_leave_event::v1::Request::new(
 					room_id.to_owned(),
@@ -382,16 +382,13 @@ pub async fn remote_leave_room<S: ::std::hash::BuildHasher>(
 	let leave_event = leave_event_stub;
 
 	services
-		.sending
-		.send_federation_request(
+		.federation
+		.execute(
 			&remote_server,
 			federation::membership::create_leave_event::v2::Request::new(
 				room_id.to_owned(),
 				event_id.clone(),
-				services
-					.sending
-					.convert_to_outgoing_federation_event(leave_event.clone())
-					.await,
+				sending::convert_to_outgoing_federation_event(leave_event.clone()),
 			),
 		)
 		.await?;

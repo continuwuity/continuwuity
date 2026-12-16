@@ -31,9 +31,8 @@ use ruma::{
 };
 
 use crate::{
-	globals,
+	federation, globals,
 	rooms::{self, membership::JoinConditionResult},
-	sending,
 };
 
 pub struct Service {
@@ -44,8 +43,8 @@ struct Services {
 	event_handler: Arc<rooms::event_handler::Service>,
 	globals: Arc<globals::Service>,
 	membership: Arc<rooms::membership::Service>,
-	sending: Arc<sending::Service>,
-	state: Arc<rooms::state::Service>,
+	federation: Arc<federation::Service>,
+	state: Arc<rooms::state::Data>,
 	state_accessor: Arc<rooms::state_accessor::Service>,
 	state_cache: Arc<rooms::state_cache::Service>,
 	timeline: Arc<rooms::timeline::Service>,
@@ -88,8 +87,8 @@ impl Service {
 		event_handler: Arc<rooms::event_handler::Service>,
 		globals: Arc<globals::Service>,
 		membership: Arc<rooms::membership::Service>,
-		sending: Arc<sending::Service>,
-		state: Arc<rooms::state::Service>,
+		federation: Arc<federation::Service>,
+		state: Arc<rooms::state::Data>,
 		state_accessor: Arc<rooms::state_accessor::Service>,
 		state_cache: Arc<rooms::state_cache::Service>,
 		timeline: Arc<rooms::timeline::Service>,
@@ -99,7 +98,7 @@ impl Service {
 				event_handler,
 				globals,
 				membership,
-				sending,
+				federation,
 				state,
 				state_accessor,
 				state_cache,
@@ -403,7 +402,12 @@ impl Service {
 	/// Prepare a summary of a room known to this server.
 	pub async fn build_local_room_summary(&self, room_id: &RoomId) -> Option<RoomSummary> {
 		// If we can't find a version for this room, it doesn't exist.
-		let room_version = self.services.state.get_room_version(room_id).await.ok()?;
+		let room_version = self
+			.services
+			.state_accessor
+			.get_room_version(room_id)
+			.await
+			.ok()?;
 
 		debug!(%room_id, "Preparing local summary for room");
 		let (
@@ -485,8 +489,8 @@ impl Service {
 		for server in via {
 			match self
 				.services
-				.sending
-				.send_federation_request(server, request.clone())
+				.federation
+				.execute(server, request.clone())
 				.await
 			{
 				| Ok(get_hierarchy::v1::Response { room, inaccessible_children, .. }) => {
@@ -682,8 +686,8 @@ impl Service {
 		let mut responses = pin!(via.iter().stream().broad_then(async |server| {
 			match self
 				.services
-				.sending
-				.send_federation_request(server, request.clone())
+				.federation
+				.execute(server, request.clone())
 				.await
 			{
 				| Ok(response) => Accessibility::Accessible((server.to_owned(), response)),

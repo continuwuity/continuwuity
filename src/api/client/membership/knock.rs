@@ -13,6 +13,7 @@ use conduwuit::{
 	utils::{self, shuffle, stream::IterStream, to_canonical_object},
 	warn,
 };
+use conduwuit_service::sending;
 use futures::{FutureExt, StreamExt};
 use ruma::{
 	CanonicalJsonObject, CanonicalJsonValue, OwnedEventId, OwnedRoomId, OwnedServerName,
@@ -239,7 +240,11 @@ async fn knock_room_helper_local(
 	reason: Option<String>,
 	state_lock: RoomMutexGuard,
 ) -> Result {
-	let room_version = services.rooms.state.get_room_version(room_id).await?;
+	let room_version = services
+		.rooms
+		.state_accessor
+		.get_room_version(room_id)
+		.await?;
 	let room_version_rules = room_version
 		.rules()
 		.expect("room version should have defined rules");
@@ -326,16 +331,10 @@ async fn knock_room_helper_remote(
 	let request = federation::membership::create_knock_event::v1::Request::new(
 		room_id.to_owned(),
 		event_id.clone(),
-		services
-			.sending
-			.convert_to_outgoing_federation_event(stub.clone())
-			.await,
+		sending::convert_to_outgoing_federation_event(stub.clone()),
 	);
 
-	let send_knock_response = services
-		.sending
-		.send_federation_request(&remote_server, request)
-		.await?;
+	let send_knock_response = services.federation.execute(&remote_server, request).await?;
 
 	info!("send_knock finished");
 
@@ -451,10 +450,7 @@ async fn make_knock_request(
 		);
 		request.ver = services.server.supported_room_versions().collect();
 
-		let make_knock_response = services
-			.sending
-			.send_federation_request(remote_server, request)
-			.await;
+		let make_knock_response = services.federation.execute(remote_server, request).await;
 
 		trace!("make_knock response: {make_knock_response:?}");
 		match make_knock_response

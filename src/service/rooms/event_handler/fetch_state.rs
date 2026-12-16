@@ -39,8 +39,8 @@ impl super::Service {
 		trace!(%origin, "Asking remote for state_ids");
 		let res: get_room_state_ids::v1::Response = match self
 			.services
-			.sending
-			.send_federation_request(
+			.federation
+			.execute(
 				origin,
 				get_room_state_ids::v1::Request::new(event_id.to_owned(), room_id.to_owned()),
 			)
@@ -269,8 +269,8 @@ impl super::Service {
 		let futures = candidates.iter().map(|server_name| {
 			Box::pin(
 				self.services
-					.sending
-					.send_federation_request(
+					.federation
+					.execute(
 						server_name,
 						get_room_state_ids::v1::Request::new(event_id.clone(), room_id.clone()),
 					)
@@ -298,8 +298,8 @@ impl super::Service {
 		trace!("Fetching full state from remote server");
 		let res: get_room_state::v1::Response = self
 			.services
-			.sending
-			.send_federation_request(
+			.federation
+			.execute(
 				origin,
 				get_room_state::v1::Request::new(event_id.to_owned(), room_id.to_owned()),
 			)

@@ -145,7 +145,7 @@ pub(crate) async fn get_message_events_route(
 		.then(async |mut pdu| {
 			let ctx = services
 				.rooms
-				.timeline
+				.state_accessor
 				.get_unsigned_context(&pdu.1, Some(sender_user))
 				.await;
 			pdu.1.set_unsigned(Some(ctx)).log_err().ok();
@@ -385,7 +385,8 @@ pub(crate) async fn is_ignored_invite(
 	};
 
 	services
-		.users
+		.rooms
+		.state_cache
 		.invite_filter_level(&sender_user, recipient_user)
 		.await
 		== FilterLevel::Ignore

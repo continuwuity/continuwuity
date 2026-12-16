@@ -22,6 +22,8 @@ use ruma::{
 use serde_json::value::RawValue;
 use tokio::time::sleep;
 
+use crate::sending;
+
 const POLICY_SERVER_KEY_ID_ED25519: &str = "ed25519:policy_server";
 
 /// Checks that the given policy server signed the event with the given public
@@ -198,11 +200,7 @@ impl super::Service {
 			return Ok(());
 		}
 
-		let outgoing = self
-			.services
-			.sending
-			.convert_to_outgoing_federation_event(pdu_json.clone())
-			.await;
+		let outgoing = sending::convert_to_outgoing_federation_event(pdu_json.clone());
 
 		debug_info!(
 			%ps.via,
@@ -341,8 +339,8 @@ impl super::Service {
 		let response = tokio::time::timeout(
 			timeout,
 			self.services
-				.sending
-				.send_federation_request(via, sign_event::v1::Request::new(outgoing.clone())),
+				.federation
+				.execute(via, sign_event::v1::Request::new(outgoing.clone())),
 		)
 		.await
 		.map_err(|e| {

@@ -36,7 +36,7 @@ use tokio::time::sleep;
 
 use self::{data::Data, presence::Presence};
 use crate::{
-	account_data, config, globals, rooms,
+	account_data, config, federation, globals, rooms,
 	sending::{self, EduBuf},
 	users,
 };
@@ -56,6 +56,7 @@ struct Services {
 	globals: Arc<globals::Service>,
 	users: Arc<users::Data>,
 	account_data: Arc<account_data::Service>,
+	federation: Arc<federation::Service>,
 	sending: Arc<sending::Service>,
 	state_accessor: Arc<rooms::state_accessor::Service>,
 	state_cache: Arc<rooms::state_cache::Service>,
@@ -106,6 +107,7 @@ impl Service {
 		globals: Arc<globals::Service>,
 		users: Arc<users::Data>,
 		account_data: Arc<account_data::Service>,
+		federation: Arc<federation::Service>,
 		sending: Arc<sending::Service>,
 		state_accessor: Arc<rooms::state_accessor::Service>,
 		state_cache: Arc<rooms::state_cache::Service>,
@@ -126,6 +128,7 @@ impl Service {
 				globals,
 				users,
 				account_data,
+				federation,
 				sending,
 				state_accessor,
 				state_cache,
@@ -661,8 +664,8 @@ impl Service {
 		let request = Request::new(sending_user.to_owned());
 
 		self.services
-			.sending
-			.send_federation_request(server_name, request)
+			.federation
+			.execute(server_name, request)
 			.await
 			.map(Into::into)
 	}

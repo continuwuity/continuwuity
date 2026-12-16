@@ -50,7 +50,7 @@ impl super::Service {
 
 		let room_version_id = self
 			.services
-			.state
+			.state_accessor
 			.get_room_version(&pdu.room_id_or_hash())
 			.await?;
 

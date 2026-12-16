@@ -65,7 +65,7 @@ pub(crate) async fn room_initial_sync_route(
 		.wide_then(async |mut pdu| {
 			let ctx = services
 				.rooms
-				.timeline
+				.state_accessor
 				.get_unsigned_context(&pdu.1, Some(sender_user))
 				.await;
 			pdu.1.set_unsigned(Some(ctx)).log_err().ok();

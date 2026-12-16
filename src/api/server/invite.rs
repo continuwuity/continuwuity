@@ -22,7 +22,7 @@ use ruma::{
 	room_version_rules::RoomVersionRules,
 };
 use serde::Deserialize;
-use service::Services;
+use service::{Services, sending};
 
 use crate::{Ruma, server::utils::validate_any_membership_event};
 
@@ -120,12 +120,13 @@ async fn create_invite(
 	.await?;
 
 	if services.rooms.metadata.is_banned(&body.room_id).await
-		&& !services.users.is_admin(&recipient_user).await
+		&& !services.admin.user_is_admin(&recipient_user).await
 	{
 		return Err!(Request(Forbidden("That room is banned on this homeserver.")));
 	}
 
-	if services.config.block_non_admin_invites && !services.users.is_admin(&recipient_user).await
+	if services.config.block_non_admin_invites
+		&& !services.admin.user_is_admin(&recipient_user).await
 	{
 		return Err!(Request(Forbidden("This server does not allow room invites.")));
 	}
@@ -155,7 +156,12 @@ async fn create_invite(
 			.room_state_get(&body.room_id, &StateEventType::RoomCreate, "")
 			.await?;
 		if create_event.event_id != create_event_id
-			|| services.rooms.state.get_room_version(&body.room_id).await? != body.room_version
+			|| services
+				.rooms
+				.state_accessor
+				.get_room_version(&body.room_id)
+				.await?
+				!= body.room_version
 		{
 			return Err!(Request(InvalidParam(
 				"Invite does not match the room's create event or version."
@@ -271,12 +277,9 @@ async fn create_invite(
 		}
 	}
 
-	Ok(create_invite::v2::Response::new(
-		services
-			.sending
-			.convert_to_outgoing_federation_event(signed_event)
-			.await,
-	))
+	Ok(create_invite::v2::Response::new(sending::convert_to_outgoing_federation_event(
+		signed_event,
+	)))
 }
 
 /// Validates the *membership event* in the invite request, per the steps listed

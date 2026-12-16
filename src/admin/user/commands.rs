@@ -159,7 +159,7 @@ impl crate::Context<'_> {
 			return Err!("Not allowed to suspend the server service account.",);
 		}
 
-		if self.services.users.is_admin(&user_id).await {
+		if self.services.admin.user_is_admin(&user_id).await {
 			return Err!("Admin users cannot be suspended.");
 		}
 		// TODO: Record the actual user that sent the suspension where possible
@@ -282,7 +282,7 @@ impl crate::Context<'_> {
 					continue;
 				},
 				| Ok(user_id) => {
-					if self.services.users.is_admin(&user_id).await && !force {
+					if self.services.admin.user_is_admin(&user_id).await && !force {
 						self.services
 							.admin
 							.send_text(&format!(
@@ -990,7 +990,7 @@ impl crate::Context<'_> {
 			return Err!("Not allowed to lock the server service account.",);
 		}
 
-		if self.services.users.is_admin(&user_id).await {
+		if self.services.admin.user_is_admin(&user_id).await {
 			return Err!("Admin users cannot be locked.");
 		}
 
@@ -1019,7 +1019,7 @@ impl crate::Context<'_> {
 			return Err!("Not allowed to log out the server service account.",);
 		}
 
-		if self.services.users.is_admin(&user_id).await {
+		if self.services.admin.user_is_admin(&user_id).await {
 			return Err!("You cannot forcefully log out admin users.");
 		}
 
@@ -1044,7 +1044,7 @@ impl crate::Context<'_> {
 			return Err!("Not allowed to disable login for the server service account.",);
 		}
 
-		if self.services.users.is_admin(&user_id).await {
+		if self.services.admin.user_is_admin(&user_id).await {
 			return Err!("Admin users cannot have their login disallowed.");
 		}
 		self.services.users.disable_login(&user_id);

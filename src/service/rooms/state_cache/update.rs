@@ -389,6 +389,11 @@ impl super::Service {
 		Ok(())
 	}
 
+	/// Returns the recipient's filter level for an invite from the sender.
+	///
+	/// If the sender is ignored by the recipient, `Ignore` is returned.
+	/// Otherwise, the resulting value depends on their invite blocking or
+	/// invite filtering configuration.
 	pub async fn invite_filter_level(
 		&self,
 		sender_user: &UserId,
