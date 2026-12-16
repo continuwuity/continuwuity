@@ -123,6 +123,14 @@ impl Services {
 			keypair,
 			verify_keys,
 		));
+		let media = register!(media::Service::build(
+			&server,
+			&db,
+			client.clone(),
+			globals.clone(),
+			federation.clone(),
+			moderation.clone(),
+		));
 
 		let services = Arc::new(Self {
 			// firstrun service should be built first so other services
@@ -136,7 +144,7 @@ impl Services {
 			emergency: build!(emergency::Service),
 			globals,
 			key_backups,
-			media: build!(media::Service),
+			media,
 			oauth: build!(oauth::Service),
 			oidc: build!(oidc::Service),
 			mailer,

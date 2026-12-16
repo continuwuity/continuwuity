@@ -240,8 +240,8 @@ impl super::Service {
 			+ Send,
 	{
 		self.services
-			.sending
-			.send_federation_request(server.unwrap_or(mxc.server_name), request)
+			.federation
+			.execute(server.unwrap_or(mxc.server_name), request)
 			.await
 	}
 

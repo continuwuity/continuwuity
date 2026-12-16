@@ -19,6 +19,7 @@ use conduwuit::{
 	},
 	warn,
 };
+use database::Database;
 use ruma::{OwnedMxcUri, UserId, http_headers::ContentDisposition};
 use tokio::{
 	fs,
@@ -27,7 +28,7 @@ use tokio::{
 
 use self::data::{Data, Metadata};
 pub use self::thumbnail::Dim;
-use crate::{Dep, client, globals, media::mxc::Mxc, moderation, sending};
+use crate::{client, federation, globals, media::mxc::Mxc, moderation};
 
 #[derive(Debug)]
 pub struct FileMeta {
@@ -44,10 +45,10 @@ pub struct Service {
 
 struct Services {
 	server: Arc<Server>,
-	client: Dep<client::Service>,
-	globals: Dep<globals::Service>,
-	sending: Dep<sending::Service>,
-	moderation: Dep<moderation::Service>,
+	client: Arc<client::Service>,
+	globals: Arc<globals::Service>,
+	federation: Arc<federation::Service>,
+	moderation: Arc<moderation::Service>,
 }
 
 /// generated MXC ID (`media-id`) length
@@ -61,20 +62,6 @@ pub const CORP_CROSS_ORIGIN: &str = "cross-origin";
 
 #[async_trait]
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			url_preview_mutex: MutexMap::new(),
-			db: Data::new(args.db),
-			services: Services {
-				server: args.server.clone(),
-				client: args.depend::<client::Service>("client"),
-				globals: args.depend::<globals::Service>("globals"),
-				sending: args.depend::<sending::Service>("sending"),
-				moderation: args.depend::<moderation::Service>("moderation"),
-			},
-		}))
-	}
-
 	async fn worker(self: Arc<Self>) -> Result<()> {
 		self.create_media_dir().await?;
 
@@ -85,6 +72,27 @@ impl crate::Service for Service {
 }
 
 impl Service {
+	pub(crate) fn build(
+		server: &Arc<Server>,
+		db: &Arc<Database>,
+		client: Arc<client::Service>,
+		globals: Arc<globals::Service>,
+		federation: Arc<federation::Service>,
+		moderation: Arc<moderation::Service>,
+	) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self {
+			url_preview_mutex: MutexMap::new(),
+			db: Data::new(db),
+			services: Services {
+				server: server.clone(),
+				client,
+				globals,
+				federation,
+				moderation,
+			},
+		}))
+	}
+
 	/// Uploads a file.
 	pub async fn create(
 		&self,
