@@ -1129,6 +1129,11 @@
 # Example:
 # {"ed25519:1"={expired_ts=1790506890859,key="d29vZndvb2Z3b29md29vZg"}}
 #
+# Alternatively, you could use the following format for each key:
+# [global.old_verify_keys."ed25519:1"]
+# expired_ts=1790506890859
+# key="d29vZndvb2Z3b29md29vZg"
+#
 # The map key should be the key ID, expired_ts should be unix
 # milliseconds, and the actual key value should be the unpadded base64
 # representation of the public key component of the expired signing key.
