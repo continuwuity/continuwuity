@@ -5,6 +5,7 @@ use std::{collections::HashMap, fmt::Write, sync::Arc, time::Instant};
 use async_trait::async_trait;
 use conduwuit::{Result, Server, SyncRwLock, error, utils::bytes::pretty};
 use data::Data;
+use database::Database;
 use regex::RegexSet;
 use ruma::{OwnedEventId, OwnedRoomAliasId, OwnedUserId, ServerName, UserId};
 
@@ -24,37 +25,6 @@ type RateLimitState = (Instant, u32); // Time if last failed try, number of fail
 
 #[async_trait]
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		let db = Data::new(&args);
-		let config = &args.server.config;
-
-		let turn_secret = config.turn_secret_file.as_ref().map_or_else(
-			|| config.turn_secret.clone(),
-			|path| match std::fs::read_to_string(path) {
-				| Ok(secret) => secret.trim().to_owned(),
-				| Err(e) => {
-					error!("Failed to read the TURN secret file: {e}");
-
-					config.turn_secret.clone()
-				},
-			},
-		);
-
-		Ok(Arc::new(Self {
-			db,
-			server: args.server.clone(),
-			bad_event_ratelimiter: Arc::new(SyncRwLock::new(HashMap::new())),
-			admin_alias: OwnedRoomAliasId::try_from(format!("#admins:{}", args.server.name))
-				.expect("#admins:server_name is valid alias name"),
-			server_user: UserId::parse_with_server_name(
-				String::from("conduit"),
-				&args.server.name,
-			)
-			.expect("@conduit:server_name is valid"),
-			turn_secret,
-		}))
-	}
-
 	async fn memory_usage(&self, out: &mut (dyn Write + Send)) -> Result {
 		let (ber_count, ber_bytes) = self.bad_event_ratelimiter.read().iter().fold(
 			(0_usize, 0_usize),
@@ -77,6 +47,34 @@ impl crate::Service for Service {
 }
 
 impl Service {
+	pub(crate) fn build(server: &Arc<Server>, db: &Arc<Database>) -> Result<Arc<Self>> {
+		let db = Data::new(db);
+		let config = &server.config;
+
+		let turn_secret = config.turn_secret_file.as_ref().map_or_else(
+			|| config.turn_secret.clone(),
+			|path| match std::fs::read_to_string(path) {
+				| Ok(secret) => secret.trim().to_owned(),
+				| Err(e) => {
+					error!("Failed to read the TURN secret file: {e}");
+
+					config.turn_secret.clone()
+				},
+			},
+		);
+
+		Ok(Arc::new(Self {
+			db,
+			server: server.clone(),
+			bad_event_ratelimiter: Arc::new(SyncRwLock::new(HashMap::new())),
+			admin_alias: OwnedRoomAliasId::try_from(format!("#admins:{}", server.name))
+				.expect("#admins:server_name is valid alias name"),
+			server_user: UserId::parse_with_server_name(String::from("conduit"), &server.name)
+				.expect("@conduit:server_name is valid"),
+			turn_secret,
+		}))
+	}
+
 	#[inline]
 	pub fn next_count(&self) -> Result<u64> { self.db.next_count() }
 

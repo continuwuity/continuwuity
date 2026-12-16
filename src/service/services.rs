@@ -79,7 +79,15 @@ impl Services {
 			}};
 		}
 
+		let config = register!(config::Service::build(&server));
+		let globals = register!(globals::Service::build(&server, &db));
+		let client = register!(client::Service::build(&server));
+		let mailer = register!(mailer::Service::build(&server));
+		let rendezvous = register!(rendezvous::Service::build());
 		let sync = register!(sync::Service::build());
+		let rooms_directory = register!(rooms::directory::Service::build(&db));
+		let rooms_lazy_loading = register!(rooms::lazy_loading::Service::build(&db));
+		let rooms_outlier = register!(rooms::outlier::Service::build(&db));
 
 		let services = Arc::new(Self {
 			// firstrun service should be built first so other services
@@ -88,29 +96,29 @@ impl Services {
 			account_data: build!(account_data::Service),
 			admin: build!(admin::Service),
 			appservice: build!(appservice::Service),
-			client: build!(client::Service),
-			config: build!(config::Service),
+			client,
+			config,
 			emergency: build!(emergency::Service),
-			globals: build!(globals::Service),
+			globals,
 			key_backups: build!(key_backups::Service),
 			media: build!(media::Service),
 			oauth: build!(oauth::Service),
 			oidc: build!(oidc::Service),
-			mailer: build!(mailer::Service),
+			mailer,
 			presence: build!(presence::Service),
 			pusher: build!(pusher::Service),
 			registration_tokens: build!(registration_tokens::Service),
-			rendezvous: build!(rendezvous::Service),
+			rendezvous,
 			rooms: rooms::Service {
 				alias: build!(rooms::alias::Service),
 				auth_chain: build!(rooms::auth_chain::Service),
 				delayed_events: build!(rooms::delayed_events::Service),
-				directory: build!(rooms::directory::Service),
+				directory: rooms_directory,
 				event_handler: build!(rooms::event_handler::Service),
-				lazy_loading: build!(rooms::lazy_loading::Service),
+				lazy_loading: rooms_lazy_loading,
 				membership: build!(rooms::membership::Service),
 				metadata: build!(rooms::metadata::Service),
-				outlier: build!(rooms::outlier::Service),
+				outlier: rooms_outlier,
 				pdu_metadata: build!(rooms::pdu_metadata::Service),
 				read_receipt: build!(rooms::read_receipt::Service),
 				search: build!(rooms::search::Service),

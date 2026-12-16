@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use conduwuit::{Result, utils::stream::TryIgnore};
-use database::Map;
+use database::{Database, Map};
 use futures::Stream;
 use ruma::{OwnedRoomId, RoomId, api::client::room::Visibility};
 
@@ -14,18 +14,18 @@ struct Data {
 }
 
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			db: Data {
-				publicroomids: args.db["publicroomids"].clone(),
-			},
-		}))
-	}
-
 	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 }
 
 impl Service {
+	pub(crate) fn build(db: &Arc<Database>) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self {
+			db: Data {
+				publicroomids: db["publicroomids"].clone(),
+			},
+		}))
+	}
+
 	/// Marks a room as public, adding it to the room directory. Has no relation
 	/// to the join rule.
 	pub fn set_public(&self, room_id: &RoomId) { self.db.publicroomids.insert(room_id, []); }

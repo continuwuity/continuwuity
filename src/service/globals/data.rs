@@ -12,12 +12,11 @@ pub struct Data {
 const COUNTER: &[u8] = b"c";
 
 impl Data {
-	pub(super) fn new(args: &crate::Args<'_>) -> Self {
-		let db = &args.db;
+	pub(super) fn new(db: &Arc<Database>) -> Self {
 		Self {
 			global: db["global"].clone(),
 			counter: SyncRwLock::new(Self::stored_count(&db["global"]).unwrap_or_default()),
-			db: args.db.clone(),
+			db: db.clone(),
 		}
 	}
 

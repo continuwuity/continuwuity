@@ -38,12 +38,6 @@ impl Session {
 }
 
 impl crate::Service for Service {
-	fn build(_: crate::Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			sessions: SyncMutex::new(LruCache::new(Self::MAX_SESSIONS)),
-		}))
-	}
-
 	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 }
 
@@ -52,6 +46,12 @@ impl Service {
 	const MAX_SESSIONS: usize = 256;
 	const SESSION_MAX_AGE: Duration = Duration::from_secs(300);
 	const TOKEN_LENGTH: usize = 32;
+
+	pub(crate) fn build() -> Result<Arc<Self>> {
+		Ok(Arc::new(Self {
+			sessions: SyncMutex::new(LruCache::new(Self::MAX_SESSIONS)),
+		}))
+	}
 
 	fn create_token() -> String { utils::random_string(Self::TOKEN_LENGTH) }
 

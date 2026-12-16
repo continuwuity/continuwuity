@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
-use conduwuit::{Err, Result, err, info};
+use conduwuit::{Err, Result, Server, err, info};
 use lettre::{
 	AsyncSmtpTransport, AsyncTransport, Tokio1Executor,
 	message::{Mailbox, MessageBuilder, header::ContentType},
 };
 
-use crate::{Args, mailer::messages::MessageTemplate};
+use crate::mailer::messages::MessageTemplate;
 
 pub mod messages;
 
@@ -19,32 +19,6 @@ pub struct Service {
 
 #[async_trait::async_trait]
 impl crate::Service for Service {
-	fn build(args: Args<'_>) -> Result<Arc<Self>> {
-		let transport = args
-			.server
-			.config
-			.smtp
-			.as_ref()
-			.map(|config| -> Result<_> {
-				let connection_uri = match (&config.connection_uri, &config.connection_uri_file) {
-					| (Some(uri), _) => uri.clone(),
-					| (None, Some(path)) => std::fs::read_to_string(path)
-						.map_err(|err| err!("Failed to read SMTP connection URI file: {err}"))?,
-					| (None, None) => unreachable!(
-						"Config validation should guarantee one SMTP connection source."
-					),
-				};
-				let transport = Transport::from_url(&connection_uri)
-					.map_err(|err| err!("Failed to set up SMTP transport: {err}"))?
-					.build();
-
-				Ok((config.sender.clone(), transport))
-			})
-			.transpose()?;
-
-		Ok(Arc::new(Self { transport }))
-	}
-
 	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 
 	async fn worker(self: Arc<Self>) -> Result<()> {
@@ -69,6 +43,31 @@ impl crate::Service for Service {
 }
 
 impl Service {
+	pub(crate) fn build(server: &Arc<Server>) -> Result<Arc<Self>> {
+		let transport = server
+			.config
+			.smtp
+			.as_ref()
+			.map(|config| -> Result<_> {
+				let connection_uri = match (&config.connection_uri, &config.connection_uri_file) {
+					| (Some(uri), _) => uri.clone(),
+					| (None, Some(path)) => std::fs::read_to_string(path)
+						.map_err(|err| err!("Failed to read SMTP connection URI file: {err}"))?,
+					| (None, None) => unreachable!(
+						"Config validation should guarantee one SMTP connection source."
+					),
+				};
+				let transport = Transport::from_url(&connection_uri)
+					.map_err(|err| err!("Failed to set up SMTP transport: {err}"))?
+					.build();
+
+				Ok((config.sender.clone(), transport))
+			})
+			.transpose()?;
+
+		Ok(Arc::new(Self { transport }))
+	}
+
 	/// Returns a mailer which allows email to be sent, if SMTP is configured.
 	#[must_use]
 	pub fn mailer(&self) -> Option<Mailer<'_>> {

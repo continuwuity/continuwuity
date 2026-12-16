@@ -43,19 +43,19 @@ pub type MemberSet = HashSet<OwnedUserId>;
 type Key<'a> = (&'a UserId, Option<&'a DeviceId>, &'a RoomId, &'a UserId);
 
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			db: Data {
-				lazyloadedids: args.db["lazyloadedids"].clone(),
-				db: args.db.clone(),
-			},
-		}))
-	}
-
 	fn name(&self) -> &str { crate::service::make_name(std::module_path!()) }
 }
 
 impl Service {
+	pub(crate) fn build(db: &Arc<Database>) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self {
+			db: Data {
+				lazyloadedids: db["lazyloadedids"].clone(),
+				db: db.clone(),
+			},
+		}))
+	}
+
 	/// Resets the lazy loading context.
 	pub async fn reset(&self, ctx: &Context<'_>) {
 		let prefix = (ctx.user_id, ctx.device_id, ctx.room_id, Interfix);

@@ -17,10 +17,6 @@ const SIGNAL: &str = "SIGUSR1";
 
 #[async_trait]
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self { server: args.server.clone() }))
-	}
-
 	async fn worker(self: Arc<Self>) -> Result {
 		while self.server.running() {
 			if self.server.signal.subscribe().recv().await == Ok(SIGNAL) {
@@ -44,6 +40,10 @@ impl Deref for Service {
 }
 
 impl Service {
+	pub(crate) fn build(server: &Arc<Server>) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self { server: server.clone() }))
+	}
+
 	/// Get the registration token set in the config file, if it exists.
 	#[must_use]
 	pub fn get_config_file_token(&self) -> Option<ValidToken> {

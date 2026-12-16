@@ -49,11 +49,20 @@ pub struct Service {
 
 #[async_trait]
 impl crate::Service for Service {
-	fn build(args: crate::Args<'_>) -> Result<Arc<Self>> {
-		let config = &args.server.config;
+	async fn clear_cache(&self) {
+		self.matrix_resolver.clear_cache();
+		self.dns_resolver.clear_cache();
+	}
+
+	fn name(&self) -> &str { service::make_name(module_path!()) }
+}
+
+impl Service {
+	pub(crate) fn build(server: &Arc<Server>) -> Result<Arc<Self>> {
+		let config = &server.config;
 
 		// Regular DNS resolver
-		let tokio_dns_resolver = get_dns_resolver(args.server)?;
+		let tokio_dns_resolver = get_dns_resolver(server)?;
 
 		let cidr_range_denylist: Arc<[_]> = Arc::from(
 			config
@@ -79,10 +88,10 @@ impl crate::Service for Service {
 		// Regular HTTP client that does regular HTTP requests with regular DNS
 		// resolution, but with timeouts for /.well-known/matrix/* files
 		// according to c10y config.
-		let matrix_http_client = base(&args.server.config, reqwest_dns_resolver.clone())?
-			.connect_timeout(Duration::from_secs(args.server.config.well_known_conn_timeout))
-			.read_timeout(Duration::from_secs(args.server.config.well_known_timeout))
-			.timeout(Duration::from_secs(args.server.config.well_known_timeout))
+		let matrix_http_client = base(&server.config, reqwest_dns_resolver.clone())?
+			.connect_timeout(Duration::from_secs(server.config.well_known_conn_timeout))
+			.read_timeout(Duration::from_secs(server.config.well_known_timeout))
+			.timeout(Duration::from_secs(server.config.well_known_timeout))
 			.pool_max_idle_per_host(0)
 			.redirect(redirect::Policy::limited(4))
 			.build()?;
@@ -90,7 +99,7 @@ impl crate::Service for Service {
 		// Resolves hostnames into ip+port or hostname+port server combinations
 		// according to the server resolution spec
 		let matrix_resolver = Arc::new(MatrixResolverBuilder::new()
-            .dangerous_tls_accept_invalid_certs(args.server.config.allow_invalid_tls_certificates_yes_i_know_what_the_fuck_i_am_doing_with_this_and_i_know_this_is_insecure)
+            .dangerous_tls_accept_invalid_certs(server.config.allow_invalid_tls_certificates_yes_i_know_what_the_fuck_i_am_doing_with_this_and_i_know_this_is_insecure)
             .http_client(matrix_http_client.clone())
             .dns_resolver(tokio_dns_resolver.clone())
             .build()?);
@@ -200,13 +209,6 @@ impl crate::Service for Service {
 			cidr_range_denylist,
 		}))
 	}
-
-	async fn clear_cache(&self) {
-		self.matrix_resolver.clear_cache();
-		self.dns_resolver.clear_cache();
-	}
-
-	fn name(&self) -> &str { service::make_name(module_path!()) }
 }
 
 impl Service {
