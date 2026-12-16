@@ -4,6 +4,7 @@ use ruma::{UserId, api::client::filter::FilterDefinition};
 
 impl super::Service {
 	/// Creates a new sync filter. Returns the filter id.
+	#[must_use]
 	pub fn create_filter(&self, user_id: &UserId, filter: &FilterDefinition) -> String {
 		let filter_id = utils::random_string(4);
 

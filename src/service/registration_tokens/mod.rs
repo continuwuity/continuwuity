@@ -115,6 +115,7 @@ impl Service {
 	pub fn generate_token_string() -> String { utils::random_string(Self::RANDOM_TOKEN_LENGTH) }
 
 	/// Issue a new registration token and save it in the database.
+	#[must_use]
 	pub fn issue_token(
 		&self,
 		creator: OwnedUserId,

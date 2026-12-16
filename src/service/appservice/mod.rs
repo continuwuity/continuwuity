@@ -197,6 +197,7 @@ impl Service {
 			.await
 	}
 
+	#[must_use]
 	pub fn get_registration(&self, id: &str) -> Option<Registration> {
 		self.registration_info.get_registration(id)
 	}
@@ -207,17 +208,20 @@ impl Service {
 	}
 
 	/// Checks if a given user id matches any exclusive appservice regex
+	#[must_use]
 	pub fn is_exclusive_user_id(&self, user_id: &UserId) -> bool {
 		self.registration_info.is_exclusive_user_id(user_id)
 	}
 
 	/// Checks if a given user id matches any appservice regex, exclusive or
 	/// otherwise
+	#[must_use]
 	pub fn is_user_id(&self, user_id: &UserId) -> bool {
 		self.registration_info.is_user_id(user_id)
 	}
 
 	/// Checks if a given room alias matches any exclusive appservice regex
+	#[must_use]
 	pub fn is_exclusive_alias(&self, alias: &RoomAliasId) -> bool {
 		self.registration_info.is_exclusive_alias(alias)
 	}
@@ -226,6 +230,7 @@ impl Service {
 	///
 	/// TODO: use this?
 	#[allow(dead_code)]
+	#[must_use]
 	pub fn is_exclusive_room_id(&self, room_id: &RoomId) -> bool {
 		self.read()
 			.values()

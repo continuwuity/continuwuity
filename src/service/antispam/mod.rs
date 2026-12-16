@@ -203,6 +203,7 @@ impl Service {
 
 	/// Returns whether all joins should be checked with Meowlnir.
 	/// Is always false if Meowlnir is not configured.
+	#[must_use]
 	pub fn check_all_joins(&self) -> bool {
 		if let Some(Antispam { meowlnir: Some(cfg), .. }) = &self.services.config.antispam {
 			cfg.check_all_joins
