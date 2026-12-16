@@ -50,7 +50,7 @@ use std::{collections::BTreeMap, sync::LazyLock};
 
 use conduwuit::matrix::versions::versions;
 use ruma::api::SupportedVersions;
-pub(crate) use service::{Args, Dep, Service};
+pub(crate) use service::Service;
 
 pub use crate::services::Services;
 

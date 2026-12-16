@@ -1,4 +1,4 @@
-use std::{any::Any, collections::BTreeMap, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc};
 
 use conduwuit::{
 	Result, Server, SyncRwLock, debug, debug_info, error, info, trace, utils::stream::IterStream,
@@ -13,7 +13,7 @@ use crate::{
 	manager::Manager,
 	media, moderation, oauth, oidc, presence, pusher, registration_tokens, rendezvous, rooms,
 	sending, server_keys,
-	service::{self, Args, Map, Service},
+	service::{Map, Service},
 	sync, threepid, transactions, uiaa, users,
 };
 
@@ -59,26 +59,15 @@ impl Services {
 	pub async fn build(server: Arc<Server>) -> Result<Arc<Self>> {
 		let db = Database::open(&server).await?;
 		let service: Arc<Map> = Arc::new(SyncRwLock::new(BTreeMap::new()));
-		macro_rules! build {
-			($tyname:ty) => {{
-				let built = <$tyname>::build(Args {
-					db: &db,
-					server: &server,
-					service: &service,
-				})?;
-				add_service(&service, built.clone(), built.clone());
-				built
-			}};
-		}
-		#[allow(unused_macros)]
 		macro_rules! register {
 			($expr:expr) => {{
 				let built = $expr?;
-				add_service(&service, built.clone(), built.clone());
+				add_service(&service, built.clone());
 				built
 			}};
 		}
 
+		// Layer 0 (leaf services with zero service dependencies)
 		let config = register!(config::Service::build(&server));
 		let globals = register!(globals::Service::build(&server, &db));
 		let client = register!(client::Service::build(&server));
@@ -89,7 +78,7 @@ impl Services {
 		let rooms_lazy_loading = register!(rooms::lazy_loading::Service::build(&db));
 		let rooms_outlier = register!(rooms::outlier::Service::build(&db));
 
-		// Layer 1
+		// Layer 1 (depend only on Layer 0 / earlier Layer 1)
 		let rooms_short = register!(rooms::short::Service::build(&db, globals.clone()));
 		let rooms_metadata = register!(rooms::metadata::Service::build(&db, rooms_short.clone()));
 		let rooms_state_compressor = register!(rooms::state_compressor::Service::build(
@@ -139,6 +128,7 @@ impl Services {
 			keypair,
 			verify_keys,
 		));
+
 		let media = register!(media::Service::build(
 			&server,
 			&db,
@@ -184,6 +174,18 @@ impl Services {
 			sync.clone(),
 			pdu_store.clone(),
 		));
+		let pusher = register!(pusher::Service::build(
+			&server,
+			&db,
+			globals.clone(),
+			account_data.clone(),
+			client.clone(),
+			config.clone(),
+			rooms_state_accessor.clone(),
+			rooms_state_cache.clone(),
+			users_store.clone(),
+			sending_store.clone(),
+		));
 		let rooms_threads = register!(rooms::threads::Service::build(
 			threads_store,
 			rooms_short.clone(),
@@ -197,18 +199,6 @@ impl Services {
 			rooms_state_accessor.clone(),
 			rooms_pdu_metadata.clone(),
 			pdu_store.clone(),
-		));
-		let pusher = register!(pusher::Service::build(
-			&server,
-			&db,
-			globals.clone(),
-			account_data.clone(),
-			client.clone(),
-			config.clone(),
-			rooms_state_accessor.clone(),
-			rooms_state_cache.clone(),
-			users_store.clone(),
-			sending_store.clone(),
 		));
 		let sending = register!(sending::Service::build(
 			&server,
@@ -440,8 +430,6 @@ impl Services {
 		));
 
 		let services = Arc::new(Self {
-			// firstrun service should be built first so other services
-			// can check first-run state
 			firstrun,
 			account_data,
 			admin,
@@ -582,7 +570,7 @@ impl Services {
 
 	fn interrupt(&self) {
 		debug!("Interrupting services...");
-		for (name, (service, ..)) in self.service.read().iter() {
+		for (name, service) in self.service.read().iter() {
 			if let Some(service) = service.upgrade() {
 				trace!("Interrupting {name}");
 				service.interrupt();
@@ -595,35 +583,18 @@ impl Services {
 		self.service
 			.read()
 			.values()
-			.filter_map(|val| val.0.upgrade())
+			.filter_map(std::sync::Weak::upgrade)
 			.collect::<Vec<_>>()
 			.into_iter()
 			.stream()
 	}
-
-	#[inline]
-	pub fn try_get<T>(&self, name: &str) -> Result<Arc<T>>
-	where
-		T: Any + Send + Sync + Sized,
-	{
-		service::try_get::<T>(&self.service, name)
-	}
-
-	#[inline]
-	pub fn get<T>(&self, name: &str) -> Option<Arc<T>>
-	where
-		T: Any + Send + Sync + Sized,
-	{
-		service::get::<T>(&self.service, name)
-	}
 }
 
 #[allow(clippy::needless_pass_by_value)]
-fn add_service(map: &Arc<Map>, s: Arc<dyn Service>, a: Arc<dyn Any + Send + Sync>) {
+fn add_service(map: &Arc<Map>, s: Arc<dyn Service>) {
 	let name = s.name();
 	let len = map.read().len();
 
 	trace!("built service #{len}: {name:?}");
-	map.write()
-		.insert(name.to_owned(), (Arc::downgrade(&s), Arc::downgrade(&a)));
+	map.write().insert(name.to_owned(), Arc::downgrade(&s));
 }

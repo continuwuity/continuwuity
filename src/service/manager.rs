@@ -59,7 +59,7 @@ impl Manager {
 			.service
 			.read()
 			.values()
-			.map(|val| val.0.upgrade())
+			.map(std::sync::Weak::upgrade)
 			.map(|arc| arc.expect("services available for manager startup"))
 			.collect();
 
