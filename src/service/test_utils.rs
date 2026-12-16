@@ -50,3 +50,72 @@ pub(crate) async fn test_services_with(overrides: serde_json::Value) -> TestServ
 	let services = crate::Services::build(server).await.unwrap();
 	(services, path, guard)
 }
+
+#[tokio::test]
+async fn services_and_database_drop_after_cyclic_dep_access() {
+	use conduwuit::matrix::PartialPdu;
+	use ruma::{RoomId, UserId, events::StateEventType};
+
+	let (services, path, _database) = test_services().await;
+	let alice = UserId::parse("@alice:test.example").unwrap();
+	let room_id = RoomId::parse("!test:test.example").unwrap();
+	let bootstrap = services.rooms.state.mutex.lock("!test:test.example").await;
+	services
+		.rooms
+		.timeline
+		.build_and_append_pdu(
+			PartialPdu {
+				event_type: "m.room.create".into(),
+				content: serde_json::value::to_raw_value(&json!({ "room_version": "11" }))
+					.unwrap(),
+				state_key: Some("".into()),
+				..Default::default()
+			},
+			&alice,
+			Some(&room_id),
+			&bootstrap,
+		)
+		.await
+		.unwrap();
+	services
+		.rooms
+		.timeline
+		.build_and_append_pdu(
+			PartialPdu {
+				event_type: "m.room.member".into(),
+				content: serde_json::value::to_raw_value(&json!({ "membership": "join" }))
+					.unwrap(),
+				state_key: Some(alice.as_str().into()),
+				..Default::default()
+			},
+			&alice,
+			Some(&room_id),
+			&bootstrap,
+		)
+		.await
+		.unwrap();
+	drop(bootstrap);
+
+	services
+		.rooms
+		.state_accessor
+		.room_state_get(&room_id, &StateEventType::RoomCreate, "")
+		.await
+		.unwrap();
+
+	let timeline = Arc::downgrade(&services.rooms.timeline);
+	let db = Arc::downgrade(&services.db);
+	drop(services);
+
+	assert_eq!(
+		std::sync::Weak::strong_count(&timeline),
+		0,
+		"Timeline service must drop when Services is dropped"
+	);
+	assert_eq!(
+		std::sync::Weak::strong_count(&db),
+		0,
+		"Database must drop when Services is dropped"
+	);
+	std::fs::remove_dir_all(path).unwrap();
+}
