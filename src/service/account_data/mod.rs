@@ -92,11 +92,13 @@ impl Service {
 		room_id: Option<&RoomId>,
 		content: Content,
 	) {
-		self.set_serialize(user_id, room_id, Content::TYPE, content)
-			.await;
+		let _lock = self.update_mutex.lock(user_id).await;
+
+		self.write(user_id, room_id, Content::TYPE, content).await;
 	}
 
-	pub async fn set_serialize<'de, Content: Serialize + Deserialize<'de>>(
+	/// Set a particular event type in a user's account data.
+	pub async fn set_serialized<'de, Content: Serialize + Deserialize<'de>>(
 		&self,
 		user_id: &UserId,
 		room_id: Option<&RoomId>,
@@ -105,6 +107,46 @@ impl Service {
 	) {
 		let _lock = self.update_mutex.lock(user_id).await;
 
+		self.write(user_id, room_id, event_type, content).await;
+	}
+
+	/// Update a user's account data, given its current value.
+	pub async fn update<Content: StorableAccountDataEventContent>(
+		&self,
+		user_id: &UserId,
+		room_id: Option<&RoomId>,
+		update: impl FnOnce(Option<Content>) -> Content,
+	) {
+		let _lock = self.update_mutex.lock(user_id).await;
+
+		let event = update(self.get(user_id, room_id).await);
+
+		self.write(user_id, room_id, Content::TYPE, event).await;
+	}
+
+	/// Map a user's account data in-place.
+	pub async fn map<Content: StorableAccountDataEventContent>(
+		&self,
+		user_id: &UserId,
+		room_id: Option<&RoomId>,
+		map: impl FnOnce(&mut Content),
+	) {
+		let _lock = self.update_mutex.lock(user_id).await;
+
+		if let Some(mut event) = self.get(user_id, room_id).await {
+			map(&mut event);
+
+			self.write(user_id, room_id, Content::TYPE, event).await;
+		}
+	}
+
+	async fn write<'de, Content: Serialize + Deserialize<'de>>(
+		&self,
+		user_id: &UserId,
+		room_id: Option<&RoomId>,
+		event_type: &str,
+		content: Content,
+	) {
 		let count = self.services.globals.next_count().unwrap();
 		let roomuserdataid = (room_id, user_id, count, event_type);
 		self.db
@@ -121,32 +163,6 @@ impl Service {
 		}
 
 		self.services.sync.wake(user_id).await;
-	}
-
-	/// Update a user's account data, given its current value.
-	pub async fn update<Content: StorableAccountDataEventContent>(
-		&self,
-		user_id: &UserId,
-		room_id: Option<&RoomId>,
-		update: impl FnOnce(Option<Content>) -> Content,
-	) {
-		let event = update(self.get(user_id, room_id).await);
-
-		self.set(user_id, room_id, event).await;
-	}
-
-	/// Map a user's account data in-place.
-	pub async fn map<Content: StorableAccountDataEventContent>(
-		&self,
-		user_id: &UserId,
-		room_id: Option<&RoomId>,
-		map: impl FnOnce(&mut Content),
-	) {
-		if let Some(mut event) = self.get(user_id, room_id).await {
-			map(&mut event);
-
-			self.set(user_id, room_id, event).await;
-		}
 	}
 
 	/// Look up a user's account data.
