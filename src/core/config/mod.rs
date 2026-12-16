@@ -832,11 +832,19 @@ pub struct Config {
 	#[serde(default)]
 	pub suspend_on_register: bool,
 
-	/// Enabling this setting opens registration to anyone without restrictions.
-	/// This makes your server vulnerable to abuse
+	/// Note: This setting only works if continuwuity was compiled from source
+	/// with the "openreg" compile-time feature. It is only intended to be used
+	/// as a debugging tool for development purposes.
 	///
-	/// Only works if continuwuity was compiled from source with the
-	/// "openreg" compile-time feature.
+	/// IMPORTANT NOTE: Enabling this setting allows ANYONE to register an
+	/// account without any form of challenge, such as email, captcha or a
+	/// token. This makes your server **extremely** vulnerable to abuse, as it
+	/// allows scripted bots and other malicious actors to sign up en masse and
+	/// conduct attacks using your infrastructure.
+	///
+	/// DO NOT ENABLE THIS SETTING ANYWHERE IN YOUR PRODUCTION SERVER. Using this in
+	/// combination with `suspend_on_register` set to true is **not** an alternative,
+	/// as suspended accounts can still propagate some abuse.
 	#[serde(default)]
 	pub yes_i_am_very_very_sure_i_want_an_open_registration_server_prone_to_abuse: bool,
 

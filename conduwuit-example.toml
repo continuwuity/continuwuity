@@ -722,11 +722,19 @@
 # env: CONTINUWUITY_SUSPEND_ON_REGISTER
 #suspend_on_register = false
 
-# Enabling this setting opens registration to anyone without restrictions.
-# This makes your server vulnerable to abuse
+# Note: This setting only works if continuwuity was compiled from source
+# with the "openreg" compile-time feature. It is only intended to be used as
+# a debugging tool for development purposes.
 #
-# Only works if continuwuity was compiled from source with the
-# "openreg" compile-time feature.
+# IMPORTANT NOTE: Enabling this setting allows ANYONE to register an account
+# without any form of challenge, such as email, captcha or a token.
+# This makes your server **extremely** vulnerable to abuse, as it allows
+# scripted bots and other malicious actors to sign up en masse and conduct
+# attacks using your infrastructure.
+#
+# DO NOT ENABLE THIS SETTING ANYWHERE IN YOUR PRODUCTION SERVER. Using this in
+# combination with `suspend_on_register` set to true is **not** an alternative,
+# as suspended accounts can still propagate some abuse.
 #
 # env: CONTINUWUITY_YES_I_AM_VERY_VERY_SURE_I_WANT_AN_OPEN_REGISTRATION_SERVER_PRONE_TO_ABUSE
 #yes_i_am_very_very_sure_i_want_an_open_registration_server_prone_to_abuse = false
