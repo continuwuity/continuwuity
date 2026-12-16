@@ -9,6 +9,7 @@ DOCKER="${DOCKER:=docker}"
 
 MSC="${COMPLEMENT_MSC:-}"
 IMAGE_ARCHIVE=""
+TEST_PATHS="${TEST_PATHS:=.}"
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --msc)
@@ -25,6 +26,14 @@ while [ "$#" -gt 0 ]; do
                 exit 2
             fi
             IMAGE_ARCHIVE="$2"
+            shift 2
+            ;;
+        --tests)
+            if [ "$#" -lt 2 ]; then
+                echo "--tests requires a regular expression"
+                exit 2
+            fi
+            TEST_PATHS="$2"
             shift 2
             ;;
         *)
@@ -159,7 +168,7 @@ fi
 set +e
 (cd "$COMPLEMENT_SRC" && \
     COMPLEMENT_BASE_IMAGE="$COMPLEMENT_BASE_IMAGE" \
-    go test -tags="conduwuit_blacklist" -skip="$SKIPPED_COMPLEMENT_TESTS" -v -timeout 1h -json "${TEST_PACKAGES[@]}"
+    go test -tags="conduwuit_blacklist" -skip="$SKIPPED_COMPLEMENT_TESTS" -v -timeout 1h -json "${TEST_PACKAGES[@]}" -run ${TEST_PATHS}
 ) | tee "$LOG_TMP"
 test_status=${PIPESTATUS[0]}
 set -e
