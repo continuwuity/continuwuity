@@ -135,7 +135,7 @@ async fn set_account_data(
 
 	services
 		.account_data
-		.set_serialize(sender_user, room_id, event_type, data)
+		.set_serialized(sender_user, room_id, event_type, data)
 		.await;
 
 	Ok(())
