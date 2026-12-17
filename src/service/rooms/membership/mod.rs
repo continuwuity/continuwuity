@@ -6,15 +6,15 @@ use std::{
 
 use conduwuit::{
 	Err, Event, Pdu, Result, Server, err,
-	matrix::event::gen_event_id,
+	matrix::event::{gen_event_id, gen_event_id_canonical_json},
 	state_res, trace,
 	utils::{self, TryFutureExtExt, to_canonical_object},
 };
 use database::Database;
 use itertools::Itertools;
 use ruma::{
-	CanonicalJsonObject, OwnedEventId, OwnedRoomId, OwnedServerName, OwnedUserId, RoomId,
-	RoomVersionId, ServerSignatures, UserId,
+	CanonicalJsonObject, EventId, OwnedEventId, OwnedRoomId, OwnedServerName, OwnedUserId,
+	RoomId, RoomVersionId, ServerName, ServerSignatures, UserId,
 	api::{
 		IncomingResponse, OutgoingRequest,
 		federation::{authentication, membership::RawStrippedState},
@@ -195,6 +195,55 @@ impl Service {
 		<Route::PathBuilder as PathBuilder>::Input<'i>: FederationPathBuilderInput,
 		Route::IncomingResponse: Send + 'static,
 	{
+		let RemoteMembershipTemplateDetails {
+			template,
+			assisting_server,
+			room_version_id,
+		} = self
+			.fetch_remote_membership_template::<Route>(sender_user, room_id, destinations)
+			.await?;
+
+		let room_version_rules = room_version_id
+			.rules()
+			.expect("room version should have defined rules");
+
+		let (event_id, event) = self.fill_membership_event_template(
+			sender_user,
+			room_id,
+			&room_version_rules,
+			template,
+			content,
+		);
+
+		trace!(
+			?assisting_server,
+			?event_id,
+			"Prepared membership event from assisting server: {event:#?}"
+		);
+
+		Ok(RemoteMembershipEvent {
+			assisting_server,
+			event_id,
+			event,
+			room_version_rules,
+		})
+	}
+
+	/// Fetch a membership event template from a remote server.
+	async fn fetch_remote_membership_template<'i, Route>(
+		&self,
+		sender_user: &UserId,
+		room_id: &RoomId,
+		destinations: HashSet<OwnedServerName>,
+	) -> Result<RemoteMembershipTemplateDetails>
+	where
+		Route: MembershipEventTemplateRequest<Authentication = authentication::ServerSignatures>
+			+ Debug
+			+ Send
+			+ 'static,
+		<Route::PathBuilder as PathBuilder>::Input<'i>: FederationPathBuilderInput,
+		Route::IncomingResponse: Send + 'static,
+	{
 		let response = self
 			.services
 			.sending
@@ -258,29 +307,10 @@ impl Service {
 			))));
 		}
 
-		let room_version_rules = room_version_id
-			.rules()
-			.expect("room version should have defined rules");
-
-		let (event_id, event) = self.fill_membership_event_template(
-			sender_user,
-			room_id,
-			&room_version_rules,
+		Ok(RemoteMembershipTemplateDetails {
 			template,
-			content,
-		);
-
-		trace!(
-			?assisting_server,
-			?event_id,
-			"Prepared membership event from assisting server: {event:#?}"
-		);
-
-		Ok(RemoteMembershipEvent {
 			assisting_server,
-			event_id,
-			event,
-			room_version_rules,
+			room_version_id,
 		})
 	}
 
@@ -478,6 +508,62 @@ impl Service {
 			create_event: create_event.into_canonical_object(),
 		})
 	}
+
+	/// Insert a remote server's signature into an event.
+	///
+	/// Returns Ok(true) if the remote provided a signature and Ok(false)
+	/// otherwise.
+	fn insert_remote_signature(
+		event: &mut CanonicalJsonObject,
+		event_id: &EventId,
+		assisting_server: &ServerName,
+		raw_remote_signed_event: &RawValue,
+		room_version_rules: &RoomVersionRules,
+	) -> Result<bool> {
+		// TODO: it looks like nothing ever reads Pdu::signatures, so we
+		// don't need to take a &mut Pdu for this function.
+
+		let (remote_signed_event_id, _) =
+			gen_event_id_canonical_json(raw_remote_signed_event, room_version_rules).map_err(
+				|err| {
+					err!(BadServerResponse(error!(
+						"Assisting server {assisting_server} provided bad JSON for its \
+						 self-signed join event: {err}"
+					)))
+				},
+			)?;
+
+		if remote_signed_event_id != event_id {
+			return Err!(BadServerResponse(error!(
+				"Assisting server {assisting_server} provided a self-signed event that was not \
+				 our join event."
+			)));
+		}
+
+		let RemoteSelfSignedEvent { mut signatures } =
+			serde_json::from_str(raw_remote_signed_event.get()).map_err(|err| {
+				err!(BadServerResponse(error!(
+					"Assisting server {assisting_server} provided a malformed self-signed join \
+					 event: {err}"
+				)))
+			})?;
+
+		if let Some(remote_signatures) = signatures.remove(assisting_server) {
+			let remote_signatures = to_canonical_object(remote_signatures)
+				.expect("should be able to convert remote signatures to object");
+
+			event
+				.get_mut("signatures")
+				.expect("event should be well-formed")
+				.as_object_mut()
+				.expect("event should be well-formed")
+				.insert(assisting_server.to_string(), remote_signatures.into());
+
+			Ok(true)
+		} else {
+			Ok(false)
+		}
+	}
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -492,6 +578,12 @@ struct MembershipEventTemplate {
 struct MembershipEventTemplateContent {
 	#[serde(rename = "join_authorised_via_users_server")]
 	join_authorized_via_users_server: Option<OwnedUserId>,
+}
+
+struct RemoteMembershipTemplateDetails {
+	template: MembershipEventTemplate,
+	assisting_server: OwnedServerName,
+	room_version_id: RoomVersionId,
 }
 
 struct RemoteMembershipEvent {

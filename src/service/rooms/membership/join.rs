@@ -6,10 +6,10 @@ use std::{
 
 use conduwuit::{
 	Err, Event, Pdu, Result, debug, debug_warn, defer, err, error, info,
-	matrix::{StateKey, event::gen_event_id_canonical_json},
+	matrix::StateKey,
 	pdu::PartialPdu,
 	state_res, trace,
-	utils::{IterStream, ReadyExt, to_canonical_object},
+	utils::{IterStream, ReadyExt},
 	warn,
 };
 use futures::{FutureExt, StreamExt, TryFutureExt};
@@ -20,11 +20,12 @@ use ruma::{
 	events::{StateEventType, room::member::MembershipState},
 	room::{AllowRule, JoinRule, Restricted, RoomMembership},
 };
+use serde_json::value::RawValue;
 
 use crate::rooms::{
 	membership::{
 		MembershipEventTemplateRequest, MembershipEventTemplateResponse, RemoteMembershipEvent,
-		RemoteSelfSignedEvent,
+		RemoteMembershipTemplateDetails,
 	},
 	state::RoomMutexGuard,
 	state_compressor::{CompressedState, HashSetCompressStateEvent},
@@ -123,34 +124,6 @@ impl super::Service {
 			None
 		};
 
-		// Check if we can join locally first.
-		if let Some(LocalJoinAuth::Authorized(auth_user)) = local_join_auth {
-			let content = assign!(
-				self.create_member_event_content_with_profile(MembershipState::Join, sender_user, reason).await,
-				{ join_authorized_via_users_server: auth_user }
-			);
-
-			self.services
-				.timeline
-				.build_and_append_pdu(
-					PartialPdu::state(sender_user.to_string(), &content),
-					sender_user,
-					Some(room_id),
-					&state_lock,
-				)
-				.await
-				.inspect_err(|err| error!("Failed to join room locally: {err}"))?;
-
-			info!("Successfully joined room locally");
-
-			return Ok(());
-		}
-
-		drop(state_lock);
-
-		// If we aren't a resident of the room, or can't authorize a join
-		// locally, try to join over federation.
-
 		let servers = self
 			.collect_remote_membership_vias(
 				sender_user,
@@ -160,16 +133,34 @@ impl super::Service {
 			)
 			.await;
 
-		if servers.is_empty() {
-			return Err!(Request(NotFound(
-				"No servers could be found to assist with joining this room."
-			)));
-		}
+		if let Some(local_join_auth) = local_join_auth {
+			// If we're a resident of the room, try to join locally.
 
-		self.join_remote_room(sender_user, room_id, reason, servers, local_join_auth.is_some())
-			.boxed()
-			.await
-			.inspect_err(|err| error!("Failed to join room over federation: {err}"))?;
+			self.join_local_room(
+				sender_user,
+				room_id,
+				reason,
+				local_join_auth,
+				servers,
+				&state_lock,
+			)
+			.await?;
+		} else {
+			// If we aren't a resident of the room, try to join over federation.
+
+			drop(state_lock);
+
+			if servers.is_empty() {
+				return Err!(Request(NotFound(
+					"No servers could be found to assist with joining this room."
+				)));
+			}
+
+			self.join_remote_room(sender_user, room_id, reason, servers)
+				.boxed()
+				.await
+				.inspect_err(|err| error!("Failed to join room over federation: {err}"))?;
+		}
 
 		Ok(())
 	}
@@ -302,14 +293,163 @@ impl super::Service {
 		}
 	}
 
-	#[tracing::instrument(skip_all, fields(%could_not_authorize_local_join), name = "join_remote_room", level = "info")]
+	/// Join a room that we are a resident of.
+	#[tracing::instrument(skip_all, name = "join_remote_room", level = "info")]
+	async fn join_local_room(
+		&self,
+		sender_user: &UserId,
+		room_id: &RoomId,
+		reason: Option<String>,
+		local_join_auth: LocalJoinAuth,
+		servers: HashSet<OwnedServerName>,
+		state_lock: &RoomMutexGuard,
+	) -> Result {
+		let room_version_id = self
+			.services
+			.state
+			.get_room_version(room_id)
+			.await
+			.expect("room should exist");
+
+		let room_version_rules = room_version_id
+			.rules()
+			.expect("room version should have known rules");
+
+		let auth_user = match local_join_auth {
+			| LocalJoinAuth::Authorized(auth_user) => auth_user,
+			| _ => {
+				if servers.is_empty() {
+					return Err!(Request(NotFound(
+						"This room is restricted, but no servers could be found to assist with \
+						 joining."
+					)));
+				}
+
+				info!(
+					?servers,
+					"Asking candidate servers to provide a restricted join authorizing user"
+				);
+
+				let RemoteMembershipTemplateDetails {
+					template,
+					assisting_server,
+					room_version_id: remote_room_version_id,
+				} = self
+					.fetch_remote_membership_template::<prepare_join_event::v1::Request>(
+						sender_user,
+						room_id,
+						servers,
+					)
+					.await?;
+
+				if room_version_id != remote_room_version_id {
+					return Err!(BadServerResponse(error!(
+						"Assisting server {assisting_server} returned the wrong room version: \
+						 expected {room_version_id}, got {remote_room_version_id}"
+					)));
+				}
+
+				let Some(auth_user) = template.content.join_authorized_via_users_server else {
+					return Err!(BadServerResponse(error!(
+						"Assisting server {assisting_server} did not provide a restricted join \
+						 authorizing user."
+					)));
+				};
+
+				Some(auth_user)
+			},
+		};
+
+		info!(?auth_user, "Performing local join");
+
+		let content = assign!(
+			self.create_member_event_content_with_profile(MembershipState::Join, sender_user, reason).await,
+			{ join_authorized_via_users_server: auth_user.clone() }
+		);
+
+		let (join_event, mut join_event_json) = self
+			.services
+			.timeline
+			.create_hash_and_sign_event(
+				PartialPdu::state(sender_user.to_string(), &content),
+				sender_user,
+				Some(room_id),
+				state_lock,
+			)
+			.await
+			.inspect_err(|err| error!("Failed to prepare local join event: {err}"))?;
+
+		if let Some(auth_user) = auth_user
+			&& !self.services.globals.user_is_local(&auth_user)
+		{
+			let auth_server = auth_user.server_name();
+
+			info!(
+				?auth_server,
+				"Requesting auth user server's signature on this restricted join"
+			);
+
+			let send_join_response = self
+				.services
+				.sending
+				.send_slow_federation_request(
+					auth_server,
+					create_join_event::v2::Request::new(
+						room_id.to_owned(),
+						join_event.event_id().to_owned(),
+						self.services
+							.sending
+							.convert_to_outgoing_federation_event(join_event_json.clone())
+							.await,
+					),
+				)
+				.await
+				.map_err(|err| {
+					err!(BadServerResponse(
+						"Assisting server {auth_server} failed to sign restricted join event: \
+						 {err}"
+					))
+				})?;
+
+			let Some(raw_remote_signed_join_event) = send_join_response.room_state.event else {
+				return Err!(BadServerResponse(
+					"Assisting server {auth_server} did not provide a signed event."
+				));
+			};
+
+			if !Self::insert_remote_signature(
+				&mut join_event_json,
+				join_event.event_id(),
+				auth_server,
+				&raw_remote_signed_join_event,
+				&room_version_rules,
+			)? {
+				return Err!(BadServerResponse(
+					"Assisting server {auth_server} did not provide its signature on our join \
+					 event."
+				));
+			}
+		}
+
+		self.services
+			.timeline
+			.append_local_pdu(join_event, join_event_json, state_lock)
+			.await
+			.inspect_err(|err| error!("Failed to send local join event: {err}"))?;
+
+		info!("Successfully joined room locally");
+
+		Ok(())
+	}
+
+	/// Join a room that we are not a resident of.
+	#[tracing::instrument(skip_all, name = "join_remote_room", level = "info")]
 	async fn join_remote_room(
 		&self,
 		sender_user: &UserId,
 		room_id: &RoomId,
 		reason: Option<String>,
 		servers: HashSet<OwnedServerName>,
-		could_not_authorize_local_join: bool,
 	) -> Result {
 		info!(?servers, "Asking candidate servers to provide a join event");
 
@@ -370,57 +510,19 @@ impl super::Service {
 
 		info!("Assisting server successfully sent join event");
 
-		// If the room we're joining is restricted, the assisting server will
-		// include a copy of the join event, signed by itself, in the response.
-		// We need to copy that signature into our version of the join event.
-
 		if let Some(raw_remote_signed_join_event) = &send_join_response.room_state.event {
-			debug!("Including assisting server's join event signature");
+			// If the room we're joining is restricted, the assisting server
+			// will include a copy of the join event, signed by itself, in the
+			// response. We need to copy that signature into our version of the
+			// join event.
 
-			let (remote_signed_join_event_id, _) =
-				gen_event_id_canonical_json(raw_remote_signed_join_event, &room_version_rules)
-					.map_err(|err| {
-						err!(BadServerResponse(error!(
-							"Assisting server {assisting_server} provided bad JSON for its \
-							 self-signed join event: {err}"
-						)))
-					})?;
-
-			if remote_signed_join_event_id != join_event_id {
-				return Err!(BadServerResponse(error!(
-					"Assisting server {assisting_server} provided a self-signed event that was \
-					 not our join event."
-				)));
-			}
-
-			let RemoteSelfSignedEvent { mut signatures } =
-				serde_json::from_str(raw_remote_signed_join_event.get()).map_err(|err| {
-					err!(BadServerResponse(error!(
-						"Assisting server {assisting_server} provided a malformed self-signed \
-						 join event: {err}"
-					)))
-				})?;
-
-			if let Some(remote_signatures) = signatures.remove(&assisting_server) {
-				let remote_signatures = to_canonical_object(remote_signatures)
-					.expect("should be able to convert remote signatures to object");
-
-				join_event
-					.get_mut("signatures")
-					.expect("event should be well-formed")
-					.as_object_mut()
-					.expect("event should be well-formed")
-					.insert(assisting_server.to_string(), remote_signatures.into());
-			} else if could_not_authorize_local_join {
-				// We're a resident of this room but couldn't authorize the join
-				// locally, so the remote probably should have provided a
-				// signature.
-
-				warn!(
-					"Assisting server {assisting_server} did not provide its own signature on \
-					 this join event, our join may fail to authorize."
-				);
-			}
+			Self::insert_remote_signature(
+				&mut join_event,
+				&join_event_id,
+				&assisting_server,
+				raw_remote_signed_join_event,
+				&room_version_rules,
+			)?;
 		}
 
 		self.services.short.get_or_create_shortroomid(room_id).await;
@@ -812,9 +914,7 @@ impl MembershipEventTemplateRequest for prepare_join_event::v1::Request {
 }
 
 impl MembershipEventTemplateResponse for prepare_join_event::v1::Response {
-	fn decompose_response(
-		self,
-	) -> (Option<ruma::RoomVersionId>, Box<serde_json::value::RawValue>) {
+	fn decompose_response(self) -> (Option<ruma::RoomVersionId>, Box<RawValue>) {
 		(self.room_version, self.event)
 	}
 }

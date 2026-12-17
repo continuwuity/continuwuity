@@ -1,7 +1,4 @@
-use conduwuit::{
-	Err, Event, Result, err, error, info, metrics::KeyValue, pdu::PartialPdu,
-	utils::to_canonical_object, warn,
-};
+use conduwuit::{Err, Event, Result, err, error, info, metrics::KeyValue, pdu::PartialPdu, warn};
 use ruma::{
 	RoomId, UserId,
 	api::{error::ErrorKind, federation::membership::create_invite},
@@ -9,8 +6,6 @@ use ruma::{
 	events::room::member::MembershipState,
 };
 use ruminuwuity::invite_permission_config::FilterLevel;
-
-use crate::rooms::membership::RemoteSelfSignedEvent;
 
 impl super::Service {
 	/// Invite another user to a room. We must be a resident of the room
@@ -110,6 +105,10 @@ impl super::Service {
 			.await
 			.map_err(|_| err!("Room {room_id} does not exist"))?;
 
+		let room_version_rules = room_version_id
+			.rules()
+			.expect("room version should have known rules");
+
 		let state_lock = self.services.state.mutex.lock(room_id).await;
 
 		let content = assign!(
@@ -174,30 +173,17 @@ impl super::Service {
 				}
 			})?;
 
-			let RemoteSelfSignedEvent { mut signatures } =
-				serde_json::from_str(signature_response.event.get()).map_err(|err| {
-					err!(BadServerResponse(error!(
-						"{recipient_server} provided a malformed self-signed invite event: {err}"
-					)))
-				})?;
-
-			let Some(recipient_server_signatures) = signatures.remove(recipient_server) else {
+			if !Self::insert_remote_signature(
+				&mut invite_event_json,
+				invite_event.event_id(),
+				recipient_server,
+				&signature_response.event,
+				&room_version_rules,
+			)? {
 				return Err!(BadServerResponse(error!(
-					"{recipient_server} did not sign the invite event"
+					"{recipient_server} did not provide a signature on the invite."
 				)));
-			};
-
-			let recipient_server_signatures = to_canonical_object(recipient_server_signatures)
-				.expect("should be able to serialize signatures");
-
-			// TODO: it looks like nothing ever reads Pdu::signatures, so we
-			// don't need to write to it
-			invite_event_json
-				.get_mut("signatures")
-				.expect("event should be well-formed")
-				.as_object_mut()
-				.expect("event should be well-formed")
-				.insert(recipient_server.to_string(), recipient_server_signatures.into());
+			}
 		}
 
 		self.services
