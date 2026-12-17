@@ -1,7 +1,7 @@
 use std::{iter::once, time::Duration};
 
 use futures::StreamExt;
-use ruma::server_name;
+use ruma::{room_id, server_name, user_id};
 
 use super::{Destination, EduBuf, SendingEvent, restart_delay};
 use crate::test_utils::test_services;
@@ -29,6 +29,37 @@ async fn queued_destinations_lists_each_destination_with_unsent_requests() {
 	drop(services);
 	std::fs::remove_dir_all(path).unwrap();
 	assert_eq!(dests, [appservice, queued_sub, queued]);
+}
+
+#[tokio::test]
+async fn room_edu_skips_unhealthy_servers() {
+	let (services, path, _database) = test_services().await;
+	let room_id = room_id!("!room:test.example");
+	let up = server_name!("up.example");
+	let down = server_name!("down.example");
+	let state_cache = &services.rooms.state_cache;
+	state_cache.mark_as_joined(user_id!("@a:up.example"), room_id);
+	state_cache.mark_as_joined(user_id!("@b:down.example"), room_id);
+	state_cache.update_joined_count(room_id).await;
+	services.federation.hit_unhealthy(down.to_owned(), None);
+
+	let edu = EduBuf::from_slice(br#"{"edu_type":"m.typing"}"#);
+	services.sending.send_edu_room(room_id, edu).await.unwrap();
+
+	let db = &services.sending.db;
+	let to_up = db
+		.queued_requests(&Destination::Federation(up.to_owned()))
+		.count()
+		.await;
+	let to_down = db
+		.queued_requests(&Destination::Federation(down.to_owned()))
+		.count()
+		.await;
+
+	drop(services);
+	std::fs::remove_dir_all(path).unwrap();
+	assert_eq!(to_up, 1);
+	assert_eq!(to_down, 0);
 }
 
 #[test]

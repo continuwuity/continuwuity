@@ -150,6 +150,8 @@ impl Service {
 			| Err((dest, e)) if e.is_panic() =>
 				Self::handle_response_err(dest, statuses, &e, true),
 			| Err((dest, e)) => {
+				self.db.delete_queued_typing_for(&dest).await;
+
 				let mut local_backoff = false;
 				if let Destination::Federation(dest) = &dest {
 					if self.services.federation.should_mark_stale(&e)

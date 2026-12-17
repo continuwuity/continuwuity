@@ -360,13 +360,17 @@ impl Service {
 		Ok(())
 	}
 
+	/// Skips unhealthy servers, so only use for EDUs that can be dropped.
 	#[tracing::instrument(skip(self, room_id, serialized), level = "debug")]
 	pub async fn send_edu_room(&self, room_id: &RoomId, serialized: EduBuf) -> Result {
 		let servers = self
 			.services
 			.state_cache
 			.room_servers(room_id)
-			.ready_filter(|server_name| !self.services.globals.server_is_ours(server_name));
+			.ready_filter(|server_name| !self.services.globals.server_is_ours(server_name))
+			.ready_filter(|server_name| {
+				self.services.federation.retry_after(server_name).is_none()
+			});
 
 		self.send_edu_servers(servers, serialized).await
 	}

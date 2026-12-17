@@ -170,6 +170,16 @@ impl Data {
 			})
 	}
 
+	pub(super) async fn delete_queued_typing_for(&self, destination: &Destination) {
+		let prefix = destination.get_prefix();
+		self.servernameevent_data
+			.raw_stream_prefix(&prefix)
+			.ignore_err()
+			.ready_filter(|(_, val)| is_typing_edu(val))
+			.ready_for_each(|(key, _)| self.servernameevent_data.remove(key))
+			.await;
+	}
+
 	/// Destinations with at least one queued request not yet in flight.
 	///
 	/// Seeks past each destination's key prefix so large per-destination
@@ -226,6 +236,16 @@ impl Data {
 			.deserialized()
 			.unwrap_or(0)
 	}
+}
+
+fn is_typing_edu(val: &[u8]) -> bool {
+	#[derive(serde::Deserialize)]
+	struct EduType<'a> {
+		#[serde(borrow)]
+		edu_type: &'a str,
+	}
+
+	serde_json::from_slice::<EduType<'_>>(val).is_ok_and(|edu| edu.edu_type == "m.typing")
 }
 
 /// Smallest byte slice strictly greater than every key starting with `prefix`.
