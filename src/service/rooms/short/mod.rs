@@ -7,18 +7,22 @@ use conduwuit::{
 	pair_of,
 	utils::{self, IterStream, ReadyExt},
 };
-use database::{Database, Deserialized, Get, Map, Qry};
+use database::{Deserialized, Get, Map, Qry};
 use futures::{Stream, StreamExt, stream};
 use ruma::{EventId, OwnedEventId, RoomId, events::StateEventType};
 use serde::Deserialize;
 
 use crate::globals;
 
+#[derive(conduwuit_macros::FromDeps)]
 pub struct Service {
+	#[from_deps(nested)]
 	db: Data,
+	#[from_deps(nested)]
 	services: Services,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Data {
 	eventid_shorteventid: Arc<Map>,
 	shorteventid_eventid: Arc<Map>,
@@ -36,21 +40,6 @@ struct Services {
 pub type ShortStateHash = ShortId;
 
 impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
-		let db: Arc<Database> = ctx.get();
-		Ok(Arc::new(Self {
-			db: Data {
-				eventid_shorteventid: db["eventid_shorteventid"].clone(),
-				shorteventid_eventid: db["shorteventid_eventid"].clone(),
-				statekey_shortstatekey: db["statekey_shortstatekey"].clone(),
-				shortstatekey_statekey: db["shortstatekey_statekey"].clone(),
-				roomid_shortroomid: db["roomid_shortroomid"].clone(),
-				statehash_shortstatehash: db["statehash_shortstatehash"].clone(),
-			},
-			services: crate::FromDeps::from_deps(ctx),
-		}))
-	}
-
 	/// Gets or creates a short event ID
 	pub async fn get_or_create_shorteventid(&self, event_id: &EventId) -> ShortEventId {
 		if let Ok(shorteventid) = self.get_shorteventid(event_id).await {

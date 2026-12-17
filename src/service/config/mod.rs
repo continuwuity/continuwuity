@@ -9,6 +9,7 @@ use conduwuit::{
 
 use crate::registration_tokens::{ValidToken, ValidTokenSource};
 
+#[derive(conduwuit_macros::FromDeps)]
 pub struct Service {
 	server: Arc<Server>,
 }
@@ -38,10 +39,6 @@ impl Deref for Service {
 }
 
 impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self { server: ctx.get() }))
-	}
-
 	/// Get the registration token set in the config file, if it exists.
 	#[must_use]
 	pub fn get_config_file_token(&self) -> Option<ValidToken> {

@@ -1,16 +1,19 @@
 use std::sync::Arc;
 
-use conduwuit::Result;
-use database::{Database, Deserialized, Map};
+use database::{Deserialized, Map};
 use ruma::{RoomId, UserId};
 
 use crate::globals;
 
+#[derive(conduwuit_macros::FromDeps)]
 pub struct Service {
+	#[from_deps(nested)]
 	db: Data,
+	#[from_deps(nested)]
 	services: Services,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Data {
 	userroomid_notificationcount: Arc<Map>,
 	userroomid_highlightcount: Arc<Map>,
@@ -23,18 +26,6 @@ struct Services {
 }
 
 impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
-		let db: Arc<Database> = ctx.get();
-		Ok(Arc::new(Self {
-			db: Data {
-				userroomid_notificationcount: db["userroomid_notificationcount"].clone(),
-				userroomid_highlightcount: db["userroomid_highlightcount"].clone(),
-				roomuserid_lastnotificationread: db["roomuserid_lastnotificationread"].clone(),
-			},
-			services: crate::FromDeps::from_deps(ctx),
-		}))
-	}
-
 	/// Resets the notification counts for a room the user is in.
 	pub fn reset_notification_counts(&self, user_id: &UserId, room_id: &RoomId) {
 		let userroom_id = (user_id, room_id);

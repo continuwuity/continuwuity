@@ -98,10 +98,9 @@ impl crate::Service for Service {
 	}
 }
 
-impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+impl crate::Build for Service {
+	fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
 		let server: Arc<Server> = ctx.get();
-		let db: Arc<Database> = ctx.get();
 		let cfg = &server.config;
 		let idle_timeout_s = cfg.presence_idle_timeout_s;
 		let offline_timeout_s = cfg.presence_offline_timeout_s;
@@ -110,11 +109,13 @@ impl Service {
 			timeout_remote_users: cfg.presence_timeout_remote_users,
 			idle_timeout: checked!(idle_timeout_s * 1_000)?,
 			offline_timeout: checked!(offline_timeout_s * 1_000)?,
-			db: Data::new(&db, ctx.get(), ctx.get()),
+			db: crate::FromDeps::from_deps(ctx),
 			services: crate::FromDeps::from_deps(ctx),
 		}))
 	}
+}
 
+impl Service {
 	/// Returns the latest presence event for the given user.
 	#[inline]
 	pub async fn get_presence(&self, user_id: &UserId) -> Result<PresenceEvent> {

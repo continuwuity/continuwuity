@@ -178,17 +178,8 @@ impl OAuthTicket {
 	}
 }
 
-impl Service {
-	const ACCESS_TOKEN_MAX_AGE: Duration = Duration::from_hours(1);
-	// Maximum number of pending code grants which will be held in memory at
-	// once, to prevent unbounded memory use if someone decides to repeatedly
-	// reload the grant page.
-	const MAX_PENDING_GRANTS: usize = 100;
-	const RANDOM_TOKEN_LENGTH: usize = 32;
-	const USER_CODE_CHARACTERS: &[char] = &['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
-	const USER_CODE_LENGTH: usize = 6;
-
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+impl crate::Build for Service {
+	fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
 		Ok(Arc::new(Self {
 			services: crate::FromDeps::from_deps(ctx),
 			db: ctx.get(),
@@ -198,6 +189,17 @@ impl Service {
 			client_credential_sessions: SyncMutex::default(),
 		}))
 	}
+}
+
+impl Service {
+	const ACCESS_TOKEN_MAX_AGE: Duration = Duration::from_hours(1);
+	// Maximum number of pending code grants which will be held in memory at
+	// once, to prevent unbounded memory use if someone decides to repeatedly
+	// reload the grant page.
+	const MAX_PENDING_GRANTS: usize = 100;
+	const RANDOM_TOKEN_LENGTH: usize = 32;
+	const USER_CODE_CHARACTERS: &[char] = &['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
+	const USER_CODE_LENGTH: usize = 6;
 
 	fn generate_token() -> String { utils::random_string(Self::RANDOM_TOKEN_LENGTH) }
 

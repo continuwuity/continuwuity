@@ -14,7 +14,9 @@ use crate::{
 	users::{self, HashedPassword},
 };
 
+#[derive(conduwuit_macros::FromDeps)]
 pub struct Service {
+	#[from_deps(nested)]
 	services: Services,
 }
 
@@ -36,12 +38,6 @@ impl crate::Service for Service {
 }
 
 impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			services: crate::FromDeps::from_deps(ctx),
-		}))
-	}
-
 	/// Sets the emergency password and push rules for the server user account
 	/// in case emergency password is set
 	async fn set_emergency_access(&self) -> Result {

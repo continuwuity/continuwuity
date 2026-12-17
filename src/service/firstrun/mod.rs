@@ -78,8 +78,8 @@ impl crate::Service for Service {
 	}
 }
 
-impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+impl crate::Build for Service {
+	fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
 		Ok(Arc::new(Self {
 			services: crate::FromDeps::from_deps(ctx),
 			// marker starts in an indeterminate state
@@ -87,7 +87,9 @@ impl Service {
 			first_account_token: registration_tokens::Service::generate_token_string(),
 		}))
 	}
+}
 
+impl Service {
 	/// Check if first run mode is active.
 	pub fn is_first_run(&self) -> bool {
 		self.first_run_marker

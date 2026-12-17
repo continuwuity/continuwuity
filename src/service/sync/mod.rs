@@ -3,7 +3,7 @@ use std::{
 	sync::Arc,
 };
 
-use conduwuit::{Result, SyncMutex, trace};
+use conduwuit::{SyncMutex, trace};
 use futures::StreamExt;
 use ruma::{
 	OwnedDeviceId, OwnedRoomId, OwnedUserId, RoomId, UserId,
@@ -13,8 +13,11 @@ use tokio::sync::watch;
 
 use crate::rooms;
 
+#[derive(conduwuit_macros::FromDeps)]
 pub struct Service {
+	#[from_deps(default)]
 	wakers: Wakers,
+	#[from_deps(default)]
 	snake_connections: DbConnections<SnakeConnectionsKey, SnakeConnectionsVal>,
 }
 
@@ -130,13 +133,6 @@ fn wake_waker(wakers: &mut HashMap<OwnedUserId, watch::Sender<u64>>, user: &User
 }
 
 impl Service {
-	pub(crate) fn build() -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			wakers: Wakers::default(),
-			snake_connections: SyncMutex::new(BTreeMap::new()),
-		}))
-	}
-
 	pub fn subscribe_to_wake(&self, user: &UserId) -> watch::Receiver<u64> {
 		self.wakers.subscribe(user)
 	}

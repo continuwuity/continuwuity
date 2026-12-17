@@ -19,7 +19,6 @@ use conduwuit::{
 	},
 	warn,
 };
-use database::Database;
 use ruma::{OwnedMxcUri, UserId, http_headers::ContentDisposition};
 use tokio::{
 	fs,
@@ -37,9 +36,13 @@ pub struct FileMeta {
 	pub content_disposition: Option<ContentDisposition>,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 pub struct Service {
+	#[from_deps(default)]
 	url_preview_mutex: MutexMap<String, ()>,
+	#[from_deps(nested)]
 	pub(super) db: Data,
+	#[from_deps(nested)]
 	services: Services,
 }
 
@@ -71,15 +74,6 @@ impl crate::Service for Service {
 }
 
 impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
-		let db: Arc<Database> = ctx.get();
-		Ok(Arc::new(Self {
-			url_preview_mutex: MutexMap::new(),
-			db: Data::new(&db),
-			services: crate::FromDeps::from_deps(ctx),
-		}))
-	}
-
 	/// Uploads a file.
 	pub async fn create(
 		&self,

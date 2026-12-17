@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use conduwuit::{Err, Result, SyncRwLockReadGuard, err, utils::stream::IterStream};
-use database::{Database, Map};
+use database::Map;
 use futures::{Stream, TryStreamExt};
 use ruma::{RoomAliasId, RoomId, UserId, api::appservice::Registration};
 
@@ -15,9 +15,12 @@ pub(crate) use self::registry::Registry;
 pub use self::{namespace_regex::NamespaceRegex, registration_info::RegistrationInfo};
 use crate::{globals, sending, users};
 
+#[derive(conduwuit_macros::FromDeps)]
 pub struct Service {
 	registration_info: Arc<Registry>,
+	#[from_deps(nested)]
 	services: Services,
+	#[from_deps(nested)]
 	db: Data,
 }
 
@@ -28,6 +31,7 @@ struct Services {
 	users: Arc<users::Service>,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Data {
 	id_appserviceregistrations: Arc<Map>,
 }
@@ -83,17 +87,6 @@ impl crate::Service for Service {
 }
 
 impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
-		let db: Arc<Database> = ctx.get();
-		Ok(Arc::new(Self {
-			registration_info: ctx.get(),
-			services: crate::FromDeps::from_deps(ctx),
-			db: Data {
-				id_appserviceregistrations: db["id_appserviceregistrations"].clone(),
-			},
-		}))
-	}
-
 	/// Starts an appservice, ensuring its sender_localpart user exists and is
 	/// active. Creates the user if it doesn't exist, or reactivates it if it
 	/// was deactivated. Then registers the appservice in memory for request

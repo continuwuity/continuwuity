@@ -22,9 +22,13 @@ use ruma::{
 
 use crate::{client, moderation};
 
+#[derive(conduwuit_macros::FromDeps)]
 pub struct Service {
+	#[from_deps(nested)]
 	services: Services,
+	#[from_deps(default)]
 	pub remote_health: SyncRwLock<HashMap<OwnedServerName, (u32, u64)>>,
+	#[from_deps(default)]
 	pub stale_destinations: SyncRwLock<HashSet<OwnedServerName>>,
 }
 
@@ -45,14 +49,6 @@ impl crate::Service for Service {
 }
 
 impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			services: crate::FromDeps::from_deps(ctx),
-			remote_health: SyncRwLock::new(HashMap::new()),
-			stale_destinations: SyncRwLock::new(HashSet::new()),
-		}))
-	}
-
 	/// Checks if a remote is "healthy". "Healthy" is defined by either:
 	///
 	/// * The remote has not been marked as having a failed request, OR

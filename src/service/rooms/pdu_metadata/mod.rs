@@ -6,7 +6,7 @@ mod tests;
 use std::{collections::HashSet, sync::Arc};
 
 use conduwuit::{
-	Event, Result, Server,
+	Event, Server,
 	matrix::{
 		PduCount, PduEvent, PduId, RawPduId,
 		event::{Relation, relation},
@@ -14,7 +14,6 @@ use conduwuit::{
 	result::LogErr,
 	utils::{IterStream, ReadyExt, stream::WidebandExt},
 };
-use conduwuit_database::Database;
 use futures::{Stream, StreamExt, future::join};
 use ruma::{
 	EventId, RoomId, UserId,
@@ -39,8 +38,11 @@ fn pdu_position(pdu_id: RawPduId) -> Option<(ShortRoomId, u64)> {
 	}
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 pub struct Service {
+	#[from_deps(nested)]
 	services: Services,
+	#[from_deps(nested)]
 	db: Data,
 }
 
@@ -55,14 +57,6 @@ struct Services {
 }
 
 impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
-		let db: Arc<Database> = ctx.get();
-		Ok(Arc::new(Self {
-			services: crate::FromDeps::from_deps(ctx),
-			db: Data::new(&db, ctx.get()),
-		}))
-	}
-
 	/// Marks the pdu at `pdu_id` as being related to another event by
 	/// `relation`. Returns `true` if the relation was created successfully.
 	///

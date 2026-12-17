@@ -4,7 +4,7 @@ use conduwuit::{
 	Result,
 	utils::{ReadyExt, stream::TryIgnore},
 };
-use database::{Database, Deserialized, Json, Map};
+use database::{Deserialized, Json, Map};
 use futures::{Stream, StreamExt};
 use ruma::{
 	CanonicalJsonObject, OwnedRoomId, OwnedUserId, RoomId, UserId,
@@ -17,9 +17,11 @@ use ruma::{
 
 use crate::globals;
 
+#[derive(conduwuit_macros::FromDeps)]
 pub(crate) struct Data {
 	roomuserid_privateread: Arc<Map>,
 	roomuserid_lastprivatereadupdate: Arc<Map>,
+	#[from_deps(nested)]
 	services: Services,
 	readreceiptid_readreceipt: Arc<Map>,
 }
@@ -32,16 +34,6 @@ struct Services {
 pub(crate) type ReceiptItem = (OwnedUserId, u64, Raw<AnySyncEphemeralRoomEvent>);
 
 impl Data {
-	pub(crate) fn new(ctx: &crate::BuildCtx) -> Arc<Self> {
-		let db: Arc<Database> = ctx.get();
-		Arc::new(Self {
-			roomuserid_privateread: db["roomuserid_privateread"].clone(),
-			roomuserid_lastprivatereadupdate: db["roomuserid_lastprivatereadupdate"].clone(),
-			readreceiptid_readreceipt: db["readreceiptid_readreceipt"].clone(),
-			services: crate::FromDeps::from_deps(ctx),
-		})
-	}
-
 	pub(super) async fn readreceipt_update(
 		&self,
 		user_id: &UserId,

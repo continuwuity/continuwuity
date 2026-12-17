@@ -4,11 +4,12 @@ use conduwuit::utils::{
 	self,
 	stream::{ReadyExt, TryIgnore},
 };
-use database::{Database, Deserialized, Json, Map};
+use database::{Deserialized, Json, Map};
 use futures::Stream;
 use ruma::OwnedUserId;
 use serde::{Deserialize, Serialize};
 
+#[derive(conduwuit_macros::FromDeps)]
 pub(super) struct Data {
 	registrationtoken_info: Arc<Map>,
 }
@@ -87,12 +88,6 @@ impl std::fmt::Display for TokenExpires {
 }
 
 impl Data {
-	pub(super) fn new(db: &Arc<Database>) -> Self {
-		Self {
-			registrationtoken_info: db["registrationtoken_info"].clone(),
-		}
-	}
-
 	/// Associate a registration token with its metadata in the database.
 	pub(super) fn save_token(&self, token: &str, info: &DatabaseTokenInfo) {
 		self.registrationtoken_info.raw_put(token, Json(info));

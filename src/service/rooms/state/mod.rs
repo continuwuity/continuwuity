@@ -33,8 +33,11 @@ use crate::{
 	sync,
 };
 
+#[derive(conduwuit_macros::FromDeps)]
 pub struct Service {
+	#[from_deps(default)]
 	pub mutex: RoomMutexMap,
+	#[from_deps(nested)]
 	services: Services,
 	db: Arc<Data>,
 }
@@ -66,14 +69,6 @@ impl crate::Service for Service {
 }
 
 impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			mutex: RoomMutexMap::new(),
-			services: crate::FromDeps::from_deps(ctx),
-			db: ctx.get(),
-		}))
-	}
-
 	/// Set the room to the given statehash and update caches.
 	pub async fn force_state(
 		&self,

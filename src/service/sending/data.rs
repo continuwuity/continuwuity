@@ -17,11 +17,13 @@ pub(super) type SendingItem = (Key, SendingEvent);
 pub(super) type QueueItem = (Key, SendingEvent);
 pub(super) type Key = Vec<u8>;
 
+#[derive(conduwuit_macros::FromDeps)]
 pub struct Data {
 	servercurrentevent_data: Arc<Map>,
 	servernameevent_data: Arc<Map>,
 	servername_educount: Arc<Map>,
 	pub(super) db: Arc<Database>,
+	#[from_deps(nested)]
 	services: Services,
 }
 
@@ -31,17 +33,6 @@ struct Services {
 }
 
 impl Data {
-	pub(crate) fn new(ctx: &crate::BuildCtx) -> Arc<Self> {
-		let db: Arc<Database> = ctx.get();
-		Arc::new(Self {
-			servercurrentevent_data: db["servercurrentevent_data"].clone(),
-			servernameevent_data: db["servernameevent_data"].clone(),
-			servername_educount: db["servername_educount"].clone(),
-			db,
-			services: crate::FromDeps::from_deps(ctx),
-		})
-	}
-
 	/// Used after we remove an appservice registration or a user deletes a push
 	/// key
 	#[tracing::instrument(skip(self), level = "debug")]

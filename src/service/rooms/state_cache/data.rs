@@ -1,10 +1,11 @@
 use std::sync::Arc;
 
 use conduwuit::utils::stream::TryIgnore;
-use database::{Database, Ignore, Interfix, Map};
+use database::{Ignore, Interfix, Map};
 use futures::{Stream, StreamExt};
 use ruma::{OwnedUserId, RoomId, UserId};
 
+#[derive(conduwuit_macros::FromDeps)]
 pub(crate) struct Data {
 	pub(super) roomid_invitedcount: Arc<Map>,
 	pub(super) roomid_inviteviaservers: Arc<Map>,
@@ -24,27 +25,6 @@ pub(crate) struct Data {
 }
 
 impl Data {
-	pub(crate) fn new(ctx: &crate::BuildCtx) -> Arc<Self> {
-		let db: Arc<Database> = ctx.get();
-		Arc::new(Self {
-			roomid_invitedcount: db["roomid_invitedcount"].clone(),
-			roomid_inviteviaservers: db["roomid_inviteviaservers"].clone(),
-			roomid_joinedcount: db["roomid_joinedcount"].clone(),
-			roomserverids: db["roomserverids"].clone(),
-			roomuserid_invitecount: db["roomuserid_invitecount"].clone(),
-			roomuserid_joined: db["roomuserid_joined"].clone(),
-			roomuserid_leftcount: db["roomuserid_leftcount"].clone(),
-			roomuserid_knockedcount: db["roomuserid_knockedcount"].clone(),
-			roomuseroncejoinedids: db["roomuseroncejoinedids"].clone(),
-			serverroomids: db["serverroomids"].clone(),
-			userroomid_invitestate: db["userroomid_invitestate"].clone(),
-			userroomid_joined: db["userroomid_joined"].clone(),
-			userroomid_leftstate: db["userroomid_leftstate"].clone(),
-			userroomid_knockedstate: db["userroomid_knockedstate"].clone(),
-			userroomid_invitesender: db["userroomid_invitesender"].clone(),
-		})
-	}
-
 	pub(crate) fn room_members<'a>(
 		&'a self,
 		room_id: &'a RoomId,

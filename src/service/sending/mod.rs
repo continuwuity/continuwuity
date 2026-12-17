@@ -166,8 +166,8 @@ impl crate::Service for Service {
 	fn unconstrained(&self) -> bool { true }
 }
 
-impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+impl crate::Build for Service {
+	fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
 		let server: Arc<Server> = ctx.get();
 		let num_senders = num_senders(&server);
 		Ok(Arc::new(Self {
@@ -178,7 +178,9 @@ impl Service {
 			workers_alive: AtomicUsize::new(0),
 		}))
 	}
+}
 
+impl Service {
 	fn spawn_sender(
 		self: &Arc<Self>,
 		senders: &mut JoinSet<Result>,

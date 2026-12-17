@@ -35,7 +35,9 @@ use crate::{
 	rooms::{self, membership::JoinConditionResult},
 };
 
+#[derive(conduwuit_macros::FromDeps)]
 pub struct Service {
+	#[from_deps(nested)]
 	services: Services,
 }
 
@@ -79,12 +81,6 @@ pub struct RoomStrippedState {
 }
 
 impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			services: crate::FromDeps::from_deps(ctx),
-		}))
-	}
-
 	/// Summarize a room for a local user, possibly by querying over federation
 	/// if we don't have the room locally.
 	pub async fn get_room_summary_for_user(

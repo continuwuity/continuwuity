@@ -53,8 +53,8 @@ impl crate::Service for Service {
 	}
 }
 
-impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+impl crate::Build for Service {
+	fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
 		let server: Arc<Server> = ctx.get();
 		let config = &server.config;
 

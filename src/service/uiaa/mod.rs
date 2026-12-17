@@ -31,8 +31,11 @@ use crate::{
 	registration_tokens, threepid, users,
 };
 
+#[derive(conduwuit_macros::FromDeps)]
 pub struct Service {
+	#[from_deps(nested)]
 	services: Services,
+	#[from_deps(default)]
 	uiaa_sessions: Mutex<HashMap<String, UiaaSession>>,
 }
 
@@ -72,15 +75,6 @@ impl FlowStatus {
 	pub fn any_available(&self) -> bool {
 		matches!(self.trusted, TrustedFlowStatus::Available)
 			|| matches!(self.untrusted, UntrustedFlowStatus::Available { .. })
-	}
-}
-
-impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			services: crate::FromDeps::from_deps(ctx),
-			uiaa_sessions: Mutex::new(HashMap::new()),
-		}))
 	}
 }
 

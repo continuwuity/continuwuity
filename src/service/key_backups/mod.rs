@@ -4,7 +4,7 @@ use conduwuit::{
 	Err, Result, err,
 	utils::stream::{ReadyExt, TryIgnore},
 };
-use database::{Database, Deserialized, Ignore, Interfix, Json, Map};
+use database::{Deserialized, Ignore, Interfix, Json, Map};
 use futures::StreamExt;
 use ruma::{
 	OwnedRoomId, OwnedUserId, RoomId, UserId,
@@ -14,11 +14,15 @@ use ruma::{
 
 use crate::globals;
 
+#[derive(conduwuit_macros::FromDeps)]
 pub struct Service {
+	#[from_deps(nested)]
 	db: Data,
+	#[from_deps(nested)]
 	services: Services,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Data {
 	backupid_algorithm: Arc<Map>,
 	backupid_etag: Arc<Map>,
@@ -31,18 +35,6 @@ struct Services {
 }
 
 impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
-		let db: Arc<Database> = ctx.get();
-		Ok(Arc::new(Self {
-			db: Data {
-				backupid_algorithm: db["backupid_algorithm"].clone(),
-				backupid_etag: db["backupid_etag"].clone(),
-				backupkeyid_backup: db["backupkeyid_backup"].clone(),
-			},
-			services: crate::FromDeps::from_deps(ctx),
-		}))
-	}
-
 	pub fn create_backup(
 		&self,
 		user_id: &UserId,

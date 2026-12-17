@@ -40,8 +40,8 @@ impl crate::Service for Service {
 	}
 }
 
-impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+impl crate::Build for Service {
+	fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
 		let server: Arc<Server> = ctx.get();
 		let transport = server
 			.config
@@ -66,7 +66,9 @@ impl Service {
 
 		Ok(Arc::new(Self { transport }))
 	}
+}
 
+impl Service {
 	/// Returns a mailer which allows email to be sent, if SMTP is configured.
 	#[must_use]
 	pub fn mailer(&self) -> Option<Mailer<'_>> {

@@ -152,19 +152,15 @@ impl crate::Service for Service {
 	}
 }
 
-impl Service {
-	#[allow(clippy::too_many_arguments)]
-	pub(crate) fn build(
-		ctx: &crate::BuildCtx,
-		receiver: Receiver<CommandInput>,
-	) -> Result<Arc<Self>> {
+impl crate::Build for Service {
+	fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
 		#[cfg(feature = "console")]
 		let server: Arc<Server> = ctx.get();
 		Ok(Arc::new_cyclic(
 			|#[cfg_attr(not(feature = "console"), allow(unused_variables))] weak| Self {
 				admin_handle: ctx.get(),
 				services: crate::FromDeps::from_deps(ctx),
-				receiver,
+				receiver: ctx.get(),
 				handle: SyncRwLock::new(None),
 				complete: SyncRwLock::new(None),
 				#[cfg(feature = "console")]
@@ -172,7 +168,9 @@ impl Service {
 			},
 		))
 	}
+}
 
+impl Service {
 	/// Sends markdown notice to the admin room as the admin user.
 	pub async fn notice(&self, body: &str) {
 		self.send_message(RoomMessageEventContent::notice_markdown(body))

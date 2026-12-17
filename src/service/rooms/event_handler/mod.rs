@@ -90,8 +90,8 @@ impl crate::Service for Service {
 	}
 }
 
-impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+impl crate::Build for Service {
+	fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
 		Ok(Arc::new_cyclic(|s| Self {
 			me: s.clone(),
 			mutex_federation: RoomMutexMap::new(),
@@ -103,7 +103,9 @@ impl Service {
 			server_shutdown: Notify::new(),
 		}))
 	}
+}
 
+impl Service {
 	/// Returns a rate-limit error if the requested event had a recent failed
 	/// pull attempt.
 	///

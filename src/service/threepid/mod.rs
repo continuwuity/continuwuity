@@ -3,7 +3,7 @@ use std::{borrow::Cow, collections::HashMap, sync::Arc};
 use conduwuit::{
 	Err, Error, Result, SyncMutex, config::OidcProfileKeyImportMode, result::FlatOk,
 };
-use database::{Database, Deserialized, Map};
+use database::{Deserialized, Map};
 use governor::{DefaultKeyedRateLimiter, Quota, RateLimiter};
 use lettre::{Address, message::Mailbox};
 use nonzero_ext::nonzero;
@@ -51,6 +51,7 @@ impl EmailRequirement {
 	pub fn may_view(&self) -> bool { !matches!(self, Self::Unavailable) }
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Data {
 	localpart_email: Arc<Map>,
 	email_localpart: Arc<Map>,
@@ -62,6 +63,18 @@ struct Services {
 	mailer: Arc<mailer::Service>,
 }
 
+impl crate::Build for Service {
+	fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+		Ok(Arc::new(Self {
+			db: crate::FromDeps::from_deps(ctx),
+			services: crate::FromDeps::from_deps(ctx),
+			sessions: SyncMutex::default(),
+			send_attempts: SyncMutex::default(),
+			ratelimiter: RateLimiter::keyed(Self::EMAIL_RATELIMIT),
+		}))
+	}
+}
+
 impl Service {
 	// Each address gets two tickets to send an email, which refill at a rate of
 	// one per ten minutes. This allows two emails to be sent at once without
@@ -70,20 +83,6 @@ impl Service {
 	const EMAIL_RATELIMIT: Quota =
 		Quota::per_minute(nonzero!(10_u32)).allow_burst(nonzero!(2_u32));
 	const VALIDATION_URL_PATH: &str = "/_continuwuity/3pid/email/validate";
-
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
-		let db: Arc<Database> = ctx.get();
-		Ok(Arc::new(Self {
-			db: Data {
-				email_localpart: db["email_localpart"].clone(),
-				localpart_email: db["localpart_email"].clone(),
-			},
-			services: crate::FromDeps::from_deps(ctx),
-			sessions: SyncMutex::default(),
-			send_attempts: SyncMutex::default(),
-			ratelimiter: RateLimiter::keyed(Self::EMAIL_RATELIMIT),
-		}))
-	}
 
 	/// Check if users are required to have an email address.
 	pub fn email_requirement(&self) -> EmailRequirement {

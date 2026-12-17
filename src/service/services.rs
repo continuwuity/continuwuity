@@ -61,75 +61,82 @@ impl Services {
 		ctx.insert(server.clone());
 		ctx.insert(db.clone());
 
+		// We must construct dependencies in a topological ordering
+		// i.e. We have to construct a service before any service that
+		// depends on it, otherwise it will panic.
+		// Try to keep this file organised!
+
 		// Layer 0 (leaf services with zero service dependencies)
-		ctx.register(config::Service::build(&ctx)?);
-		ctx.register(globals::Service::build(&ctx)?);
-		ctx.register(client::Service::build(&ctx)?);
-		ctx.register(mailer::Service::build(&ctx)?);
-		ctx.insert(rendezvous::Service::build()?);
-		ctx.insert(sync::Service::build()?);
-		ctx.insert(rooms::directory::Service::build(&ctx)?);
-		ctx.insert(rooms::lazy_loading::Service::build(&ctx)?);
-		ctx.insert(rooms::outlier::Service::build(&ctx)?);
+		ctx.build_service::<config::Service>()?;
+		ctx.build_service::<globals::Service>()?;
+		ctx.build_service::<client::Service>()?;
+		ctx.build_service::<mailer::Service>()?;
+		ctx.build::<rendezvous::Service>()?;
+		ctx.build::<sync::Service>()?;
+		ctx.build::<rooms::directory::Service>()?;
+		ctx.build::<rooms::lazy_loading::Service>()?;
+		ctx.build::<rooms::outlier::Service>()?;
 
 		// Layer 1 (depend only on Layer 0 / earlier Layer 1)
-		ctx.insert(rooms::short::Service::build(&ctx)?);
-		ctx.insert(rooms::metadata::Service::build(&ctx)?);
-		ctx.register(rooms::state_compressor::Service::build(&ctx)?);
-		ctx.insert(rooms::timeline::Data::new(&ctx));
-		ctx.insert(rooms::auth_chain::Service::build(&ctx)?);
-		ctx.insert(rooms::user::Service::build(&ctx)?);
-		ctx.insert(account_data::Service::build(&ctx)?);
-		ctx.insert(users::Data::new(&ctx));
-		ctx.insert(oauth::Data::new(&ctx));
-		ctx.insert(sending::Data::new(&ctx));
+		ctx.build::<rooms::short::Service>()?;
+		ctx.build::<rooms::metadata::Service>()?;
+		ctx.build_service::<rooms::state_compressor::Service>()?;
+		ctx.build::<rooms::timeline::Data>()?;
+		ctx.build::<rooms::auth_chain::Service>()?;
+		ctx.build::<rooms::user::Service>()?;
+		ctx.build::<account_data::Service>()?;
+		ctx.build::<users::Data>()?;
+		ctx.build::<oauth::Data>()?;
+		ctx.build::<sending::Data>()?;
 		ctx.insert(appservice::Registry::new());
-		ctx.insert(rooms::read_receipt::Data::new(&ctx));
-		ctx.insert(rooms::alias::Data::new(&ctx));
-		ctx.insert(rooms::state::Data::new(&ctx));
-		ctx.insert(rooms::state_cache::Data::new(&ctx));
-		ctx.insert(rooms::threads::Data::new(&ctx));
-		ctx.insert(moderation::Service::build(&ctx)?);
-		ctx.insert(antispam::Service::build(&ctx)?);
-		ctx.insert(key_backups::Service::build(&ctx)?);
-		ctx.insert(threepid::Service::build(&ctx)?);
-		ctx.register(transactions::Service::build(&ctx)?);
+		ctx.build::<rooms::read_receipt::Data>()?;
+		ctx.build::<rooms::alias::Data>()?;
+		ctx.build::<rooms::state::Data>()?;
+		ctx.build::<rooms::state_cache::Data>()?;
+		ctx.build::<rooms::threads::Data>()?;
+		ctx.build::<moderation::Service>()?;
+		ctx.build::<antispam::Service>()?;
+		ctx.build::<key_backups::Service>()?;
+		ctx.build::<threepid::Service>()?;
+		ctx.build_service::<transactions::Service>()?;
 
 		let (keypair, verify_keys) = server_keys::keypair::init(&db)?;
 		ctx.insert(keypair);
-		ctx.register(federation::Service::build(&ctx)?);
-		ctx.register(server_keys::Service::build(&ctx, verify_keys)?);
+		ctx.insert(verify_keys);
+		ctx.build_service::<federation::Service>()?;
+		ctx.build_service::<server_keys::Service>()?;
 
-		ctx.register(media::Service::build(&ctx)?);
-		ctx.insert(rooms::state_accessor::Service::build(&ctx)?);
-		ctx.insert(rooms::state_cache::Service::build(&ctx)?);
-		ctx.insert(rooms::pdu_metadata::Service::build(&ctx)?);
-		ctx.register(rooms::state::Service::build(&ctx)?);
-		ctx.insert(pusher::Service::build(&ctx)?);
-		ctx.insert(rooms::threads::Service::build(&ctx)?);
-		ctx.insert(rooms::search::Service::build(&ctx)?);
-		ctx.register(sending::Service::build(&ctx)?);
-		ctx.insert(rooms::read_receipt::Service::build(&ctx)?);
-		ctx.register(presence::Service::build(&ctx)?);
+		ctx.build_service::<media::Service>()?;
+		ctx.build::<rooms::state_accessor::Service>()?;
+		ctx.build::<rooms::state_cache::Service>()?;
+		ctx.build::<rooms::pdu_metadata::Service>()?;
+		ctx.build_service::<rooms::state::Service>()?;
+		ctx.build::<pusher::Service>()?;
+		ctx.build::<rooms::threads::Service>()?;
+		ctx.build::<rooms::search::Service>()?;
+		ctx.build_service::<sending::Service>()?;
+		ctx.build::<rooms::read_receipt::Service>()?;
+		ctx.build_service::<presence::Service>()?;
 		let (admin_handle, admin_receiver) = admin::Handle::new(&ctx);
 		ctx.insert(admin_handle);
-		ctx.insert(rooms::alias::Service::build(&ctx)?);
-		ctx.register(rooms::timeline::Service::build(&ctx)?);
-		ctx.register(rooms::event_handler::Service::build(&ctx)?);
-		ctx.insert(rooms::membership::Service::build(&ctx)?);
-		ctx.register(rooms::delayed_events::Service::build(&ctx)?);
-		ctx.register(admin::Service::build(&ctx, admin_receiver)?);
-		ctx.register(firstrun::Service::build(&ctx)?);
-		ctx.insert(registration_tokens::Service::build(&ctx)?);
-		ctx.insert(users::Service::build(&ctx)?);
-		ctx.register(appservice::Service::build(&ctx)?);
-		ctx.insert(oauth::Service::build(&ctx)?);
-		ctx.register(announcements::Service::build(&ctx)?);
-		ctx.register(emergency::Service::build(&ctx)?);
-		ctx.register(oidc::Service::build(&ctx)?);
-		ctx.insert(uiaa::Service::build(&ctx)?);
-		ctx.insert(rooms::summary::Service::build(&ctx)?);
-		ctx.insert(rooms::typing::Service::build(&ctx)?);
+		ctx.insert(admin_receiver);
+		ctx.build::<rooms::alias::Service>()?;
+		ctx.build_service::<rooms::timeline::Service>()?;
+		ctx.build_service::<rooms::event_handler::Service>()?;
+		ctx.build::<rooms::membership::Service>()?;
+		ctx.build_service::<rooms::delayed_events::Service>()?;
+		ctx.build_service::<admin::Service>()?;
+		ctx.build_service::<firstrun::Service>()?;
+		ctx.build::<registration_tokens::Service>()?;
+		ctx.build::<users::Service>()?;
+		ctx.build_service::<appservice::Service>()?;
+		ctx.build::<oauth::Service>()?;
+		ctx.build_service::<announcements::Service>()?;
+		ctx.build_service::<emergency::Service>()?;
+		ctx.build_service::<oidc::Service>()?;
+		ctx.build::<uiaa::Service>()?;
+		ctx.build::<rooms::summary::Service>()?;
+		ctx.build::<rooms::typing::Service>()?;
 
 		let services = Arc::new(Self {
 			firstrun: ctx.get(),

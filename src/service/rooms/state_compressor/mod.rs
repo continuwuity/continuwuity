@@ -12,7 +12,7 @@ use conduwuit::{
 	at, checked, err, expected, utils,
 	utils::{bytes, math::usize_from_f64, stream::IterStream},
 };
-use database::{Database, Deserialized, Map};
+use database::{Deserialized, Map};
 use futures::{Stream, StreamExt};
 use lru_cache::LruCache;
 use ruma::{EventId, RoomId};
@@ -34,6 +34,7 @@ struct Services {
 	short: Arc<rooms::short::Service>,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Data {
 	shortstatehash_statediff: Arc<Map>,
 	roomid_shortstatehash: Arc<Map>,
@@ -99,23 +100,21 @@ impl crate::Service for Service {
 	async fn clear_cache(&self) { self.stateinfo_cache.lock().clear(); }
 }
 
-impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+impl crate::Build for Service {
+	fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
 		let server: Arc<Server> = ctx.get();
-		let db: Arc<Database> = ctx.get();
 		let config = &server.config;
 		let cache_capacity =
 			f64::from(config.stateinfo_cache_capacity) * config.cache_capacity_modifier;
 		Ok(Arc::new(Self {
 			stateinfo_cache: LruCache::new(usize_from_f64(cache_capacity)?).into(),
-			db: Data {
-				shortstatehash_statediff: db["shortstatehash_statediff"].clone(),
-				roomid_shortstatehash: db["roomid_shortstatehash"].clone(),
-			},
+			db: crate::FromDeps::from_deps(ctx),
 			services: crate::FromDeps::from_deps(ctx),
 		}))
 	}
+}
 
+impl Service {
 	/// Returns a stack with info on shortstatehash, full state, added diff and
 	/// removed diff for the selected shortstatehash and each parent layer.
 	pub async fn load_shortstatehash_info(

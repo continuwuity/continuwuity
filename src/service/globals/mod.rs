@@ -42,8 +42,8 @@ impl crate::Service for Service {
 	async fn clear_cache(&self) { self.bad_event_ratelimiter.write().clear(); }
 }
 
-impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+impl crate::Build for Service {
+	fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
 		let server: Arc<Server> = ctx.get();
 		let db: Arc<Database> = ctx.get();
 		let db = Data::new(&db);
@@ -72,7 +72,9 @@ impl Service {
 			turn_secret,
 		}))
 	}
+}
 
+impl Service {
 	#[inline]
 	pub fn next_count(&self) -> Result<u64> { self.db.next_count() }
 

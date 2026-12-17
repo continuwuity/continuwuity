@@ -10,7 +10,7 @@ use std::{
 
 use async_trait::async_trait;
 use conduwuit::{Error, Result, SyncRwLock, debug_warn, warn};
-use database::{Database, Handle, Map};
+use database::{Handle, Map};
 use ruma::{
 	DeviceId, OwnedServerName, OwnedTransactionId, TransactionId, UserId,
 	api::{
@@ -84,10 +84,15 @@ pub enum FederationTxnState {
 	},
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 pub struct Service {
+	#[from_deps(nested)]
 	services: Services,
+	#[from_deps(nested)]
 	db: Data,
+	#[from_deps(default)]
 	federation_txn_state: Arc<SyncRwLock<HashMap<TxnKey, TxnState>>>,
+	#[from_deps(default)]
 	last_cleanup: AtomicU64,
 }
 
@@ -96,6 +101,7 @@ struct Services {
 	config: Arc<config::Service>,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Data {
 	userdevicetxnid_response: Arc<Map>,
 }
@@ -110,18 +116,6 @@ impl crate::Service for Service {
 }
 
 impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
-		let db: Arc<Database> = ctx.get();
-		Ok(Arc::new(Self {
-			services: crate::FromDeps::from_deps(ctx),
-			db: Data {
-				userdevicetxnid_response: db["userdevicetxnid_response"].clone(),
-			},
-			federation_txn_state: Arc::new(SyncRwLock::new(HashMap::new())),
-			last_cleanup: AtomicU64::new(0),
-		}))
-	}
-
 	/// Returns the count of currently active (in-progress) transactions.
 	#[must_use]
 	pub fn txn_active_handle_count(&self) -> usize {

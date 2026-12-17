@@ -4,7 +4,7 @@ use conduwuit::{
 	Err, Result, err,
 	utils::{MutexMap, ReadyExt, result::LogErr, stream::TryIgnore},
 };
-use database::{Database, Deserialized, Handle, Ignore, Json, Map};
+use database::{Deserialized, Handle, Ignore, Json, Map};
 use futures::{Stream, StreamExt, TryFutureExt};
 use ruma::{
 	OwnedRoomId, OwnedUserId, RoomId, UserId,
@@ -24,12 +24,17 @@ pub enum AnyRawAccountDataEvent {
 	Global(Raw<AnyGlobalAccountDataEvent>),
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 pub struct Service {
+	#[from_deps(nested)]
 	services: Services,
+	#[from_deps(nested)]
 	db: Data,
+	#[from_deps(default)]
 	update_mutex: MutexMap<OwnedUserId, ()>,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Data {
 	roomuserdataid_accountdata: Arc<Map>,
 	roomusertype_roomuserdataid: Arc<Map>,
@@ -39,20 +44,6 @@ struct Data {
 struct Services {
 	globals: Arc<globals::Service>,
 	sync: Arc<sync::Service>,
-}
-
-impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
-		let db: Arc<Database> = ctx.get();
-		Ok(Arc::new(Self {
-			services: crate::FromDeps::from_deps(ctx),
-			db: Data {
-				roomuserdataid_accountdata: db["roomuserdataid_accountdata"].clone(),
-				roomusertype_roomuserdataid: db["roomusertype_roomuserdataid"].clone(),
-			},
-			update_mutex: MutexMap::new(),
-		}))
-	}
 }
 
 impl Service {

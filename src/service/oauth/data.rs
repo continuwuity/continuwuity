@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use conduwuit::{info, utils::MutexMap};
-use database::{Database, Deserialized, Map};
+use database::{Deserialized, Map};
 use ruma::{DeviceId, OwnedDeviceId, OwnedUserId, UserId};
 
 use super::SessionInfo;
@@ -15,24 +15,16 @@ impl From<&(&UserId, &DeviceId)> for SessionLockKey {
 	}
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 pub(crate) struct Data {
 	pub(super) clientid_clientmetadata: Arc<Map>,
 	pub(super) userdeviceid_oauthsessioninfo: Arc<Map>,
 	pub(super) refreshtoken_refreshtokeninfo: Arc<Map>,
+	#[from_deps(default)]
 	pub(super) session_mutex: MutexMap<SessionLockKey, ()>,
 }
 
 impl Data {
-	pub(crate) fn new(ctx: &crate::BuildCtx) -> Arc<Self> {
-		let db: Arc<Database> = ctx.get();
-		Arc::new(Self {
-			clientid_clientmetadata: db["clientid_clientmetadata"].clone(),
-			userdeviceid_oauthsessioninfo: db["userdeviceid_oauthsessioninfo"].clone(),
-			refreshtoken_refreshtokeninfo: db["refreshtoken_refreshtokeninfo"].clone(),
-			session_mutex: MutexMap::new(),
-		})
-	}
-
 	pub(crate) async fn get_session_info_for_device(
 		&self,
 		user_id: &UserId,

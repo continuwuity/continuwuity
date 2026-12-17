@@ -1,11 +1,12 @@
 use std::sync::Arc;
 
 use conduwuit_core::Result;
-use conduwuit_database::{Database, Deserialized, Map};
+use conduwuit_database::{Deserialized, Map};
 use ruma::RoomId;
 
 use crate::rooms::short::{ShortEventId, ShortStateHash};
 
+#[derive(conduwuit_macros::FromDeps)]
 pub(crate) struct Data {
 	pub(super) shorteventid_shortstatehash: Arc<Map>,
 	pub(super) roomid_shortstatehash: Arc<Map>,
@@ -13,15 +14,6 @@ pub(crate) struct Data {
 }
 
 impl Data {
-	pub(crate) fn new(ctx: &crate::BuildCtx) -> Arc<Self> {
-		let db: Arc<Database> = ctx.get();
-		Arc::new(Self {
-			shorteventid_shortstatehash: db["shorteventid_shortstatehash"].clone(),
-			roomid_shortstatehash: db["roomid_shortstatehash"].clone(),
-			roomid_pduleaves: db["roomid_pduleaves"].clone(),
-		})
-	}
-
 	pub(crate) async fn get_room_shortstatehash(
 		&self,
 		room_id: &RoomId,

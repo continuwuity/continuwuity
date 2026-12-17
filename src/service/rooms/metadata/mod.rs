@@ -1,17 +1,21 @@
 use std::sync::Arc;
 
-use conduwuit::{Result, utils::stream::TryIgnore};
-use database::{Database, Deserialized, Map};
+use conduwuit::utils::stream::TryIgnore;
+use database::{Deserialized, Map};
 use futures::{Stream, StreamExt};
 use ruma::{OwnedRoomId, RoomId, UInt, uint};
 
 use crate::rooms;
 
+#[derive(conduwuit_macros::FromDeps)]
 pub struct Service {
+	#[from_deps(nested)]
 	db: Data,
+	#[from_deps(nested)]
 	services: Services,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Data {
 	disabledroomids: Arc<Map>,
 	bannedroomids: Arc<Map>,
@@ -26,20 +30,6 @@ struct Services {
 }
 
 impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
-		let db: Arc<Database> = ctx.get();
-		Ok(Arc::new(Self {
-			db: Data {
-				disabledroomids: db["disabledroomids"].clone(),
-				bannedroomids: db["bannedroomids"].clone(),
-				roomid_shortroomid: db["roomid_shortroomid"].clone(),
-				pduid_pdu: db["pduid_pdu"].clone(),
-				roomid_mindepth: db["roomid_mindepth"].clone(),
-			},
-			services: crate::FromDeps::from_deps(ctx),
-		}))
-	}
-
 	/// Checks if a room exists by checking if there are any PDUs in that room.
 	/// If the short room ID is not found or there are no PDUs in the room, it
 	/// does not exist.

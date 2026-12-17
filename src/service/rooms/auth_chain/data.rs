@@ -1,7 +1,7 @@
 use std::{mem::size_of, sync::Arc};
 
 use conduwuit::{Err, Result, Server, SyncMutex, err, utils, utils::math::usize_from_f64};
-use database::{Database, Map};
+use database::Map;
 use lru_cache::LruCache;
 
 use crate::rooms::short::ShortEventId;
@@ -11,18 +11,21 @@ pub(super) struct Data {
 	pub(super) auth_chain_cache: SyncMutex<LruCache<Vec<u64>, Arc<[ShortEventId]>>>,
 }
 
-impl Data {
-	pub(super) fn new(server: &Arc<Server>, db: &Arc<Database>) -> Self {
+impl crate::FromDeps for Data {
+	fn from_deps(ctx: &crate::BuildCtx) -> Self {
+		let server: Arc<Server> = ctx.get();
 		let config = &server.config;
 		let cache_size = f64::from(config.auth_chain_cache_capacity);
 		let cache_size = usize_from_f64(cache_size * config.cache_capacity_modifier)
 			.expect("valid cache size");
 		Self {
-			shorteventid_authchain: db["shorteventid_authchain"].clone(),
+			shorteventid_authchain: ctx.map("shorteventid_authchain"),
 			auth_chain_cache: SyncMutex::new(LruCache::new(cache_size)),
 		}
 	}
+}
 
+impl Data {
 	pub(super) async fn get_cached_eventid_authchain(
 		&self,
 		key: &[u64],

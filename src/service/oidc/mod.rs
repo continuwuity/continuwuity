@@ -6,7 +6,7 @@ use conduwuit::{
 	config::{OidcConfig, OidcProfileKeyImportMode},
 	debug, err, error, info, warn,
 };
-use database::{Database, Deserialized, Map};
+use database::{Deserialized, Map};
 use lettre::Address;
 use openidconnect::{
 	AdditionalClaims, AuthorizationCode, ClaimsVerificationError, ClientSecret, CsrfToken,
@@ -45,6 +45,7 @@ pub struct Service {
 	client: Option<OidcClient>,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Data {
 	openidsubject_localpart: Arc<Map>,
 	openidsubjectprofilefield_url: Arc<Map>,
@@ -145,25 +146,14 @@ impl crate::Service for Service {
 	}
 }
 
-impl Service {
-	// Profile keys that will be treated as image URLs and imported
-	// into the media repository. Keep this synced with the list in the
-	// doc comment for `profile_key_map` in the config.
-	const IMAGE_PROFILE_KEYS: &[&str] = &["avatar_url", "chat.commet.profile_banner"];
-	const SERVER_MISCONFIGURED: &str =
-		"Identity server is misconfigured. Contact your homeserver's administrator.";
-
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+impl crate::Build for Service {
+	fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
 		let server: Arc<Server> = ctx.get();
-		let db: Arc<Database> = ctx.get();
 		let client: Arc<client::Service> = ctx.get();
 		Ok(Arc::new(Self {
 			services: crate::FromDeps::from_deps(ctx),
 			runtime: server.runtime().clone(),
-			db: Data {
-				openidsubject_localpart: db["openidsubject_localpart"].clone(),
-				openidsubjectprofilefield_url: db["openidsubjectprofilefield_url"].clone(),
-			},
+			db: crate::FromDeps::from_deps(ctx),
 			client: server.config.oauth.oidc.as_ref().map(|cfg| -> Result<OidcClient> {
 				Ok(OidcClient {
 					config: cfg.clone(),
@@ -195,6 +185,15 @@ impl Service {
 			.transpose()?,
 		}))
 	}
+}
+
+impl Service {
+	// Profile keys that will be treated as image URLs and imported
+	// into the media repository. Keep this synced with the list in the
+	// doc comment for `profile_key_map` in the config.
+	const IMAGE_PROFILE_KEYS: &[&str] = &["avatar_url", "chat.commet.profile_banner"];
+	const SERVER_MISCONFIGURED: &str =
+		"Identity server is misconfigured. Contact your homeserver's administrator.";
 
 	pub fn enabled(&self) -> bool { self.client.is_some() }
 

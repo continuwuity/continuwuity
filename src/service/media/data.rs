@@ -4,13 +4,14 @@ use conduwuit::{
 	Err, Result, debug, debug_info, err,
 	utils::{ReadyExt, str_from_bytes, stream::TryIgnore, string_from_bytes},
 };
-use database::{Database, Interfix, Map};
+use database::{Interfix, Map};
 use futures::StreamExt;
 use ruma::{OwnedMxcUri, OwnedUserId, UserId, http_headers::ContentDisposition};
 
 use super::{preview::UrlPreviewData, thumbnail::Dim};
 use crate::media::mxc::Mxc;
 
+#[derive(conduwuit_macros::FromDeps)]
 pub(crate) struct Data {
 	mediaid_file: Arc<Map>,
 	mediaid_user: Arc<Map>,
@@ -25,14 +26,6 @@ pub(super) struct Metadata {
 }
 
 impl Data {
-	pub(super) fn new(db: &Arc<Database>) -> Self {
-		Self {
-			mediaid_file: db["mediaid_file"].clone(),
-			mediaid_user: db["mediaid_user"].clone(),
-			url_previews: db["url_previews"].clone(),
-		}
-	}
-
 	pub(super) fn create_file_metadata(
 		&self,
 		mxc: &Mxc<'_>,

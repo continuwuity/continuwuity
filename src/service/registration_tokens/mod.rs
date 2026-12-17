@@ -5,7 +5,6 @@ use std::{future::ready, pin::Pin, sync::Arc};
 use conduwuit::{Err, Result, Server, err, utils};
 use data::Data;
 pub use data::{DatabaseTokenInfo, TokenExpires};
-use database::Database;
 use futures::{
 	Stream, StreamExt,
 	stream::{iter, once},
@@ -72,12 +71,9 @@ impl std::fmt::Display for ValidTokenSource {
 	}
 }
 
-impl Service {
-	const RANDOM_TOKEN_LENGTH: usize = 16;
-
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+impl crate::Build for Service {
+	fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
 		let server: Arc<Server> = ctx.get();
-		let db: Arc<Database> = ctx.get();
 		let registration_tokens_from_file = server
 			.config
 			.registration_token_file
@@ -98,11 +94,15 @@ impl Service {
 			})?;
 
 		Ok(Arc::new(Self {
-			db: Data::new(&db),
+			db: crate::FromDeps::from_deps(ctx),
 			services: crate::FromDeps::from_deps(ctx),
 			registration_tokens_from_file,
 		}))
 	}
+}
+
+impl Service {
+	const RANDOM_TOKEN_LENGTH: usize = 16;
 
 	/// Generate a random string suitable to be used as a registration token.
 	#[must_use]

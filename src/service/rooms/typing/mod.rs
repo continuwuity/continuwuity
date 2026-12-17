@@ -17,12 +17,16 @@ use ruma::{
 
 use crate::{globals, rooms, sending, sending::EduBuf, sync, users};
 
+#[derive(conduwuit_macros::FromDeps)]
 pub struct Service {
 	server: Arc<Server>,
+	#[from_deps(nested)]
 	services: Services,
 	/// u64 is unix timestamp of timeout
+	#[from_deps(default)]
 	pub typing: SyncRwLock<BTreeMap<OwnedRoomId, BTreeMap<OwnedUserId, u64>>>,
 	/// timestamp of the last change to typing users
+	#[from_deps(default)]
 	pub last_typing_update: SyncRwLock<BTreeMap<OwnedRoomId, u64>>,
 }
 
@@ -36,15 +40,6 @@ struct Services {
 }
 
 impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			server: ctx.get(),
-			services: crate::FromDeps::from_deps(ctx),
-			typing: SyncRwLock::new(BTreeMap::new()),
-			last_typing_update: SyncRwLock::new(BTreeMap::new()),
-		}))
-	}
-
 	/// Sets a user as typing until the timeout timestamp is reached or
 	/// roomtyping_remove is called.
 	pub async fn typing_add(

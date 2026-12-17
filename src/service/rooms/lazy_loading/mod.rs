@@ -10,10 +10,13 @@ use database::{Database, Deserialized, Handle, Interfix, Map, Qry};
 use futures::{Stream, StreamExt, pin_mut};
 use ruma::{DeviceId, OwnedUserId, RoomId, UserId, api::client::filter::LazyLoadOptions};
 
+#[derive(conduwuit_macros::FromDeps)]
 pub struct Service {
+	#[from_deps(nested)]
 	db: Data,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Data {
 	lazyloadedids: Arc<Map>,
 	db: Arc<Database>,
@@ -43,16 +46,6 @@ pub type MemberSet = HashSet<OwnedUserId>;
 type Key<'a> = (&'a UserId, Option<&'a DeviceId>, &'a RoomId, &'a UserId);
 
 impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
-		let db: Arc<Database> = ctx.get();
-		Ok(Arc::new(Self {
-			db: Data {
-				lazyloadedids: db["lazyloadedids"].clone(),
-				db,
-			},
-		}))
-	}
-
 	/// Resets the lazy loading context.
 	pub async fn reset(&self, ctx: &Context<'_>) {
 		let prefix = (ctx.user_id, ctx.device_id, ctx.room_id, Interfix);

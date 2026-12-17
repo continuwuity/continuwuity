@@ -8,22 +8,24 @@ use std::{
 };
 
 use conduwuit::{
-	Err, Result, Server, at, debug, debug_error, trace,
+	Err, Result, at, debug, debug_error, trace,
 	utils::{
 		IterStream,
 		stream::{ReadyExt, TryBroadbandExt},
 	},
 	validated,
 };
-use database::Database;
 use futures::{FutureExt, Stream, StreamExt, TryFutureExt, TryStreamExt};
 use ruma::{EventId, OwnedEventId, RoomId};
 
 use self::data::Data;
 use crate::{rooms, rooms::short::ShortEventId};
 
+#[derive(conduwuit_macros::FromDeps)]
 pub struct Service {
+	#[from_deps(nested)]
 	services: Services,
+	#[from_deps(nested)]
 	db: Data,
 }
 
@@ -36,15 +38,6 @@ struct Services {
 type Bucket<'a> = BTreeSet<(u64, &'a EventId)>;
 
 impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
-		let server: Arc<Server> = ctx.get();
-		let db: Arc<Database> = ctx.get();
-		Ok(Arc::new(Self {
-			services: crate::FromDeps::from_deps(ctx),
-			db: Data::new(&server, &db),
-		}))
-	}
-
 	pub fn event_ids_iter<'a, I>(
 		&'a self,
 		room_id: &'a RoomId,

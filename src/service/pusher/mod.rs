@@ -70,6 +70,7 @@ struct Services {
 	sending: Arc<sending::Data>,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Data {
 	senderkey_pusher: Arc<Map>,
 	senderkey_webpushbackoff: Arc<Map>,
@@ -77,25 +78,22 @@ struct Data {
 	pushkey_deviceid: Arc<Map>,
 }
 
-impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+impl crate::Build for Service {
+	fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
 		let server: Arc<Server> = ctx.get();
 		let db: Arc<Database> = ctx.get();
 		let vapid = Vapid::init(&db, server.config.webpush_vapid_contact().to_string())?;
 
 		Ok(Arc::new_cyclic(|me| Self {
-			db: Data {
-				senderkey_pusher: db["senderkey_pusher"].clone(),
-				senderkey_webpushbackoff: db["senderkey_webpushbackoff"].clone(),
-				senderkey_webpushstate: db["senderkey_webpushstate"].clone(),
-				pushkey_deviceid: db["pushkey_deviceid"].clone(),
-			},
+			db: crate::FromDeps::from_deps(ctx),
 			services: crate::FromDeps::from_deps(ctx),
 			me: me.clone(),
 			vapid,
 		}))
 	}
+}
 
+impl Service {
 	pub async fn set_pusher(
 		&self,
 		sender: &UserId,

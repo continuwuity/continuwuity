@@ -21,6 +21,7 @@ use serde_json::value::RawValue as RawJsonValue;
 use super::{PduId, RawPduId};
 use crate::{rooms, rooms::short::ShortRoomId};
 
+#[derive(conduwuit_macros::FromDeps)]
 pub(crate) struct Data {
 	eventid_outlierpdu: Arc<Map>,
 	eventid_pduid: Arc<Map>,
@@ -31,6 +32,7 @@ pub(crate) struct Data {
 	userroomid_highlightcount: Arc<Map>,
 	userroomid_notificationcount: Arc<Map>,
 	pub(super) db: Arc<Database>,
+	#[from_deps(nested)]
 	services: Services,
 }
 
@@ -48,22 +50,6 @@ pub(super) struct UnredactedContent {
 }
 
 impl Data {
-	pub(crate) fn new(ctx: &crate::BuildCtx) -> Arc<Self> {
-		let db: Arc<Database> = ctx.get();
-		Arc::new(Self {
-			eventid_outlierpdu: db["eventid_outlierpdu"].clone(),
-			eventid_pduid: db["eventid_pduid"].clone(),
-			pduid_pdu: db["pduid_pdu"].clone(),
-			pduid_unredactedcontent: db["pduid_unredactedcontent"].clone(),
-			roomid_lasttimelinecount: db["roomid_lasttimelinecount"].clone(),
-			roomts_pduid: db["roomts_pduid"].clone(),
-			userroomid_highlightcount: db["userroomid_highlightcount"].clone(),
-			userroomid_notificationcount: db["userroomid_notificationcount"].clone(),
-			db,
-			services: crate::FromDeps::from_deps(ctx),
-		})
-	}
-
 	#[inline]
 	pub(crate) async fn last_timeline_count(&self, room_id: &RoomId) -> Result<PduCount> {
 		let pdus_rev = self.pdus_rev(room_id, PduCount::max());

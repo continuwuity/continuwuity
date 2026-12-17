@@ -48,7 +48,9 @@ impl HashedPassword {
 	}
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 pub struct Service {
+	#[from_deps(nested)]
 	services: Services,
 	db: Arc<Data>,
 }
@@ -72,15 +74,6 @@ struct Services {
 	sync: Arc<sync::Service>,
 	threepid: Arc<threepid::Service>,
 	timeline: Arc<rooms::timeline::Service>,
-}
-
-impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			services: crate::FromDeps::from_deps(ctx),
-			db: ctx.get(),
-		}))
-	}
 }
 
 pub fn parse_master_key(

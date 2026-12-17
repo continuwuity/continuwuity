@@ -19,7 +19,7 @@ use conduwuit::{
 		stream::{ReadyExt, TryIgnore},
 	},
 };
-use database::{Database, Deserialized, Ignore, Interfix, Json, Map};
+use database::{Deserialized, Ignore, Interfix, Json, Map};
 use futures::StreamExt;
 use http::StatusCode;
 use loole::Sender;
@@ -49,6 +49,7 @@ const DELAY_ID_LENGTH: usize = 32;
 const FINALIZED_RETENTION: Duration = Duration::from_hours(7 * 24);
 const MAX_FINALIZED_PER_USER: usize = 1000;
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Data {
 	delayid_scheduleddelayedevent: Arc<Map>,
 	delayid_finalizeddelayedevent: Arc<Map>,
@@ -93,19 +94,13 @@ impl crate::Service for Service {
 	}
 }
 
-impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
-		let db: Arc<Database> = ctx.get();
+impl crate::Build for Service {
+	fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
 		let (sender, receiver) = loole::unbounded();
 		let (interrupt_sender, interrupt_receiver) = loole::bounded(1);
 
 		Ok(Arc::new(Self {
-			db: Data {
-				delayid_scheduleddelayedevent: db["delayid_scheduleddelayedevent"].clone(),
-				delayid_finalizeddelayedevent: db["delayid_finalizeddelayedevent"].clone(),
-				useriddelayid: db["useriddelayid"].clone(),
-				useridfinalizedtsdelayid: db["useridfinalizedtsdelayid"].clone(),
-			},
+			db: crate::FromDeps::from_deps(ctx),
 			services: crate::FromDeps::from_deps(ctx),
 			event_locks: MutexMap::new(),
 			transaction_locks: MutexMap::new(),

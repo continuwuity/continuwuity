@@ -1,28 +1,22 @@
 use std::sync::Arc;
 
-use conduwuit::{Result, utils::stream::TryIgnore};
-use database::{Database, Map};
+use conduwuit::utils::stream::TryIgnore;
+use database::Map;
 use futures::Stream;
 use ruma::{OwnedRoomId, RoomId, api::client::room::Visibility};
 
+#[derive(conduwuit_macros::FromDeps)]
 pub struct Service {
+	#[from_deps(nested)]
 	db: Data,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Data {
 	publicroomids: Arc<Map>,
 }
 
 impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
-		let db: Arc<Database> = ctx.get();
-		Ok(Arc::new(Self {
-			db: Data {
-				publicroomids: db["publicroomids"].clone(),
-			},
-		}))
-	}
-
 	/// Marks a room as public, adding it to the room directory. Has no relation
 	/// to the join rule.
 	pub fn set_public(&self, room_id: &RoomId) { self.db.publicroomids.insert(room_id, []); }

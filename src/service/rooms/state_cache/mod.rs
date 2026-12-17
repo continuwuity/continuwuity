@@ -27,8 +27,11 @@ use ruma::{
 pub(crate) use self::data::Data;
 use crate::{account_data, appservice::RegistrationInfo, config, globals, rooms, users};
 
+#[derive(conduwuit_macros::FromDeps)]
 pub struct Service {
+	#[from_deps(default)]
 	appservice_in_room_cache: AppServiceInRoomCache,
+	#[from_deps(nested)]
 	services: Services,
 	db: Arc<Data>,
 }
@@ -47,14 +50,6 @@ type AppServiceInRoomCache = SyncRwLock<HashMap<OwnedRoomId, HashMap<String, boo
 type StrippedStateEventItem = (OwnedRoomId, Vec<Raw<AnyStrippedStateEvent>>);
 
 impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			appservice_in_room_cache: SyncRwLock::new(HashMap::new()),
-			services: crate::FromDeps::from_deps(ctx),
-			db: ctx.get(),
-		}))
-	}
-
 	/// Checks if an appservice (or any user in its claimed namespace) is in the
 	/// target room.
 	pub async fn appservice_in_room(

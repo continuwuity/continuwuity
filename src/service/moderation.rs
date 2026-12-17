@@ -1,11 +1,12 @@
 use std::sync::Arc;
 
-use conduwuit::Result;
 use ruma::ServerName;
 
 use crate::config;
 
+#[derive(conduwuit_macros::FromDeps)]
 pub struct Service {
+	#[from_deps(nested)]
 	services: Services,
 }
 
@@ -16,12 +17,6 @@ struct Services {
 }
 
 impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			services: crate::FromDeps::from_deps(ctx),
-		}))
-	}
-
 	/// Returns true if the remote server is *ignored*. Ignored server names are
 	/// still permitted in federation, but should not have their events sent to
 	/// local users.

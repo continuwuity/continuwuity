@@ -46,10 +46,14 @@ struct ExtractBody {
 	body: Option<String>,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 pub struct Service {
+	#[from_deps(default)]
 	interrupt: Notify,
+	#[from_deps(nested)]
 	services: Services,
 	db: Arc<Data>,
+	#[from_deps(default)]
 	pub mutex_insert: RoomMutexMap,
 }
 
@@ -121,15 +125,6 @@ impl crate::Service for Service {
 }
 
 impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			services: crate::FromDeps::from_deps(ctx),
-			db: ctx.get(),
-			mutex_insert: RoomMutexMap::new(),
-			interrupt: Notify::new(),
-		}))
-	}
-
 	pub(crate) async fn prepend_backfill_pdu(
 		&self,
 		room_id: &RoomId,

@@ -11,7 +11,7 @@ use conduwuit::{
 		stream::{TryIgnore, WidebandExt},
 	},
 };
-use database::{Database, Map, keyval::Val};
+use database::{Map, keyval::Val};
 use futures::{Stream, StreamExt};
 use ruma::{RoomId, UserId, api::client::search::search_events::v3::Criteria};
 
@@ -23,11 +23,15 @@ use crate::{
 	},
 };
 
+#[derive(conduwuit_macros::FromDeps)]
 pub struct Service {
+	#[from_deps(nested)]
 	db: Data,
+	#[from_deps(nested)]
 	services: Services,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Data {
 	tokenids: Arc<Map>,
 }
@@ -56,14 +60,6 @@ const TOKEN_ID_MAX_LEN: usize =
 const WORD_MAX_LEN: usize = 50;
 
 impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
-		let db: Arc<Database> = ctx.get();
-		Ok(Arc::new(Self {
-			db: Data { tokenids: db["tokenids"].clone() },
-			services: crate::FromDeps::from_deps(ctx),
-		}))
-	}
-
 	/// Adds a single PDU to the search index.
 	pub fn index_pdu(&self, shortroomid: ShortRoomId, pdu_id: &RawPduId, message_body: &str) {
 		let batch = tokenize(message_body)

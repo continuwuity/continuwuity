@@ -4,39 +4,29 @@ use conduwuit::{
 	Result, debug_warn, utils,
 	utils::{ReadyExt, stream::TryIgnore},
 };
-use database::{Database, Deserialized, Json, Map};
+use database::{Deserialized, Json, Map};
 use futures::Stream;
 use ruma::{UInt, UserId, events::presence::PresenceEvent, presence::PresenceState};
 
 use super::{Presence, recipients::PresenceRecipients};
 use crate::{globals, users};
 
+#[derive(conduwuit_macros::FromDeps)]
 pub(crate) struct Data {
 	presenceid_presence: Arc<Map>,
 	userid_presenceid: Arc<Map>,
 	userid_presencerecipients: Arc<Map>,
+	#[from_deps(nested)]
 	services: Services,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	globals: Arc<globals::Service>,
 	users: Arc<users::Data>,
 }
 
 impl Data {
-	pub(super) fn new(
-		db: &Arc<Database>,
-		globals: Arc<globals::Service>,
-		users: Arc<users::Data>,
-	) -> Self {
-		Self {
-			presenceid_presence: db["presenceid_presence"].clone(),
-			userid_presenceid: db["userid_presenceid"].clone(),
-			userid_presencerecipients: db["userid_presencerecipients"].clone(),
-			services: Services { globals, users },
-		}
-	}
-
 	pub(super) async fn get_presence(&self, user_id: &UserId) -> Result<(u64, PresenceEvent)> {
 		let count = self
 			.userid_presenceid

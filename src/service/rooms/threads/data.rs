@@ -1,25 +1,18 @@
 use std::sync::Arc;
 
 use conduwuit_core::{Result, matrix::pdu::RawPduId};
-use conduwuit_database::{Database, Deserialized, Map};
+use conduwuit_database::{Deserialized, Map};
 use ruma::{EventId, OwnedUserId, UserId};
 
 use crate::rooms;
 
+#[derive(conduwuit_macros::FromDeps)]
 pub(crate) struct Data {
 	pub(super) threadid_userids: Arc<Map>,
 	timeline: Arc<rooms::timeline::Data>,
 }
 
 impl Data {
-	pub(crate) fn new(ctx: &crate::BuildCtx) -> Arc<Self> {
-		let db: Arc<Database> = ctx.get();
-		Arc::new(Self {
-			threadid_userids: db["threadid_userids"].clone(),
-			timeline: ctx.get(),
-		})
-	}
-
 	pub(super) async fn get_participants(&self, root_id: &RawPduId) -> Result<Vec<OwnedUserId>> {
 		self.threadid_userids.get(root_id).await.deserialized()
 	}

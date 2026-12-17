@@ -29,7 +29,9 @@ use crate::{
 	sync,
 };
 
+#[derive(conduwuit_macros::FromDeps)]
 pub struct Service {
+	#[from_deps(nested)]
 	services: Services,
 	db: Arc<Data>,
 }
@@ -44,13 +46,6 @@ struct Services {
 }
 
 impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			services: crate::FromDeps::from_deps(ctx),
-			db: ctx.get(),
-		}))
-	}
-
 	/// Replaces the previous read receipt.
 	pub async fn readreceipt_update(
 		&self,

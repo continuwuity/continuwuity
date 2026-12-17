@@ -23,8 +23,10 @@ use ruma::{
 pub(crate) use self::data::Data;
 use crate::{rooms, rooms::short::ShortRoomId};
 
+#[derive(conduwuit_macros::FromDeps)]
 pub struct Service {
 	db: Arc<Data>,
+	#[from_deps(nested)]
 	services: Services,
 }
 
@@ -37,13 +39,6 @@ struct Services {
 }
 
 impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			db: ctx.get(),
-			services: crate::FromDeps::from_deps(ctx),
-		}))
-	}
-
 	/// Whether `root` can be the root of a thread, as events that are
 	/// themselves relations can't be
 	fn can_be_root(root: &PduEvent) -> bool { relation(root).is_none() }

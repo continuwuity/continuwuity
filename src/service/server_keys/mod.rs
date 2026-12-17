@@ -17,7 +17,7 @@ use conduwuit::{
 	Result, Server, SyncRwLock, debug_info,
 	utils::{IterStream, ReadyExt, stream::TryIgnore, timepoint_from_now, to_canonical_object},
 };
-use database::{Database, Deserialized, Ignore, Interfix, Json, Map};
+use database::{Deserialized, Ignore, Interfix, Json, Map};
 use futures::{Stream, StreamExt};
 pub use request::in_one_week;
 use ruma::{
@@ -51,6 +51,7 @@ struct Services {
 	server: Arc<Server>,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Data {
 	servernamekeyid_response: Arc<Map>,
 }
@@ -64,22 +65,22 @@ impl crate::Service for Service {
 	async fn clear_cache(&self) { self.last_lookup.write().clear(); }
 }
 
-impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx, verify_keys: VerifyKeys) -> Result<Arc<Self>> {
+impl crate::Build for Service {
+	fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
+		let verify_keys: VerifyKeys = ctx.get();
 		debug_assert!(verify_keys.len() == 1, "only one active verify_key supported");
-		let db: Arc<Database> = ctx.get();
 
 		Ok(Arc::new(Self {
 			keypair: ctx.get(),
 			verify_keys,
 			services: crate::FromDeps::from_deps(ctx),
-			db: Data {
-				servernamekeyid_response: db["servernamekeyid_response"].clone(),
-			},
+			db: crate::FromDeps::from_deps(ctx),
 			last_lookup: SyncRwLock::new(HashMap::new()),
 		}))
 	}
+}
 
+impl Service {
 	/// Fetches the server's active keypair.
 	pub fn keypair(&self) -> &Ed25519KeyPair { &self.keypair }
 

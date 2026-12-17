@@ -23,7 +23,7 @@ use conduwuit::{
 	utils::{response::LimitReadExt, time::jitter},
 	warn,
 };
-use database::{Database, Deserialized, Map};
+use database::{Deserialized, Map};
 use ruma::events::{Mentions, room::message::RoomMessageEventContent};
 use serde::Deserialize;
 use tokio::{
@@ -111,17 +111,18 @@ impl crate::Service for Service {
 	fn interrupt(&self) { self.interrupt.notify_waiters(); }
 }
 
-impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
-		let db: Arc<Database> = ctx.get();
+impl crate::Build for Service {
+	fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
 		Ok(Arc::new(Self {
 			interval: Duration::from_secs(CHECK_FOR_ANNOUNCEMENTS_INTERVAL),
 			interrupt: Notify::new(),
-			db: db["global"].clone(),
+			db: ctx.map("global"),
 			services: crate::FromDeps::from_deps(ctx),
 		}))
 	}
+}
 
+impl Service {
 	#[tracing::instrument(skip_all)]
 	async fn check(&self) -> Result<()> {
 		debug_assert!(self.services.server.running(), "server must not be shutting down");

@@ -17,29 +17,22 @@ use crate::rooms::{
 
 const RELATION_KEY_SIZE: usize = size_of::<u64>() * 2;
 
+#[derive(conduwuit_macros::FromDeps)]
 pub(super) struct Data {
 	tofrom_relation: Arc<Map>,
 	softfailedeventids: Arc<Map>,
 	rejectedeventids: Arc<Map>,
 	referencedevents: Arc<Map>,
+	#[from_deps(nested)]
 	services: Services,
 }
 
+#[derive(conduwuit_macros::FromDeps)]
 struct Services {
 	timeline: Arc<rooms::timeline::Data>,
 }
 
 impl Data {
-	pub(super) fn new(db: &database::Database, timeline: Arc<rooms::timeline::Data>) -> Self {
-		Self {
-			tofrom_relation: db["tofrom_relation"].clone(),
-			softfailedeventids: db["softfailedeventids"].clone(),
-			rejectedeventids: db["rejectedeventids"].clone(),
-			referencedevents: db["referencedevents"].clone(),
-			services: Services { timeline },
-		}
-	}
-
 	pub(super) fn add_relation(&self, from: u64, to: u64, rel_type: &RelationType) {
 		let key: &[u64] = &[to, from];
 		self.tofrom_relation

@@ -19,8 +19,10 @@ use crate::{
 	admin, appservice, appservice::RegistrationInfo, federation, globals, rooms, sending,
 };
 
+#[derive(conduwuit_macros::FromDeps)]
 pub struct Service {
 	db: Arc<Data>,
+	#[from_deps(nested)]
 	services: Services,
 }
 
@@ -36,13 +38,6 @@ struct Services {
 }
 
 impl Service {
-	pub(crate) fn build(ctx: &crate::BuildCtx) -> Result<Arc<Self>> {
-		Ok(Arc::new(Self {
-			db: ctx.get(),
-			services: crate::FromDeps::from_deps(ctx),
-		}))
-	}
-
 	#[tracing::instrument(skip(self))]
 	pub fn set_alias(
 		&self,
