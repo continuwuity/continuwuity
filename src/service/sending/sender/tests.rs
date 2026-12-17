@@ -70,7 +70,9 @@ async fn failed_transaction_drops_queued_typing() {
 	let (services, path, _database) = test_services().await;
 	let sending = &services.sending;
 	let dest = Destination::Federation(server_name!("remote.example").to_owned());
-	let typing = SendingEvent::Edu(EduBuf::from_slice(br#"{"edu_type":"m.typing"}"#));
+	let typing = SendingEvent::Edu(EduBuf::from_slice(
+		br#"{"edu_type":"m.typing","content":{"room_id":"!room:test.example","user_id":"@alice:test.example","typing":true}}"#,
+	));
 	let to_device =
 		SendingEvent::Edu(EduBuf::from_slice(br#"{"edu_type":"m.direct_to_device"}"#));
 

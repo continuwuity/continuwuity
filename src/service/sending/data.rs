@@ -7,7 +7,7 @@ use conduwuit::{
 };
 use database::{Database, Deserialized, Map};
 use futures::{Stream, StreamExt};
-use ruma::{ServerName, UserId};
+use ruma::{ServerName, UserId, api::federation::transactions::edu::Edu};
 
 use super::{Destination, SendingEvent};
 use crate::{Dep, globals};
@@ -238,15 +238,7 @@ impl Data {
 	}
 }
 
-fn is_typing_edu(val: &[u8]) -> bool {
-	#[derive(serde::Deserialize)]
-	struct EduType<'a> {
-		#[serde(borrow)]
-		edu_type: &'a str,
-	}
-
-	serde_json::from_slice::<EduType<'_>>(val).is_ok_and(|edu| edu.edu_type == "m.typing")
-}
+fn is_typing_edu(val: &[u8]) -> bool { matches!(serde_json::from_slice(val), Ok(Edu::Typing(_))) }
 
 /// Smallest byte slice strictly greater than every key starting with `prefix`.
 fn next_prefix(prefix: &[u8]) -> Option<Vec<u8>> {
