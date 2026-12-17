@@ -5,6 +5,9 @@ use database::{Ignore, Interfix, Map};
 use futures::{Stream, StreamExt};
 use ruma::{OwnedUserId, RoomId, UserId};
 
+/// Shared room membership cache persistence layer, split from
+/// [`state_cache::Service`](super::Service) so lower-layer services can query
+/// room membership without introducing a dependency cycle.
 #[derive(conduwuit_macros::FromDeps)]
 pub(crate) struct Data {
 	pub(super) roomid_invitedcount: Arc<Map>,
@@ -25,6 +28,7 @@ pub(crate) struct Data {
 }
 
 impl Data {
+	/// Stream all currently joined user IDs in `room_id`.
 	pub(crate) fn room_members<'a>(
 		&'a self,
 		room_id: &'a RoomId,
@@ -36,6 +40,7 @@ impl Data {
 			.map(|(_, user_id): (Ignore, OwnedUserId)| user_id)
 	}
 
+	/// Return `true` if `user_id` is currently joined to `room_id`.
 	pub(crate) async fn is_joined<'a>(
 		&'a self,
 		user_id: &'a UserId,
@@ -45,6 +50,7 @@ impl Data {
 		self.userroomid_joined.qry(&key).await.is_ok()
 	}
 
+	/// Return `true` if `user_id` currently has a pending invite to `room_id`.
 	pub(crate) async fn is_invited(&self, user_id: &UserId, room_id: &RoomId) -> bool {
 		let key = (user_id, room_id);
 		self.userroomid_invitestate.qry(&key).await.is_ok()

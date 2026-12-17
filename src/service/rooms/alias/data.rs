@@ -5,6 +5,9 @@ use database::{Deserialized, Ignore, Interfix, Map};
 use futures::{Stream, StreamExt};
 use ruma::{OwnedRoomAliasId, OwnedRoomId, RoomAliasId, RoomId};
 
+/// Shared room-alias persistence layer, split from
+/// [`alias::Service`](super::Service) so lower-layer services can resolve
+/// local aliases without introducing a dependency cycle.
 #[derive(conduwuit_macros::FromDeps)]
 pub(crate) struct Data {
 	pub(super) alias_userid: Arc<Map>,
@@ -13,11 +16,13 @@ pub(crate) struct Data {
 }
 
 impl Data {
+	/// Resolve a local [`RoomAliasId`] to its target [`OwnedRoomId`].
 	#[tracing::instrument(skip(self), level = "debug")]
 	pub(crate) async fn resolve_local_alias(&self, alias: &RoomAliasId) -> Result<OwnedRoomId> {
 		self.alias_roomid.get(alias.alias()).await.deserialized()
 	}
 
+	/// Stream all local aliases pointing to `room_id`.
 	#[tracing::instrument(skip(self), level = "debug")]
 	pub(crate) fn local_aliases_for_room<'a>(
 		&'a self,

@@ -63,6 +63,9 @@ impl Service {
 			.map_err(|e| err!(Request(NotFound("No create event found: {e:?}"))))
 	}
 
+	/// Collect stripped room state events for an invite or knock summary of
+	/// `room_id`, formatting each event for federation or local storage
+	/// depending on `federation`.
 	#[tracing::instrument(skip_all, level = "debug")]
 	pub async fn summary_stripped(
 		&self,

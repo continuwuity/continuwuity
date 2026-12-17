@@ -8,6 +8,12 @@ use ruma::{OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId};
 use super::{COMMAND_QUEUE_LIMIT, CommandInput, InvocationSource};
 use crate::{globals, rooms};
 
+/// Lightweight handle to the admin subsystem.
+///
+/// Split out from [`admin::Service`](super::Service) so lower-layer services
+/// (such as timeline, alias, and state handling) can query admin room/user
+/// status and enqueue commands without depending on the full admin service,
+/// breaking what would otherwise be a dependency cycle.
 pub(crate) struct Handle {
 	server: Arc<Server>,
 	alias: Arc<rooms::alias::Data>,
@@ -17,6 +23,10 @@ pub(crate) struct Handle {
 }
 
 impl Handle {
+	/// Create a new [`Handle`] and its paired command [`Receiver`].
+	///
+	/// The handle is registered in [`BuildCtx`] for lower-layer services, while
+	/// the receiver is consumed later when building [`admin::Service`](super::Service).
 	pub(crate) fn new(ctx: &crate::BuildCtx) -> (Arc<Self>, Receiver<CommandInput>) {
 		let (sender, receiver) = loole::bounded(COMMAND_QUEUE_LIMIT);
 		let handle = Arc::new(Self {
@@ -29,8 +39,10 @@ impl Handle {
 		(handle, receiver)
 	}
 
+	/// Return the underlying command queue [`Sender`] (used for shutdown).
 	pub(super) fn sender(&self) -> &Sender<CommandInput> { &self.sender }
 
+	/// Enqueue an admin command attributed to `sender`.
 	pub(crate) fn command_with_sender(
 		&self,
 		command: String,
@@ -48,6 +60,7 @@ impl Handle {
 			.map_err(|e| err!("Failed to enqueue admin command: {e:?}"))
 	}
 
+	/// Resolve the local admin room ID and verify the server user is joined.
 	pub(crate) async fn get_admin_room(&self) -> Result<OwnedRoomId> {
 		let room_id = self
 			.alias
@@ -61,6 +74,7 @@ impl Handle {
 			.ok_or_else(|| err!(Request(NotFound("Admin user not joined to admin room"))))
 	}
 
+	/// Return `true` if `room_id_` is the configured local admin room.
 	#[must_use]
 	pub(crate) async fn is_admin_room(&self, room_id_: &RoomId) -> bool {
 		self.get_admin_room()
@@ -69,6 +83,9 @@ impl Handle {
 			.unwrap_or(false)
 	}
 
+	/// Return `true` if `user_id` is an administrator (either the server user,
+	/// listed in `admins_list`, or joined to the admin room when
+	/// `admins_from_room` is enabled).
 	pub(crate) async fn user_is_admin(&self, user_id: &UserId) -> bool {
 		if self.globals.server_user == user_id {
 			return true;
@@ -87,6 +104,13 @@ impl Handle {
 		false
 	}
 
+	/// Determine whether `event` with text `body` is an authorized admin
+	/// command, returning its [`InvocationSource`].
+	///
+	/// Distinguishes between [`InvocationSource::AdminRoom`] (commands sent
+	/// inside the admin room prefixed with `!admin` or the server user) and
+	/// [`InvocationSource::EscapedCommand`] (local `\!admin` commands in public
+	/// rooms when `admin_escape_commands` is enabled).
 	pub(crate) async fn is_admin_command<E>(
 		&self,
 		event: &E,

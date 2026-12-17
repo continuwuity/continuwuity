@@ -6,6 +6,9 @@ use ruma::{EventId, OwnedUserId, UserId};
 
 use crate::rooms;
 
+/// Shared thread-participation persistence layer, split from
+/// [`threads::Service`](super::Service) so lower-layer services can query
+/// thread participants without introducing a dependency cycle.
 #[derive(conduwuit_macros::FromDeps)]
 pub(crate) struct Data {
 	pub(super) threadid_userids: Arc<Map>,
@@ -13,6 +16,7 @@ pub(crate) struct Data {
 }
 
 impl Data {
+	/// Return the list of users who have participated in thread `root_id`.
 	pub(super) async fn get_participants(&self, root_id: &RawPduId) -> Result<Vec<OwnedUserId>> {
 		self.threadid_userids.get(root_id).await.deserialized()
 	}

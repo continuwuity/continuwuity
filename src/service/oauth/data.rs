@@ -15,6 +15,9 @@ impl From<&(&UserId, &DeviceId)> for SessionLockKey {
 	}
 }
 
+/// Shared OAuth persistence layer, split from [`oauth::Service`](super::Service)
+/// so lower-layer services (such as `users`) can look up and revoke OAuth
+/// sessions without introducing a dependency cycle.
 #[derive(conduwuit_macros::FromDeps)]
 pub(crate) struct Data {
 	pub(super) clientid_clientmetadata: Arc<Map>,
@@ -25,6 +28,8 @@ pub(crate) struct Data {
 }
 
 impl Data {
+	/// Return the stored OAuth [`SessionInfo`] for `(user_id, device_id)`, if
+	/// any.
 	pub(crate) async fn get_session_info_for_device(
 		&self,
 		user_id: &UserId,
@@ -37,6 +42,8 @@ impl Data {
 			.ok()
 	}
 
+	/// Delete the OAuth session and associated refresh tokens for `(user_id,
+	/// device_id)`.
 	pub(crate) async fn remove_session(&self, user_id: &UserId, device_id: &DeviceId) {
 		let _lock = self.session_mutex.lock(&(user_id, device_id)).await;
 		let session_info = self.get_session_info_for_device(user_id, device_id).await;

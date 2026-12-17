@@ -35,6 +35,16 @@ pub fn config_example_generator(args: TokenStream, input: TokenStream) -> TokenS
 	attribute_macro::<ItemStruct, _>(args, input, config::example_generator)
 }
 
+/// Derives `crate::service::FromDeps` for structs with named fields.
+///
+/// Populates each field from `BuildCtx`:
+/// - By default, calls `ctx.get()`.
+/// - Fields of type `Arc<Map>` automatically resolve the database column
+///   matching the field name via `ctx.map(stringify!(field))`.
+/// - `#[from_deps(default)]` initializes the field with `Default::default()`.
+/// - `#[from_deps(nested)]` delegates to `FromDeps::from_deps(ctx)`.
+/// - `#[from_deps(map)]` or `#[from_deps(map = "col")]` resolves a database
+///   column handle via `ctx.map(...)`.
 #[proc_macro_derive(FromDeps, attributes(from_deps))]
 pub fn from_deps(input: TokenStream) -> TokenStream {
 	let input = parse_macro_input!(input as DeriveInput);

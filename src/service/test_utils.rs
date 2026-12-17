@@ -15,8 +15,15 @@ static DATABASE: Mutex<()> = Mutex::const_new(());
 
 type TestServices = (Arc<crate::Services>, PathBuf, MutexGuard<'static, ()>);
 
+/// Build a test [`Services`](crate::Services) instance backed by a temporary
+/// RocksDB database with default test configuration.
 pub(crate) async fn test_services() -> TestServices { test_services_with(json!({})).await }
 
+/// Build a test [`Services`](crate::Services) instance with JSON config
+/// `overrides`, returning `(services, temp_dir, db_lock_guard)`.
+///
+/// Callers should hold the returned [`MutexGuard`] until `services` is dropped
+/// (and clean up `temp_dir` afterward) so RocksDB instances do not overlap.
 pub(crate) async fn test_services_with(overrides: serde_json::Value) -> TestServices {
 	let guard = DATABASE.lock().await;
 	let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
@@ -51,6 +58,9 @@ pub(crate) async fn test_services_with(overrides: serde_json::Value) -> TestServ
 	(services, path, guard)
 }
 
+/// Ensure dropping [`Services`](crate::Services)
+/// releases both `timeline` and the underlying `Database` without retaining
+/// `Arc` reference cycles.
 #[tokio::test]
 async fn services_and_database_drop_after_cyclic_dep_access() {
 	use conduwuit::matrix::PartialPdu;

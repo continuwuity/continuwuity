@@ -6,6 +6,12 @@ use ruma::{api::federation::discovery::VerifyKey, serde::Base64, signatures::Ed2
 
 use super::VerifyKeys;
 
+/// Load or generate the server's Ed25519 signing keypair and build its
+/// [`VerifyKeys`] map.
+///
+/// Called early during [`Services::build`](crate::Services::build) so both
+/// `federation` and `server_keys` can share the keypair without a dependency
+/// cycle.
 pub(crate) fn init(db: &Arc<Database>) -> Result<(Arc<Ed25519KeyPair>, VerifyKeys)> {
 	let keypair: Arc<Ed25519KeyPair> = Arc::from(load(db).inspect_err(|_e| {
 		error!("Keypair invalid. Deleting...");

@@ -4,6 +4,9 @@ use database::Map;
 
 use crate::{account_data, globals};
 
+/// Shared user-account persistence layer, split from
+/// [`users::Service`](super::Service) so lower-layer services can read and
+/// update user records without introducing a dependency cycle.
 #[derive(conduwuit_macros::FromDeps)]
 pub(crate) struct Data {
 	pub(super) keychangeid_userid: Arc<Map>,
@@ -38,6 +41,7 @@ pub(crate) struct Data {
 	pub(super) services: DataServices,
 }
 
+/// Dependencies required by [`users::Data`](Data).
 #[derive(conduwuit_macros::FromDeps)]
 pub(super) struct DataServices {
 	pub(super) globals: Arc<globals::Service>,
