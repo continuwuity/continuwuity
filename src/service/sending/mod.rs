@@ -360,7 +360,7 @@ impl Service {
 		Ok(())
 	}
 
-	/// Skips unhealthy servers, so only use for EDUs that can be dropped.
+	/// Sends an EDU to the room's remote servers, skipping unhealthy ones.
 	#[tracing::instrument(skip(self, room_id, serialized), level = "debug")]
 	pub async fn send_edu_room(&self, room_id: &RoomId, serialized: EduBuf) -> Result {
 		let servers = self
