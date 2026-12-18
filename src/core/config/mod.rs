@@ -3191,6 +3191,17 @@ impl Config {
 	#[inline(always)]
 	#[must_use]
 	pub fn enable_challengeless_registration(&self) -> bool { false }
+
+	/// Determines whether URL previews are likely to be allowed, for the URL
+	/// preview capability. Since the enabledness of url previews depends on the
+	/// URL being previewed, this is a best-effort guess, aka "is the allowlist
+	/// populated".
+	#[must_use]
+	#[inline]
+	pub fn url_previews_enabled(&self) -> bool {
+		!self.url_preview_domain_contains_allowlist.is_empty()
+			|| !self.url_preview_url_contains_allowlist.is_empty()
+	}
 }
 
 fn true_fn() -> bool { true }

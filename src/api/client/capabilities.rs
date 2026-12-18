@@ -13,8 +13,8 @@ use ruma::{
 			self,
 			v3::{
 				AdminCapability, Capabilities, DelayedEventsCapability, GetLoginTokenCapability,
-				ProfileFieldsCapability, RoomVersionStability, RoomVersionsCapability,
-				ThirdPartyIdChangesCapability,
+				PreviewUrlCapability, ProfileFieldsCapability, RoomVersionStability,
+				RoomVersionsCapability, ThirdPartyIdChangesCapability,
 			},
 		},
 	},
@@ -38,6 +38,7 @@ pub(crate) async fn get_capabilities_route(
 		Server::available_room_versions().collect();
 
 	let mut capabilities = Capabilities::default();
+	capabilities.preview_url = PreviewUrlCapability::new(services.config.url_previews_enabled());
 	capabilities.room_versions = RoomVersionsCapability::new(
 		services.server.config.default_room_version.clone(),
 		available,
