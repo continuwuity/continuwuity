@@ -8,6 +8,7 @@ use conduwuit::{
 	Result, Server,
 	config::{OAuthMode, experiments::ToggledExperiment},
 };
+use itertools::Itertools;
 #[allow(deprecated)]
 use ruma::api::client::discovery::get_capabilities::v3::{
 	SetAvatarUrlCapability, SetDisplayNameCapability,
@@ -92,20 +93,17 @@ pub(crate) async fn get_capabilities_route(
 	// set, for compatibility. Refer to the linked spec for more info.
 	#[allow(deprecated)]
 	{
-		let is_disallowed = |name: ProfileFieldName| -> bool {
-			capabilities
-				.profile_fields
-				.as_ref()
-				.unwrap()
-				.disallowed
-				.as_ref()
-				.unwrap()
-				.contains(&name)
-		};
-		capabilities.set_avatar_url =
-			SetAvatarUrlCapability::new(!is_disallowed(ProfileFieldName::AvatarUrl));
-		capabilities.set_displayname =
-			SetDisplayNameCapability::new(!is_disallowed(ProfileFieldName::DisplayName));
+		let disallowed_fields = services.oidc.restricted_profile_fields();
+		capabilities.set_avatar_url = SetAvatarUrlCapability::new(
+			!disallowed_fields
+				.iter()
+				.contains(&ProfileFieldName::AvatarUrl),
+		);
+		capabilities.set_displayname = SetDisplayNameCapability::new(
+			!disallowed_fields
+				.iter()
+				.contains(&ProfileFieldName::DisplayName),
+		);
 	};
 
 	// --- any unstable capabilities ---
