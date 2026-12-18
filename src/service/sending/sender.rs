@@ -1047,6 +1047,7 @@ impl Service {
 }
 
 /// Converts and sanitises an outgoing PDU object for federation transmission.
+#[must_use]
 pub fn convert_to_outgoing_federation_event(
 	mut pdu_json: CanonicalJsonObject,
 ) -> Box<RawJsonValue> {
