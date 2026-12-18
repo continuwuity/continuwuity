@@ -793,13 +793,25 @@ impl Service {
 		}
 
 		// Servers may always see summaries if any of their users are
-		// participating in the room. The server really should have generated a
+		// joined to the room. The server really should have generated a
 		// summary itself, instead of asking us for it, but we might as
 		// well save ourselves a bit of time checking the other rules.
 		if self
 			.services
 			.state_cache
 			.server_in_room(querying_server, room_id)
+			.await
+		{
+			return true;
+		}
+
+		// Servers may always see summaries if any of their users are
+		// invited to the room.
+		if self
+			.services
+			.state_cache
+			.room_members_invited(room_id)
+			.ready_any(|member| member.server_name() == querying_server)
 			.await
 		{
 			return true;
