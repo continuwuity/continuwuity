@@ -208,3 +208,16 @@ You can read more about writing news fragments in the [Towncrier tutorial][tt].
 
 [Towncrier]: https://towncrier.readthedocs.io/
 [tt]: https://towncrier.readthedocs.io/en/stable/tutorial.html#creating-news-fragments
+
+### AI-Assisted Contributions
+
+Continuwuity does not accept contributions in any form originating in any capacity from a machine. This means LLM tools
+like Copilot, Claude, Codex, and Gemini are entirely forbidden. This applies broadly to the whole project: code, documentation,
+issues, code review, ingesting, etc.
+
+Attempting to disguise AI-assisted contributions (e.g. through removing attribution or attempting to "de-claude" outputs)
+will result in you being banned from the community for wasting everyone's time, and being dishonest in the process.
+Performing actions autonomously, such as opening issues or PRs via an "agent"
+(including blindly copying and pasting outputs) will result in your forge account being deleted without notice.
+
+There are no exceptions.

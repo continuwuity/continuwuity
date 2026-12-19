@@ -4,6 +4,8 @@ about: 'Open a new pull request to contribute to continuwuity'
 ref: 'main'
 ---
 
+This pull request... <!-- do not forget to write here! -->
+
 <!--
 In order to help reviewers know what your pull request does at a glance, you should ensure that
 
@@ -16,8 +18,6 @@ from code comments, please don't mention them here - after opening your pull req
 go to "files changed", and click on the "+" symbol in the line number gutter,
 and attach comments to the lines that you think would benefit from some clarification.
 -->
-
-This pull request... <!-- do not forget to write here! -->
 
 <!-- Example:
 This pull request allows us to warp through time and space ten times faster than before by
@@ -35,16 +35,16 @@ by superseding it. Replace `#...` with the issue/pr number, such as `#123`. -->
 
 <!-- You need to complete these before your PR can be considered.
 If you aren't sure about some, feel free to ask for clarification in #dev:continuwuity.org. -->
+
 - [ ] This pull request targets the `main` branch, and the branch is named something other than
-      `main`.
+  `main`.
 - [ ] I have written an appropriate pull request title and my description is clear.
-- [ ] I understand I am responsible for the contents of this pull request.
 - I have followed the [contributing guidelines][c1]:
-  - [ ] My contribution follows the [code style][c2], if applicable.
-  - [ ] I ran [pre-commit checks][c1pc] before opening/drafting this pull request.
-  - [ ] I have [tested my contribution][c1t] (or proof-read it for documentation-only changes)
-        myself, if applicable. This includes ensuring code compiles.
-  - [ ] My commit messages follow the [commit message format][c1cm] and are descriptive.
+    - [ ] My contribution follows the [code style][c2], if applicable.
+    - [ ] I ran [pre-commit checks][c1pc] before opening/drafting this pull request.
+    - [ ] I have [tested my contribution][c1t] (or proof-read it for documentation-only changes)
+      myself, if applicable. This includes ensuring code compiles.
+    - [ ] My commit messages follow the [commit message format][c1cm] and are descriptive.
 
 <!--
 Notes on these requirements:
@@ -74,6 +74,7 @@ Notes on these requirements:
 -->
 
 <!-- Do not delete below this line -->
+
 [c1]: https://forgejo.ellis.link/continuwuation/continuwuity/src/branch/main/CONTRIBUTING.md
 [c2]: https://forgejo.ellis.link/continuwuation/continuwuity/src/branch/main/docs/development/code_style.mdx
 [c1pc]: https://forgejo.ellis.link/continuwuation/continuwuity/src/branch/main/CONTRIBUTING.md#pre-commit-checks
