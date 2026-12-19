@@ -187,7 +187,7 @@ features = ["raw_value"]
 
 # Used for appservice registration files
 [workspace.dependencies.serde-saphyr]
-version = "2.1.1"
+version = "3.0.0"
 
 # Used to load forbidden room/user regex from config
 [workspace.dependencies.serde_regex]
