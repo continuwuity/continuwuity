@@ -113,6 +113,10 @@ debug!("Processing room event for {room_id} from {user_id}");
 info!("Federation request to {server_name} took {response_time:?}");
 ```
 
+Using structured logging also allows for using `%` or `?` in front of the variable, with `?` calling the variable's
+`Debug` impl, and `%` calling the `Display` impl. `?` should be used when there is no `Display` impl or when the extra
+information afforded by `Debug` is contextually relevant.
+
 ### Log Levels
 
 Use appropriate log levels:
