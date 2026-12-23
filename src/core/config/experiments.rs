@@ -227,8 +227,9 @@ pub struct MSC2815 {
 	pub unredacted_content_max_age_secs: u64,
 }
 
-#[inline]
-fn default_unredacted_content_max_age_secs() -> u64 { 7_776_000 }
+config_defaults! {
+	default_unredacted_content_max_age_secs: u64 = 7_776_000;
+}
 
 impl ToggledExperiment for Option<MSC2815> {
 	#[inline]
