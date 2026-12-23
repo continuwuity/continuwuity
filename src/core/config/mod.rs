@@ -1,8 +1,4 @@
 #![allow(clippy::doc_link_with_quotes)]
-pub mod check;
-pub mod manager;
-pub mod proxy;
-
 use std::{
 	collections::{BTreeMap, BTreeSet, HashMap},
 	hash::Hash,
@@ -23,7 +19,9 @@ use figment::providers::{Env, Format, Toml};
 pub use figment::{Figment, value::Value as FigmentValue};
 use governor::{DefaultKeyedRateLimiter, Quota, RateLimiter};
 use lettre::message::Mailbox;
+pub use manager::Manager;
 use openidconnect::{Audience, ClientId, ClientSecret, Scope};
+use proxy::ProxyConfig;
 use regex::RegexSet;
 use ruma::{
 	OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName, OwnedServerSigningKeyId, OwnedUserId,
@@ -38,9 +36,9 @@ use ruma::{
 };
 use serde::{Deserialize, Serialize, de::IgnoredAny};
 use url::Url;
+use utils::check;
+pub use utils::{manager, proxy};
 
-use self::proxy::ProxyConfig;
-pub use self::{check::check, manager::Manager};
 use crate::{Result, err, error::Error, utils::sys};
 
 /// All the config options for continuwuity.
@@ -3061,26 +3059,6 @@ pub struct OAuthClient {
 	pub scopes: BTreeSet<OAuthClientScope>,
 }
 
-const DEPRECATED_KEYS: &[&str] = &[
-	"allow_check_for_updates",
-	"allow_moderators_to_view_redacted_content",
-	"allow_sticky_events",
-	"cache_capacity",
-	"conduit_cache_capacity_modifier",
-	"max_concurrent_requests",
-	"otlp_protocol",
-	"request_ip_source",
-	"roomid_spacehierarchy_cache_capacity",
-	"unredacted_content_max_age_secs",
-	"well_known_client",
-	"well_known_server",
-	"well_known_support_page",
-	"well_known_support_role",
-	"well_known_support_email",
-	"well_known_support_mxid",
-	"well_known.rtc_focus_server_urls",
-];
-
 impl Config {
 	/// Returns the capped linear retry delay for a federation send attempt.
 	#[must_use]
@@ -3364,7 +3342,7 @@ fn default_unauthenticated_request_ratelimit<K: Hash + Eq + Clone>() -> PerMinut
 // `global` section truncates the file, so declaring this module any earlier
 // causes its sections to be wiped from the generated example config.
 pub mod experiments;
-
+pub mod utils;
 // --- helper functions --- //
 
 #[allow(clippy::as_conversions, clippy::cast_precision_loss)]

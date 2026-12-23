@@ -4,8 +4,27 @@ use either::Either;
 use figment::Figment;
 use ruma::{OwnedServerName, events::room::server_acl::RoomServerAclEventContent};
 
-use super::DEPRECATED_KEYS;
 use crate::{Config, Err, Result, Server, debug, debug_info, error, warn};
+
+const DEPRECATED_KEYS: &[&str] = &[
+	"allow_check_for_updates",
+	"allow_moderators_to_view_redacted_content",
+	"allow_sticky_events",
+	"cache_capacity",
+	"conduit_cache_capacity_modifier",
+	"max_concurrent_requests",
+	"otlp_protocol",
+	"request_ip_source",
+	"roomid_spacehierarchy_cache_capacity",
+	"unredacted_content_max_age_secs",
+	"well_known_client",
+	"well_known_server",
+	"well_known_support_page",
+	"well_known_support_role",
+	"well_known_support_email",
+	"well_known_support_mxid",
+	"well_known.rtc_focus_server_urls",
+];
 
 /// Performs check() with additional checks specific to reloading old config
 /// with new config.
@@ -333,7 +352,7 @@ pub fn check(config: &Config) -> Result {
 	config
 		.trusted_servers
 		.iter()
-		.map(super::TrustedServer::server_name)
+		.map(super::super::TrustedServer::server_name)
 		.try_fold(HashSet::<OwnedServerName>::new(), |mut servers, server_name| {
 			if !servers.insert(server_name.to_owned()) {
 				Err!(Config(
@@ -395,7 +414,7 @@ fn warn_unknown_key(config: &Config) {
 
 /// Checks the presence of the `address` and `unix_socket_path` keys in the
 /// raw_config, exiting the process if both keys were detected.
-pub(super) fn is_dual_listening(raw_config: &Figment) -> Result<()> {
+pub(crate) fn is_dual_listening(raw_config: &Figment) -> Result<()> {
 	let contains_address = raw_config.contains("address");
 	let contains_unix_socket = raw_config.contains("unix_socket_path");
 	if contains_address && contains_unix_socket {

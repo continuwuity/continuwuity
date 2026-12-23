@@ -3,7 +3,7 @@ use std::{ops::Deref, path::PathBuf, sync::Arc};
 use async_trait::async_trait;
 use conduwuit::{
 	Result, Server,
-	config::{Config, check},
+	config::{Config, utils::check},
 	error,
 };
 

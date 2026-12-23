@@ -7,8 +7,7 @@ use std::{
 	},
 };
 
-use super::Config;
-use crate::{Result, SyncMutex};
+use crate::{Config, Result, SyncMutex};
 
 /// The configuration manager is an indirection to reload the configuration for
 /// the server while it is running. In order to not burden or clutter the many
