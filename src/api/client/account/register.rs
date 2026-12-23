@@ -44,7 +44,7 @@ pub(crate) async fn register_route(
 	// Allow registration if it's enabled in the config file or if this is the
 	// first run (so the first user account can be created)
 	let allow_registration =
-		services.config.allow_registration || services.firstrun.is_first_run();
+		services.config.registration.enable || services.firstrun.is_first_run();
 
 	if !allow_registration && body.identity.is_none() {
 		info!(
@@ -181,8 +181,13 @@ async fn create_registration_uiaa_session(
 
 		let mut untrusted_flow = AuthFlow::default();
 
-		if services.config.recaptcha_private_site_key.is_some() {
-			if let Some(pubkey) = &services.config.recaptcha_site_key {
+		if services
+			.config
+			.registration
+			.recaptcha_private_site_key
+			.is_some()
+		{
+			if let Some(pubkey) = &services.config.registration.recaptcha_site_key {
 				// ReCaptcha is configured for untrusted registrations
 				untrusted_flow.stages.push(AuthType::ReCaptcha);
 
@@ -207,7 +212,7 @@ async fn create_registration_uiaa_session(
 		}
 
 		// Require all users to agree to the terms and conditions, if configured
-		let terms = &services.config.registration_terms;
+		let terms = &services.config.registration.terms;
 		if !terms.documents.is_empty() {
 			let mut terms_map = HashMap::new();
 

@@ -200,7 +200,7 @@ impl Service {
 		);
 
 		match (
-			self.services.config.allow_registration,
+			self.services.config.registration.enable,
 			self.services.config.get_config_file_token().is_some(),
 		) {
 			| (true, true) => {
@@ -219,7 +219,8 @@ impl Service {
 			| (false, true) => {
 				eprintln!(
 					"{} because you have disabled registration in your configuration. If this \
-					 is not desired, set `allow_registration` to true and restart Continuwuity.",
+					 is not desired, set `global.registration.enable` to true and restart \
+					 Continuwuity.",
 					"The registration token you set in your configuration will not be usable"
 						.yellow()
 				);
@@ -234,7 +235,7 @@ impl Service {
 			},
 		}
 
-		if self.services.config.suspend_on_register {
+		if self.services.config.registration.suspend_on_register {
 			eprintln!(
 				"{} Accounts created after yours will be suspended, as set in your \
 				 configuration.",

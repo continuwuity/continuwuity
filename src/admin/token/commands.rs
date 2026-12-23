@@ -4,7 +4,7 @@ use service::registration_tokens::TokenExpires;
 
 impl crate::Context<'_> {
 	pub(super) async fn issue_registration_token(&self, expires: super::TokenExpires) -> Result {
-		if !self.services.config.allow_registration {
+		if !self.services.config.registration.enable {
 			return Err!("Registration has been disabled on this homeserver.");
 		}
 		let expires = {

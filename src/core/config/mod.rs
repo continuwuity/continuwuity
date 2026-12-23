@@ -34,9 +34,10 @@ use ruma::{
 	profile::ProfileFieldName,
 	serde::Base64,
 };
-use serde::{Deserialize, Serialize, de::IgnoredAny};
+use serde::{Deserialize, de::IgnoredAny};
 use url::Url;
 use utils::check;
+pub(crate) use utils::true_fn;
 pub use utils::{manager, proxy};
 
 use crate::{Result, err, error::Error, utils::sys};
@@ -104,19 +105,8 @@ pub struct Config {
 	/// display: nested
 	pub dns: dns::DNS,
 
-	/// Text which will be added to the end of the user's displayname upon
-	/// registration with a space before the text. In Conduit, this was the
-	/// lightning bolt emoji.
-	///
-	/// To disable, set this to "" (an empty string).
-	///
-	/// The default is the trans pride flag.
-	///
-	/// example: "🏳️‍⚧️"
-	///
-	/// default: "🏳️‍⚧️"
-	#[serde(default = "default_new_user_displayname_suffix")]
-	pub new_user_displayname_suffix: String,
+	/// display: nested
+	pub registration: registration::Registration,
 
 	/// If enabled, continuwuity will send a simple GET request periodically to
 	/// `https://continuwuity.org/.well-known/continuwuity/announcements` for any new
@@ -378,34 +368,6 @@ pub struct Config {
 	#[serde(default = "default_unauthenticated_request_ratelimit")]
 	pub unauthenticated_request_ratelimit: PerMinuteRatelimiter<IpAddr>,
 
-	/// Enables registration. If set to false, no users can register on this
-	/// server.
-	///
-	/// If set to true without a token configured, users can register with no
-	/// form of 2nd-step only if you set the following option to true:
-	/// `yes_i_am_very_very_sure_i_want_an_open_registration_server_prone_to_abuse`
-	///
-	/// If you would like registration only via token reg, please configure
-	/// `registration_token`.
-	#[serde(default = "true_fn")]
-	pub allow_registration: bool,
-
-	/// If registration is enabled, and this setting is true, new users
-	/// registered after the first admin user will be automatically suspended
-	/// and will require an admin to run `!admin users unsuspend <user_id>`.
-	///
-	/// Suspended users are still able to read messages, make profile updates,
-	/// leave rooms, and deactivate their account, however cannot send messages,
-	/// invites, or create/join or otherwise modify rooms.
-	/// They are effectively read-only.
-	///
-	/// If you want to use this to screen people who register on your server,
-	/// you should add a room to `auto_join_rooms` that is public, and contains
-	/// information that new users can read (since they won't be able to DM
-	/// anyone, or send a message, and may be confused).
-	#[serde(default)]
-	pub suspend_on_register: bool,
-
 	/// Enabling this setting opens registration to anyone without restrictions.
 	/// This makes your server vulnerable to abuse
 	///
@@ -414,63 +376,9 @@ pub struct Config {
 	#[serde(default)]
 	pub yes_i_am_very_very_sure_i_want_an_open_registration_server_prone_to_abuse: bool,
 
-	/// A static registration token that new users will have to provide when
-	/// creating an account. This token does not supersede tokens from other
-	/// sources, such as the `!admin token` command or the
-	/// `registration_token_file` configuration option.
-	///
-	/// example: "o&^uCtes4HPf0Vu@F20jQeeWE7"
-	///
-	/// display: sensitive
-	pub registration_token: Option<String>,
-
-	/// A path to a file containing static registration tokens, one per line.
-	/// Tokens in this file do not supersede tokens from other sources, such as
-	/// the `!admin token` command or the `registration_token` configuration
-	/// option.
-	///
-	/// The file will be read once, when Continuwuity starts. It is not
-	/// currently reread when the server configuration is reloaded. If the file
-	/// cannot be read, Continuwuity will fail to start.
-	pub registration_token_file: Option<PathBuf>,
-
-	/// The public site key for reCaptcha. If this is provided, reCaptcha
-	/// becomes required during registration. If both captcha *and*
-	/// registration token are enabled, both will be required during
-	/// registration.
-	///
-	/// IMPORTANT: "Verify the origin of reCAPTCHA solutions" **MUST** BE
-	/// DISABLED IF YOU WANT THE CAPTCHA TO WORK IN 3RD PARTY CLIENTS, OR
-	/// CLIENTS HOSTED ON DOMAINS OTHER THAN YOUR OWN!
-	///
-	/// Registration must be enabled (`allow_registration` must be true) for
-	/// this to have any effect.
-	pub recaptcha_site_key: Option<String>,
-
-	/// The private site key for reCaptcha.
-	/// If this is omitted, captcha registration will not work,
-	/// even if `recaptcha_site_key` is set.
-	pub recaptcha_private_site_key: Option<String>,
-
-	/// display: nested
-	#[serde(default)]
-	pub registration_terms: RegistrationTerms,
-
 	/// display: nested
 	#[serde(default)]
 	pub oauth: OauthConfig,
-
-	/// Controls whether users are allowed to deactivate their own accounts
-	/// through the account management panel or their Matrix clients. Server
-	/// admins can always deactivate users using the relevant admin commands.
-	///
-	/// Note that, in some jurisdictions, you may be legally required to honor
-	/// users who request to deactivate their accounts if you set this option
-	/// to `false`.
-	///
-	/// default: true
-	#[serde(default = "true_fn")]
-	pub allow_deactivation: bool,
 
 	/// Controls whether encrypted rooms and events are allowed.
 	#[serde(default = "true_fn")]
@@ -2174,36 +2082,6 @@ pub struct SmtpConfig {
 	pub require_email_for_token_registration: bool,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
-#[config_example_generator(
-	filename = "conduwuit-example.toml",
-	section = "global.registration_terms",
-	optional = "true"
-)]
-pub struct RegistrationTerms {
-	/// The language code to provide to clients along with the policy documents.
-	///
-	/// default: "en"
-	#[serde(default = "default_terms_language")]
-	pub language: String,
-	/// Policy documents, such as terms and conditions or a privacy policy,
-	/// which users must agree to when registering an account.
-	///
-	/// Example:
-	/// ```ignore
-	/// [global.registration_terms.documents]
-	/// privacy_policy = { name = "Privacy Policy", url = "https://homeserver.example/en/privacy_policy.html" }
-	/// ```
-	pub documents: BTreeMap<String, TermsDocument>,
-}
-
-/// A policy document for use with a m.login.terms stage.
-#[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct TermsDocument {
-	pub name: String,
-	pub url: String,
-}
-
 #[derive(Clone, Debug, Default, Deserialize)]
 #[config_example_generator(
 	filename = "conduwuit-example.toml",
@@ -2640,7 +2518,6 @@ macro_rules! config_defaults {
 }
 
 config_defaults! {
-	true_fn: bool = true;
 	default_request_conn_timeout: u64 = 10;
 	default_request_timeout: u64 = 35;
 	default_request_total_timeout: u64 = 320;
@@ -2683,7 +2560,6 @@ config_defaults! {
 	default_rocksdb_stats_level: u8 = 1;
 	default_extremity_threshold: u8 = 10;
 	default_url_preview_timeout: u64 = 120;
-	default_new_user_displayname_suffix: String = "🏳️‍⚧️".to_owned();
 	default_sentry_endpoint: Option<Url> = None;
 	default_sentry_traces_sample_rate: f32 = 0.15;
 	default_sentry_filter: String = "info".to_owned();
@@ -2699,7 +2575,6 @@ config_defaults! {
 	default_client_response_timeout: u64 = 120;
 	default_client_shutdown_timeout: u64 = 15;
 	default_sender_shutdown_timeout: u64 = 5;
-	default_terms_language: String = "en".to_owned();
 	default_preferred_username_claim: String = "preferred_username".to_owned();
 	default_delayed_events_max_delay_ms: u64 = 7 * 24 * 60 * 60 * 1000;
 	default_delayed_events_max_scheduled: u64 = 100;
@@ -2771,6 +2646,8 @@ fn default_unauthenticated_request_ratelimit<K: Hash + Eq + Clone>() -> PerMinut
 pub mod listener;
 
 pub mod database;
+
+pub mod registration;
 
 pub mod dns;
 

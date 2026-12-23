@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use axum::{Extension, Router, extract::State, routing::get};
-use conduwuit_core::config::TermsDocument;
+use conduwuit_core::config::registration::TermsDocument;
 use ruma::{
 	OwnedServerName,
 	api::client::discovery::discover_support::{Contact, ContactRole},
@@ -33,6 +33,6 @@ async fn get_about(
 		services.globals.server_name().to_owned(),
 		services.config.well_known.support_page.clone(),
 		services.admin.get_support_contacts().await,
-		services.config.registration_terms.documents.clone()
+		services.config.registration.terms.documents.clone()
 	))
 }

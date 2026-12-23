@@ -315,7 +315,7 @@ pub struct RocksDB {
 	/// default.
 	///
 	/// default: true
-	#[serde(default = "true_")]
+	#[serde(default = "super::true_fn")]
 	pub direct_io: bool,
 
 	/// Level of compression the specified compression algorithm for RocksDB to
@@ -369,7 +369,6 @@ pub struct RocksDB {
 }
 
 config_defaults! {
-	true_: bool = true;
 	default_rocksdb_log_level: String = "warn".to_owned();
 	default_rocksdb_max_log_file_size: usize = 4 * 1024 * 1024;
 	default_rocksdb_max_log_files: usize = 3;

@@ -7,9 +7,9 @@ This given configuration assumes that you have a traefik reverse proxy running.
 The database being a RockDB file, it is recommended to use a volume to persist the data.
 The example below uses a volume, you need to configure the CSI driver on your cluster.
 
-| Volume Name | Mount Path | Purpose |
-|-------------|------------|---------|
-| continuwuity-volume | `/var/lib/continuwuity` | Store the database |
+| Volume Name               | Mount Path                    | Purpose              |
+|---------------------------|-------------------------------|----------------------|
+| continuwuity-volume       | `/var/lib/continuwuity`       | Store the database   |
 | continuwuity-media-volume | `/var/lib/continuwuity/media` | Store uploaded media |
 
 ## Configuration
@@ -72,13 +72,13 @@ job "continuwuity" {
       driver = "docker"
 
       env {
-        CONTINUWUITY_SERVER_NAME        = "matrix.example.com"
-        CONTINUWUITY_TRUSTED_SERVERS    = "[\"matrix.org\", \"mozilla.org\"]"
-        CONTINUWUITY_ALLOW_REGISTRATION = false
-        CONTINUWUITY_ADDRESS            = "0.0.0.0"
-        CONTINUWUITY_PORT               = 6167
-        CONTINUWUITY_DATABASE_PATH      = "/var/lib/continuwuity"
-        CONTINUWUITY_WELL_KNOWN         = <<EOF
+        CONTINUWUITY_SERVER_NAME          = "matrix.example.com"
+        CONTINUWUITY_TRUSTED_SERVERS      = "[\"matrix.org\", \"mozilla.org\"]"
+        CONTINUWUITY_REGISTRATION__ENABLE = false
+        CONTINUWUITY_ADDRESS              = "0.0.0.0"
+        CONTINUWUITY_PORT                 = 6167
+        CONTINUWUITY_DATABASE_PATH        = "/var/lib/continuwuity"
+        CONTINUWUITY_WELL_KNOWN           = <<EOF
 {
 client=https://matrix.example.com,
 server=matrix.example.com:443

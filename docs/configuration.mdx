@@ -58,7 +58,7 @@ Continuwuity also supports setting individual config options in TOML format from
 
 Note that the config is parsed as TOML, and shells like `bash` will remove quotes. Therefore, if the config option is a string, quote escapes must be properly handled. If the config option is a number or a boolean, this does not apply.
 
-- `--option allow_registration=true` works ✅
+- `--option global.registration.enabled=true` works ✅
 - `-O max_request_size=99999999` works ✅
 - `-O server_name=example.com` does not work ❌
 - `--option log=\"debug\"` works ✅

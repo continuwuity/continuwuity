@@ -108,7 +108,11 @@ pub(crate) struct ListeningAddr {
 }
 
 #[derive(Clone, Debug, Deserialize, Default)]
-#[config_example_generator(filename = "conduwuit-example.toml", section = "global.tls")]
+#[config_example_generator(
+	filename = "conduwuit-example.toml",
+	section = "global.tls",
+	optional = "true"
+)]
 pub struct TlsConfig {
 	/// Path to a valid TLS certificate file.
 	///

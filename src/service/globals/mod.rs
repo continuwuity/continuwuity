@@ -103,10 +103,6 @@ impl Service {
 
 	pub fn allow_room_creation(&self) -> bool { self.server.config.allow_room_creation }
 
-	pub fn new_user_displayname_suffix(&self) -> &String {
-		&self.server.config.new_user_displayname_suffix
-	}
-
 	pub fn allow_announcements_check(&self) -> bool {
 		self.server.config.allow_announcements_check
 	}

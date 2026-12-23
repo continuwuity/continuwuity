@@ -52,7 +52,7 @@ pub(super) async fn template_context_middleware(
 
 	let mut response = next.run(request).await;
 
-	let child_src = if config.recaptcha_site_key.is_some() {
+	let child_src = if config.registration.recaptcha_site_key.is_some() {
 		"www.google.com"
 	} else {
 		"'none'"

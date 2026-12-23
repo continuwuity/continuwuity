@@ -4,7 +4,11 @@ use conduwuit_macros::config_example_generator;
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
-#[config_example_generator(filename = "conduwuit-example.toml", section = "global.dns")]
+#[config_example_generator(
+	filename = "conduwuit-example.toml",
+	section = "global.dns",
+	optional = "true"
+)]
 pub struct DNS {
 	/// DNS servers to use instead of system defaults. Does NOT accept IP:Port
 	/// pairs, only plain IPs. IPv6 addresses should be without brackets.
@@ -63,7 +67,7 @@ pub struct DNS {
 	/// Set this to false if unsupported by nameserver.
 	///
 	/// default: true
-	#[serde(default = "true_fn")]
+	#[serde(default = "super::true_fn")]
 	pub retry_with_tcp: bool,
 
 	// TODO(nex): remove? I don't think the problem this was made for is
@@ -111,7 +115,6 @@ pub struct DNS {
 }
 
 config_defaults! {
-	true_fn: bool = true;
 	default_dns_cache_entries: u32 = 32768;
 	default_dns_min_ttl_nxdomain: u64 = 60 * 60 * 24 * 3;
 	default_dns_attempts: u16 = 10;

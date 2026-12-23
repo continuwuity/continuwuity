@@ -7,7 +7,7 @@ use axum::{
 	routing::{get, on},
 };
 use conduwuit_api::client_ip::ClientIp;
-use conduwuit_core::{config::TermsDocument, warn};
+use conduwuit_core::{config::registration::TermsDocument, warn};
 use conduwuit_service::{
 	mailer::messages,
 	registration_tokens::ValidToken,
@@ -210,7 +210,7 @@ async fn route_register(
 	}
 
 	let body = {
-		let terms = services.config.registration_terms.documents.clone();
+		let terms = services.config.registration.terms.documents.clone();
 
 		match (query.flow, query.token) {
 			| (Some(RequestedRegistrationFlow::Trusted), token) | (_, token @ Some(_)) =>
@@ -240,7 +240,7 @@ async fn route_register(
 					.as_ref()
 					.is_some_and(|smtp| smtp.require_email_for_registration),
 				flow: RegistrationFlowParameters::Untrusted {
-					recaptcha_sitekey: services.config.recaptcha_site_key.clone(),
+					recaptcha_sitekey: services.config.registration.recaptcha_site_key.clone(),
 				},
 				terms,
 				validation_errors,
@@ -405,7 +405,7 @@ async fn begin_registration(
 				// configured
 
 				if let Some(recaptcha_private_site_key) =
-					&services.config.recaptcha_private_site_key
+					&services.config.registration.recaptcha_private_site_key
 				{
 					let Some(recaptcha_response) = form.recaptcha_response else {
 						return Err(WebError::BadRequest(

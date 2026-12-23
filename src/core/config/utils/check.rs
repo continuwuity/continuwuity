@@ -160,7 +160,7 @@ pub fn check(config: &Config) -> Result {
 	}
 
 	// check if the user specified a registration token as `""`
-	if config.registration_token == Some(String::new()) {
+	if config.registration.static_token == Some(String::new()) {
 		return Err!(Config(
 			"registration_token",
 			"Registration token was specified but is empty (\"\")"
@@ -185,23 +185,25 @@ pub fn check(config: &Config) -> Result {
 		}
 	}
 
-	if config.recaptcha_site_key.is_some() && config.recaptcha_private_site_key.is_none() {
+	if config.registration.recaptcha_site_key.is_some()
+		&& config.registration.recaptcha_private_site_key.is_none()
+	{
 		return Err!(Config(
 			"recaptcha_private_site_key",
 			"reCAPTCHA private site key is required when reCAPTCHA site key is set."
 		));
 	}
 
-	if config.allow_registration
+	if config.registration.enable
 		&& config.enable_challengeless_registration()
-		&& config.registration_token.is_none()
-		&& config.registration_token_file.is_none()
+		&& config.registration.static_token.is_none()
+		&& config.registration.static_token_file.is_none()
 	{
 		warn!(
 			"Open registration is enabled via setting \
 			 `yes_i_am_very_very_sure_i_want_an_open_registration_server_prone_to_abuse` and \
-			 `allow_registration` to true without a registration token configured. You are \
-			 expected to be aware of the risks now. If this is not the desired behaviour, \
+			 `global.registration.enable` to true without a registration token configured. You \
+			 are expected to be aware of the risks now. If this is not the desired behaviour, \
 			 please set a registration token."
 		);
 	}

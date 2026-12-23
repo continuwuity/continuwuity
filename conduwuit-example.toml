@@ -41,19 +41,6 @@
 # env: CONTINUWUITY_SERVER_NAME
 #server_name =
 
-# Text which will be added to the end of the user's displayname upon
-# registration with a space before the text. In Conduit, this was the
-# lightning bolt emoji.
-#
-# To disable, set this to "" (an empty string).
-#
-# The default is the trans pride flag.
-#
-# example: "🏳️‍⚧️"
-#
-# env: CONTINUWUITY_NEW_USER_DISPLAYNAME_SUFFIX
-#new_user_displayname_suffix = "🏳️‍⚧️"
-
 # If enabled, continuwuity will send a simple GET request periodically to
 # `https://continuwuity.org/.well-known/continuwuity/announcements` for any new
 # announcements or major updates. This is not an update check endpoint.
@@ -281,36 +268,6 @@
 # env: CONTINUWUITY_UNAUTHENTICATED_REQUEST_RATELIMIT
 #unauthenticated_request_ratelimit = 30
 
-# Enables registration. If set to false, no users can register on this
-# server.
-#
-# If set to true without a token configured, users can register with no
-# form of 2nd-step only if you set the following option to true:
-# `yes_i_am_very_very_sure_i_want_an_open_registration_server_prone_to_abuse`
-#
-# If you would like registration only via token reg, please configure
-# `registration_token`.
-#
-# env: CONTINUWUITY_ALLOW_REGISTRATION
-#allow_registration = true
-
-# If registration is enabled, and this setting is true, new users
-# registered after the first admin user will be automatically suspended
-# and will require an admin to run `!admin users unsuspend <user_id>`.
-#
-# Suspended users are still able to read messages, make profile updates,
-# leave rooms, and deactivate their account, however cannot send messages,
-# invites, or create/join or otherwise modify rooms.
-# They are effectively read-only.
-#
-# If you want to use this to screen people who register on your server,
-# you should add a room to `auto_join_rooms` that is public, and contains
-# information that new users can read (since they won't be able to DM
-# anyone, or send a message, and may be confused).
-#
-# env: CONTINUWUITY_SUSPEND_ON_REGISTER
-#suspend_on_register = false
-
 # Enabling this setting opens registration to anyone without restrictions.
 # This makes your server vulnerable to abuse
 #
@@ -319,61 +276,6 @@
 #
 # env: CONTINUWUITY_YES_I_AM_VERY_VERY_SURE_I_WANT_AN_OPEN_REGISTRATION_SERVER_PRONE_TO_ABUSE
 #yes_i_am_very_very_sure_i_want_an_open_registration_server_prone_to_abuse = false
-
-# A static registration token that new users will have to provide when
-# creating an account. This token does not supersede tokens from other
-# sources, such as the `!admin token` command or the
-# `registration_token_file` configuration option.
-#
-# example: "o&^uCtes4HPf0Vu@F20jQeeWE7"
-#
-# env: CONTINUWUITY_REGISTRATION_TOKEN
-#registration_token =
-
-# A path to a file containing static registration tokens, one per line.
-# Tokens in this file do not supersede tokens from other sources, such as
-# the `!admin token` command or the `registration_token` configuration
-# option.
-#
-# The file will be read once, when Continuwuity starts. It is not
-# currently reread when the server configuration is reloaded. If the file
-# cannot be read, Continuwuity will fail to start.
-#
-# env: CONTINUWUITY_REGISTRATION_TOKEN_FILE
-#registration_token_file =
-
-# The public site key for reCaptcha. If this is provided, reCaptcha
-# becomes required during registration. If both captcha *and*
-# registration token are enabled, both will be required during
-# registration.
-#
-# IMPORTANT: "Verify the origin of reCAPTCHA solutions" **MUST** BE
-# DISABLED IF YOU WANT THE CAPTCHA TO WORK IN 3RD PARTY CLIENTS, OR
-# CLIENTS HOSTED ON DOMAINS OTHER THAN YOUR OWN!
-#
-# Registration must be enabled (`allow_registration` must be true) for
-# this to have any effect.
-#
-# env: CONTINUWUITY_RECAPTCHA_SITE_KEY
-#recaptcha_site_key =
-
-# The private site key for reCaptcha.
-# If this is omitted, captcha registration will not work,
-# even if `recaptcha_site_key` is set.
-#
-# env: CONTINUWUITY_RECAPTCHA_PRIVATE_SITE_KEY
-#recaptcha_private_site_key =
-
-# Controls whether users are allowed to deactivate their own accounts
-# through the account management panel or their Matrix clients. Server
-# admins can always deactivate users using the relevant admin commands.
-#
-# Note that, in some jurisdictions, you may be legally required to honor
-# users who request to deactivate their accounts if you set this option
-# to `false`.
-#
-# env: CONTINUWUITY_ALLOW_DEACTIVATION
-#allow_deactivation = true
 
 # Controls whether encrypted rooms and events are allowed.
 #
@@ -2007,25 +1909,6 @@
 # env: CONTINUWUITY_SMTP__REQUIRE_EMAIL_FOR_TOKEN_REGISTRATION
 #require_email_for_token_registration = false
 
-#[global.registration_terms]
-
-# The language code to provide to clients along with the policy documents.
-#
-# env: CONTINUWUITY_REGISTRATION_TERMS__LANGUAGE
-#language = "en"
-
-# Policy documents, such as terms and conditions or a privacy policy,
-# which users must agree to when registering an account.
-#
-# Example:
-# ```ignore
-# [global.registration_terms.documents]
-# privacy_policy = { name = "Privacy Policy", url = "https://homeserver.example/en/privacy_policy.html" }
-# ```
-#
-# env: CONTINUWUITY_REGISTRATION_TERMS__DOCUMENTS
-#documents =
-
 #[global.oauth]
 
 # The compatibility mode to use for OAuth.
@@ -2298,7 +2181,7 @@
 # env: CONTINUWUITY_LISTENER__MAX_REQUEST_SIZE
 #max_request_size = 20971520
 
-[global.tls]
+#[global.tls]
 
 # Path to a valid TLS certificate file.
 #
@@ -2415,12 +2298,136 @@
 # env: CONTINUWUITY_DATABASE__ROCKSDB__DIRECT_IO
 #direct_io = true
 
-[global.dns]
+#[global.registration]
+
+# Text which will be added to the end of the user's displayname upon
+# registration with a space before the text.
+#
+# To disable, set this to "" (an empty string).
+#
+# The default is the trans pride flag.
+#
+# example: "🏳️‍⚧️"
+#
+# env: CONTINUWUITY_REGISTRATION__NEW_USER_DISPLAYNAME_SUFFIX
+#new_user_displayname_suffix = "🏳️‍⚧️"
+
+# Enables registration. If set to false, no users can register on this
+# server, even with a token or invite code.
+#
+# If set to true without a token configured, users can register with no
+# form of 2nd-step only if you set the following option to true:
+# `yes_i_am_very_very_sure_i_want_an_open_registration_server_prone_to_abuse`
+#
+# If you would like registration only via token reg, please configure
+# `registration_token`.
+#
+# env: CONTINUWUITY_REGISTRATION__ENABLE
+#enable = true
+
+# If registration is enabled, and this setting is true, new users
+# registered after the first admin user will be automatically suspended
+# and will require an admin to run `!admin users unsuspend <user_id>`.
+#
+# Suspended users are still able to read messages, make profile updates,
+# leave rooms, and deactivate their account, however cannot send messages,
+# invites, or create/join or otherwise modify rooms.
+# They are effectively read-only.
+#
+# If you want to use this to screen people who register on your server,
+# you should add a room to `auto_join_rooms` that is public, and contains
+# information that new users can read (since they won't be able to DM
+# anyone, or send a message, and may be confused).
+#
+# env: CONTINUWUITY_REGISTRATION__SUSPEND_ON_REGISTER
+#suspend_on_register = false
+
+# A static registration token that new users will have to provide when
+# creating an account. This token does not supersede tokens from other
+# sources, such as the `!admin token` command or the
+# `registration_token_file` configuration option.
+#
+# example: "o&^uCtes4HPf0Vu@F20jQeeWE7"
+#
+#
+# env: CONTINUWUITY_REGISTRATION__STATIC_TOKEN
+#static_token = none
+
+# A path to a file containing static registration tokens, one per line.
+# Tokens in this file do not supersede tokens from other sources, such as
+# the `!admin token` command or the `registration_token` configuration
+# option.
+#
+# The file will be read once, when Continuwuity starts. It is not
+# currently reread when the server configuration is reloaded. If the file
+# cannot be read, Continuwuity will fail to start.
+#
+# env: CONTINUWUITY_REGISTRATION__STATIC_TOKEN_FILE
+#static_token_file = none
+
+# The public site key for reCaptcha. If this is provided, reCaptcha
+# becomes required during registration. If both captcha *and*
+# registration token are enabled, both will be required during
+# registration.
+#
+# IMPORTANT: "Verify the origin of reCAPTCHA solutions" **MUST** BE
+# DISABLED IF YOU WANT THE CAPTCHA TO WORK IN 3RD PARTY CLIENTS, OR
+# CLIENTS HOSTED ON DOMAINS OTHER THAN YOUR OWN!
+#
+# Registration must be enabled (`allow_registration` must be true) for
+# this to have any effect.
+#
+# env: CONTINUWUITY_REGISTRATION__RECAPTCHA_SITE_KEY
+#recaptcha_site_key = none
+
+# The private site key for reCaptcha.
+# If this is omitted, captcha registration will not work,
+# even if `recaptcha_site_key` is set.
+#
+# env: CONTINUWUITY_REGISTRATION__RECAPTCHA_PRIVATE_SITE_KEY
+#recaptcha_private_site_key = none
+
+# Controls whether users are allowed to deactivate their own accounts
+# through the account management panel or their Matrix clients. Server
+# admins can always deactivate users using the relevant admin commands.
+#
+# Note that, in some jurisdictions, you may be legally required to honor
+# users who request to deactivate their accounts if you set this option
+# to `false`.
+#
+# env: CONTINUWUITY_REGISTRATION__ALLOW_DEACTIVATION
+#allow_deactivation = true
+
+#[global.registration.terms]
+
+# The language code to provide to clients along with the policy documents.
+#
+# env: CONTINUWUITY_REGISTRATION__TERMS__LANGUAGE
+#language = "en"
+
+# Policy documents, such as terms and conditions or a privacy policy,
+# which users must agree to when registering an account.
+#
+# Example:
+# ```ignore
+# [global.registration.terms.documents]
+# privacy_policy = { name = "Privacy Policy", url = "https://homeserver.example/en/privacy_policy.html" }
+# ```
+#
+# env: CONTINUWUITY_REGISTRATION__TERMS__DOCUMENTS
+#documents =
+
+#[global.dns]
 
 # DNS servers to use instead of system defaults. Does NOT accept IP:Port
 # pairs, only plain IPs. IPv6 addresses should be without brackets.
 #
 # Uses system configuration (/etc/resolv.conf) if empty.
+#
+# example:
+# ["8.8.8.8", "8.8.4.4", "2001:4860:4860::8888", "2001:4860:4860::8844"]
+#
+# DNS resolvers have to be able to sustain several thousand queries per second. Resolvers like systemd-resolved and Cloudflare's 1.1.1.1 cannot do this. Read more here: https://continuwuity.org/guides/dns
 #
 # env: CONTINUWUITY_DNS__RESOLVERS
 #resolvers = []

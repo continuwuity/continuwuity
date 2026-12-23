@@ -39,7 +39,7 @@ spec:
         - name: continuwuity
           # use a sha hash <3
           image: forgejo.ellis.link/continuwuation/continuwuity:latest
-          command: ["/sbin/conduwuit"]
+          command: [ "/sbin/conduwuit" ]
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -77,7 +77,7 @@ spec:
               value: "matrix.example.com:443"
             - name: CONTINUWUITY_WELL_KNOWN__CLIENT
               value: "https://matrix.example.com"
-            - name: CONTINUWUITY_ALLOW_REGISTRATION
+            - name: CONTINUWUITY_REGISTRATION__ENABLE
               value: "false"
             - name: CONTINUWUITY_LOG
               value: info

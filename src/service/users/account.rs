@@ -235,7 +235,11 @@ impl super::Service {
 		{
 			let mut displayname = user_id.localpart().to_owned();
 
-			let suffix = &self.services.config.new_user_displayname_suffix;
+			let suffix = &self
+				.services
+				.config
+				.registration
+				.new_user_displayname_suffix;
 			if !suffix.is_empty() {
 				displayname.push(' ');
 				displayname.push_str(suffix);
@@ -285,7 +289,7 @@ impl super::Service {
 
 		// If the registering user was not the first and we're suspending users
 		// on register, suspend them.
-		if !was_first_user && self.services.config.suspend_on_register {
+		if !was_first_user && self.services.config.registration.suspend_on_register {
 			// Note that we can still do auto joins for suspended users
 			self.suspend_account(user_id, &self.services.globals.server_user)
 				.await;

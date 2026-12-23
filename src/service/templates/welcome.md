@@ -4,11 +4,10 @@ Your new homeserver is ready to use! {%- if config.allow_federation %} To make s
 
 {% if config.get_config_file_token().is_some() -%}
 Users may now create accounts normally using the configured registration token.
-{%- else if config.recaptcha_site_key.is_some() -%}
+{%- else if config.registration.recaptcha_site_key.is_some() -%}
 Users may now create accounts normally after solving a CAPTCHA.
-{%- else if config.yes_i_am_very_very_sure_i_want_an_open_registration_server_prone_to_abuse -%}
-**This server has open, unrestricted registration enabled!** Anyone, including spammers, may now create an account with no further steps. If this is not desired behavior, set `yes_i_am_very_very_sure_i_want_an_open_registration_server_prone_to_abuse` to `false` in your configuration and restart the server.
-{%- else if config.allow_registration -%}
+{%- else if config.yes_i_am_very_very_sure_i_want_an_open_registration_server_prone_to_abuse -%} **This server has open, unrestricted registration enabled!** Anyone, including spammers, may now create an account with no further steps. If this is not desired behavior, set `yes_i_am_very_very_sure_i_want_an_open_registration_server_prone_to_abuse` to `false` in your configuration and restart the server.
+{%- else if config.registration.enable -%}
 To allow more users to register, use the `!admin token` admin commands to issue registration tokens, or set a registration token in the configuration.
 {%- else -%}
 You've disabled registration. To create more accounts, use the `!admin users create-user` admin command.

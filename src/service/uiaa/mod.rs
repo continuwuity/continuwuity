@@ -574,7 +574,7 @@ impl Service {
 				},
 				| AuthData::ReCaptcha(ReCaptcha { response, .. }) => {
 					let Some(ref private_site_key) =
-						self.services.config.recaptcha_private_site_key
+						self.services.config.registration.recaptcha_private_site_key
 					else {
 						return Err(StandardErrorBody::new(
 							ErrorKind::Forbidden,
@@ -634,7 +634,7 @@ impl Service {
 		// Allow registration if it's enabled in the config file or if this is
 		// the first run (so the first user account can be created)
 		let allow_registration =
-			self.services.config.allow_registration || self.services.firstrun.is_first_run();
+			self.services.config.registration.enable || self.services.firstrun.is_first_run();
 
 		// Trusted flow is only available if any registration tokens exist
 		let trusted = {
@@ -666,7 +666,14 @@ impl Service {
 
 			if !allow_registration || self.services.firstrun.is_first_run() {
 				UntrustedFlowStatus::Unavailable
-			} else if self.services.config.recaptcha_private_site_key.is_some() || require_email {
+			} else if self
+				.services
+				.config
+				.registration
+				.recaptcha_private_site_key
+				.is_some()
+				|| require_email
+			{
 				UntrustedFlowStatus::Available { require_email }
 			} else if self.services.config.enable_challengeless_registration() {
 				UntrustedFlowStatus::Available { require_email: false }
