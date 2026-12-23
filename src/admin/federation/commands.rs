@@ -63,6 +63,7 @@ impl crate::Context<'_> {
 			.limit_read_text(
 				self.services
 					.config
+					.listener
 					.max_request_size
 					.try_into()
 					.expect("u64 fits into usize"),

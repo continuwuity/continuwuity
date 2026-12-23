@@ -198,7 +198,7 @@ fn bound_method<B>(mut request: http::Request<B>) -> http::Request<B> {
 }
 
 fn body_limit_layer(server: &Server) -> DefaultBodyLimit {
-	DefaultBodyLimit::max(server.config.max_request_size)
+	DefaultBodyLimit::max(server.config.listener.max_request_size)
 }
 
 #[tracing::instrument(name = "panic", level = "error", skip_all)]

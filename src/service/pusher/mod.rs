@@ -372,6 +372,7 @@ impl Service {
 			.limit_read(
 				self.services
 					.config
+					.listener
 					.max_request_size
 					.try_into()
 					.expect("usize fits into u64"),

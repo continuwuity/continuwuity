@@ -117,6 +117,7 @@ async fn init(server: &Arc<Server>) -> Result<UnixListener> {
 
 	let config = &server.config;
 	let path = config
+		.listener
 		.unix_socket_path
 		.as_ref()
 		.expect("failed to extract configured unix socket path");
@@ -139,7 +140,7 @@ async fn init(server: &Arc<Server>) -> Result<UnixListener> {
 		return Err!("Failed to bind listener {path:?}: {e}");
 	}
 
-	let socket_perms = config.unix_socket_perms.to_string();
+	let socket_perms = config.listener.unix_socket_perms.to_string();
 	let octal_perms =
 		u32::from_str_radix(&socket_perms, 8).expect("failed to convert octal permissions");
 	let perms = std::fs::Permissions::from_mode(octal_perms);

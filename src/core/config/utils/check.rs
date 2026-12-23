@@ -62,7 +62,7 @@ pub fn check(config: &Config) -> Result {
 		));
 	}
 
-	if cfg!(not(unix)) && config.unix_socket_path.is_some() {
+	if cfg!(not(unix)) && config.listener.unix_socket_path.is_some() {
 		return Err!(Config(
 			"unix_socket_path",
 			"UNIX socket support is only available on *nix platforms. Please remove \
@@ -70,15 +70,15 @@ pub fn check(config: &Config) -> Result {
 		));
 	}
 
-	if config.unix_socket_path.is_none() && config.get_bind_hosts().is_empty() {
+	if config.listener.unix_socket_path.is_none() && config.get_bind_hosts().is_empty() {
 		return Err!(Config("address", "No TCP addresses were specified to listen on"));
 	}
 
-	if config.unix_socket_path.is_none() && config.get_bind_ports().is_empty() {
+	if config.listener.unix_socket_path.is_none() && config.get_bind_ports().is_empty() {
 		return Err!(Config("port", "No ports were specified to listen on"));
 	}
 
-	if config.unix_socket_path.is_none() {
+	if config.listener.unix_socket_path.is_none() {
 		config.get_bind_addrs().iter().for_each(|addr| {
 			use std::path::Path;
 
@@ -167,7 +167,7 @@ pub fn check(config: &Config) -> Result {
 		));
 	}
 
-	if config.max_request_size < 10_000_000 {
+	if config.listener.max_request_size < 10_000_000 {
 		return Err!(Config(
 			"max_request_size",
 			"Max request size is less than 10MB. Please increase it as this is too low for \

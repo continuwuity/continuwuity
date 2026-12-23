@@ -31,7 +31,7 @@ pub(crate) async fn get_media_config_route(
 	_body: Ruma<get_media_config::v1::Request>,
 ) -> Result<get_media_config::v1::Response> {
 	Ok(get_media_config::v1::Response::new(Some(ruma_from_usize(
-		services.server.config.max_request_size,
+		services.server.config.listener.max_request_size,
 	))))
 }
 

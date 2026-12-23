@@ -16,7 +16,7 @@ pub(super) async fn serve(
 	handle: ServerHandle<SocketAddr>,
 	addrs: Vec<SocketAddr>,
 ) -> Result {
-	let tls = &server.config.tls;
+	let tls = &server.config.listener.tls;
 	let certs = tls.certs.as_ref().ok_or_else(|| {
 		err!(Config("tls.certs", "Missing required value in tls config section"))
 	})?;

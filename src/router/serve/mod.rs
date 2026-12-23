@@ -29,9 +29,9 @@ pub(super) async fn serve(
 
 	let addrs = config.get_bind_addrs();
 	let (app, _guard) = layers::build(&services)?;
-	if cfg!(unix) && config.unix_socket_path.is_some() {
+	if cfg!(unix) && config.listener.unix_socket_path.is_some() {
 		unix::serve(server, app, shutdown).await
-	} else if config.tls.certs.is_some() {
+	} else if config.listener.tls.certs.is_some() {
 		#[cfg(feature = "direct_tls")]
 		return tls::serve(server, app, handle, addrs).await;
 

@@ -308,10 +308,11 @@ impl super::Service {
 			self.services
 				.server
 				.config
+				.listener
 				.max_request_size
 				.saturating_mul(10)
 		} else {
-			self.services.server.config.max_request_size
+			self.services.server.config.listener.max_request_size
 		}
 		.try_into()
 		.expect("size_limit (usize) should fit within a u64");

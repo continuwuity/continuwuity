@@ -110,7 +110,7 @@ where
 	) -> impl Future<Output = Result<Self, Self::Rejection>> {
 		std::future::ready(Self::for_config(
 			parts,
-			&state.config.accepted_ip_sources,
+			&state.config.listener.accepted_ip_sources,
 			state.config.request_ip_source.as_ref(),
 		))
 	}

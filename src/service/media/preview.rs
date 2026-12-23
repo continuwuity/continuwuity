@@ -196,6 +196,7 @@ impl Service {
 				self.services
 					.server
 					.config
+					.listener
 					.max_request_size
 					.try_into()
 					.expect("u64 should fit in usize"),
@@ -275,6 +276,7 @@ impl Service {
 				self.services
 					.server
 					.config
+					.listener
 					.max_request_size
 					.try_into()
 					.expect("u64 should fit in usize"),
@@ -324,6 +326,7 @@ impl Service {
 				self.services
 					.server
 					.config
+					.listener
 					.max_request_size
 					.try_into()
 					.expect("u64 should fit in usize"),

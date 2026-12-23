@@ -63,7 +63,7 @@ where
 
 		// Read the body
 		let body = {
-			let max_body_size = services.server.config.max_request_size;
+			let max_body_size = services.server.config.listener.max_request_size;
 
 			// Check if the Content-Length header is present and valid, saves us
 			// streaming the response into memory
