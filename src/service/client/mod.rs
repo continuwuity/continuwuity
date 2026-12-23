@@ -377,7 +377,7 @@ fn get_dns_resolver(server: &Arc<Server>) -> Result<Arc<TokioResolver>> {
 	let (system_resolver_config, mut opts) =
 		match hickory_resolver::system_conf::read_system_conf() {
 			| Ok(system_conf) => system_conf,
-			| Err(e) if config.dns_servers.is_empty() =>
+			| Err(e) if config.dns.resolvers.is_empty() =>
 				return Err(err!(error!("Failed to configure DNS resolver from system: {e}"))),
 			| Err(e) => {
 				warn!("Failed to read system DNS configuration, using dns_servers: {e}");
@@ -398,7 +398,8 @@ fn get_dns_resolver(server: &Arc<Server>) -> Result<Arc<TokioResolver>> {
 	// Read nameservers from c10y config file
 	let config_nameservers: Vec<NameServerConfig> = server
 		.config
-		.dns_servers
+		.dns
+		.resolvers
 		.iter()
 		.filter_map(IntoName::to_ip)
 		.map(NameServerConfig::udp_and_tcp)
@@ -417,28 +418,23 @@ fn get_dns_resolver(server: &Arc<Server>) -> Result<Arc<TokioResolver>> {
 	for sys_conf in nameservers {
 		let mut ns = sys_conf;
 
-		if config.query_over_tcp_only {
+		if config.dns.query_over_tcp_only {
 			ns.connections = vec![ConnectionConfig::tcp()];
 		}
-
-		ns.trust_negative_responses = !config.query_all_nameservers;
 
 		conf.add_name_server(ns);
 	}
 
-	opts.cache_size = u64::from(config.dns_cache_entries);
+	opts.cache_size = u64::from(config.dns.cache_entries);
 	opts.preserve_intermediates = true;
-	opts.negative_min_ttl = Some(Duration::from_secs(config.dns_min_ttl_nxdomain));
-	opts.negative_max_ttl = Some(Duration::from_hours(720));
-	opts.positive_min_ttl = Some(Duration::from_secs(config.dns_min_ttl));
-	opts.positive_max_ttl = Some(Duration::from_hours(168));
-	opts.timeout = Duration::from_secs(config.dns_timeout);
-	opts.attempts = config.dns_attempts.into();
-	opts.try_tcp_on_error = config.dns_tcp_fallback;
+	opts.negative_min_ttl = Some(Duration::from_secs(config.dns.nxdomain_minimum_ttl));
+	opts.timeout = Duration::from_secs(config.dns.query_timeout);
+	opts.attempts = config.dns.retries.into();
+	opts.try_tcp_on_error = config.dns.retry_with_tcp;
 	opts.num_concurrent_reqs = 1;
 	opts.edns0 = true;
 	opts.case_randomization = true;
-	opts.ip_strategy = match config.ip_lookup_strategy {
+	opts.ip_strategy = match config.dns.ip_lookup_strategy {
 		| 1 => hickory_resolver::config::LookupIpStrategy::Ipv4Only,
 		| 2 => hickory_resolver::config::LookupIpStrategy::Ipv6Only,
 		| 3 => hickory_resolver::config::LookupIpStrategy::Ipv4AndIpv6,

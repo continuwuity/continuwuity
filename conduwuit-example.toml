@@ -61,103 +61,6 @@
 # env: CONTINUWUITY_ALLOW_ANNOUNCEMENTS_CHECK
 #allow_announcements_check = true
 
-# DNS servers to use instead of system defaults. Does NOT accept IP:Port
-# pairs, only plain IPs. IPv6 addresses should be without brackets.
-#
-# Uses system configuration (/etc/resolv.conf) if empty.
-#
-# env: CONTINUWUITY_DNS_SERVERS
-#dns_servers = []
-
-# Maximum entries stored in DNS memory-cache. The size of an entry may
-# vary so please take care if raising this value excessively. Only
-# decrease this when using an external DNS cache. Please note that
-# systemd-resolved does *not* count as an external cache, even when
-# configured to do so.
-#
-# env: CONTINUWUITY_DNS_CACHE_ENTRIES
-#dns_cache_entries = 32768
-
-# Minimum time-to-live in seconds for entries in the DNS cache. The
-# default may appear high to most administrators; this is by design as the
-# majority of NXDOMAINs are correct for a long time (e.g. the server is no
-# longer running Matrix). Only decrease this if you are using an external
-# DNS cache.
-#
-# env: CONTINUWUITY_DNS_MIN_TTL
-#dns_min_ttl = 10800
-
-# Minimum time-to-live in seconds for NXDOMAIN entries in the DNS cache.
-# This value is critical for the server to federate efficiently.
-# NXDOMAIN's are assumed to not be returning to the federation and
-# aggressively cached rather than constantly rechecked.
-#
-# Defaults to 3 days as these are *very rarely* false negatives.
-#
-# env: CONTINUWUITY_DNS_MIN_TTL_NXDOMAIN
-#dns_min_ttl_nxdomain = 259200
-
-# Number of DNS nameserver retries after a timeout or error.
-#
-# env: CONTINUWUITY_DNS_ATTEMPTS
-#dns_attempts = 10
-
-# The number of seconds to wait for a reply to a DNS query. Please note
-# that recursive queries can take up to several seconds for some domains,
-# so this value should not be too low, especially on slower hardware or
-# resolvers.
-#
-# env: CONTINUWUITY_DNS_TIMEOUT
-#dns_timeout = 10
-
-# Fallback to TCP on DNS errors. Set this to false if unsupported by
-# nameserver.
-#
-# env: CONTINUWUITY_DNS_TCP_FALLBACK
-#dns_tcp_fallback = true
-
-# Enable to query all nameservers until the domain is found. Referred to
-# as "trust_negative_responses" in hickory_resolver. This can avoid
-# useless DNS queries if the first nameserver responds with NXDOMAIN or
-# an empty NOERROR response.
-#
-# env: CONTINUWUITY_QUERY_ALL_NAMESERVERS
-#query_all_nameservers = true
-
-# Enable using *only* TCP for querying your specified nameservers instead
-# of UDP.
-#
-# If you are running continuwuity in a container environment, this config
-# option may need to be enabled. For more details, see:
-# https://continuwuity.org/troubleshooting.html#potential-dns-issues-when-using-docker
-#
-# env: CONTINUWUITY_QUERY_OVER_TCP_ONLY
-#query_over_tcp_only = false
-
-# DNS A/AAAA record lookup strategy
-#
-# Takes a number of one of the following options:
-# 1 - Ipv4Only (Only query for A records, no AAAA/IPv6)
-#
-# 2 - Ipv6Only (Only query for AAAA records, no A/IPv4)
-#
-# 3 - Ipv4AndIpv6 (Query for A and AAAA records in parallel, uses whatever
-# returns a successful response first)
-#
-# 4 - Ipv6thenIpv4 (Query for AAAA record, if that fails then query the A
-# record)
-#
-# 5 - Ipv4thenIpv6 (Query for A record, if that fails then query the AAAA
-# record)
-#
-# If you don't have IPv6 networking, then for better DNS performance it
-# may be suitable to set this to Ipv4Only (1) as you will never ever use
-# the AAAA record contents even if the AAAA record is successful instead
-# of the A record.
-#
-# env: CONTINUWUITY_IP_LOOKUP_STRATEGY
-#ip_lookup_strategy = 5
-
 # Maximum number of prev_events the server will request from
 # other servers.
 #
@@ -2511,6 +2414,88 @@
 #
 # env: CONTINUWUITY_DATABASE__ROCKSDB__DIRECT_IO
 #direct_io = true
+
+[global.dns]
+
+# DNS servers to use instead of system defaults. Does NOT accept IP:Port
+# pairs, only plain IPs. IPv6 addresses should be without brackets.
+#
+# Uses system configuration (/etc/resolv.conf) if empty.
+#
+# env: CONTINUWUITY_DNS__RESOLVERS
+#resolvers = []
+
+# Maximum entries stored in DNS memory-cache. The size of an entry may
+# vary so please take care if raising this value excessively. Only
+# decrease this when using an external DNS cache. Please note that
+# systemd-resolved does *not* count as an external cache, even when
+# configured to do so.
+#
+# Set this to zero if you are using an external caching DNS resolver, like
+# Unbound.
+#
+# env: CONTINUWUITY_DNS__CACHE_ENTRIES
+#cache_entries = 32768
+
+# Minimum time-to-live in seconds for NXDOMAIN entries in the DNS cache.
+# This value is critical for the server to federate efficiently.
+# NXDOMAIN's are assumed to not be returning to the federation and
+# aggressively cached rather than constantly rechecked.
+#
+# Defaults to 3 days as these are *very rarely* false negatives.
+#
+# env: CONTINUWUITY_DNS__NXDOMAIN_MINIMUM_TTL
+#nxdomain_minimum_ttl = 259200
+
+# Number of DNS nameserver retries after a timeout or error.
+#
+# env: CONTINUWUITY_DNS__RETRIES
+#retries = 10
+
+# The number of seconds to wait for a reply to a DNS query. Please note
+# that recursive queries can take up to several seconds for some domains,
+# so this value should not be too low, especially on slower hardware or
+# resolvers.
+#
+# env: CONTINUWUITY_DNS__QUERY_TIMEOUT
+#query_timeout = 10
+
+# Retry failing queries with TCP if UDP errors.
+# Set this to false if unsupported by nameserver.
+#
+# env: CONTINUWUITY_DNS__RETRY_WITH_TCP
+#retry_with_tcp = true
+
+# DNS A/AAAA record lookup strategy.
+#
+# Takes a number of one of the following options:
+# 1 - Ipv4Only (Only query for A records, no AAAA/IPv6)
+#
+# 2 - Ipv6Only (Only query for AAAA records, no A/IPv4)
+#
+# 3 - Ipv4AndIpv6 (Query for A and AAAA records in parallel, uses whatever
+# returns a successful response first)
+#
+# 4 - Ipv6thenIpv4 (Query for AAAA record, if that fails then query the A
+# record)
+#
+# 5 - Ipv4thenIpv6 (Query for A record, if that fails then query the AAAA
+# record)
+#
+# If you don't have IPv6 networking, then for better DNS performance it
+# may be suitable to set this to Ipv4Only (1) as you will never ever use
+# the AAAA record contents.
+#
+# If you have IPv6 networking, it is recommended to leave this value on
+# Ipv4thenIpv6 (5), since IPv6 in federation is still rare and is also
+# commonly misconfigured.
+#
+# Continuwuity does not support the "happy eyeballs" algorithm yet, you
+# have to prefer IPv4 OR IPv6 - connection failures will not degrade to
+# the other family.
+#
+# env: CONTINUWUITY_DNS__IP_LOOKUP_STRATEGY
+#ip_lookup_strategy = 5
 
 [global.experiments]
 # Continuwuity's experimental features are frequently updated.

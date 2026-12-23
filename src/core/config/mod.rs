@@ -101,6 +101,9 @@ pub struct Config {
 	/// display: nested
 	pub database: database::Database,
 
+	/// display: nested
+	pub dns: dns::DNS,
+
 	/// Text which will be added to the end of the user's displayname upon
 	/// registration with a space before the text. In Conduit, this was the
 	/// lightning bolt emoji.
@@ -122,107 +125,6 @@ pub struct Config {
 	/// default: true
 	#[serde(default = "true_fn")]
 	pub allow_announcements_check: bool,
-
-	/// DNS servers to use instead of system defaults. Does NOT accept IP:Port
-	/// pairs, only plain IPs. IPv6 addresses should be without brackets.
-	///
-	/// Uses system configuration (/etc/resolv.conf) if empty.
-	///
-	/// default: []
-	#[serde(default)]
-	pub dns_servers: Vec<String>,
-
-	/// Maximum entries stored in DNS memory-cache. The size of an entry may
-	/// vary so please take care if raising this value excessively. Only
-	/// decrease this when using an external DNS cache. Please note that
-	/// systemd-resolved does *not* count as an external cache, even when
-	/// configured to do so.
-	///
-	/// default: 32768
-	#[serde(default = "default_dns_cache_entries")]
-	pub dns_cache_entries: u32,
-
-	/// Minimum time-to-live in seconds for entries in the DNS cache. The
-	/// default may appear high to most administrators; this is by design as the
-	/// majority of NXDOMAINs are correct for a long time (e.g. the server is no
-	/// longer running Matrix). Only decrease this if you are using an external
-	/// DNS cache.
-	///
-	/// default: 10800
-	#[serde(default = "default_dns_min_ttl")]
-	pub dns_min_ttl: u64,
-
-	/// Minimum time-to-live in seconds for NXDOMAIN entries in the DNS cache.
-	/// This value is critical for the server to federate efficiently.
-	/// NXDOMAIN's are assumed to not be returning to the federation and
-	/// aggressively cached rather than constantly rechecked.
-	///
-	/// Defaults to 3 days as these are *very rarely* false negatives.
-	///
-	/// default: 259200
-	#[serde(default = "default_dns_min_ttl_nxdomain")]
-	pub dns_min_ttl_nxdomain: u64,
-
-	/// Number of DNS nameserver retries after a timeout or error.
-	///
-	/// default: 10
-	#[serde(default = "default_dns_attempts")]
-	pub dns_attempts: u16,
-
-	/// The number of seconds to wait for a reply to a DNS query. Please note
-	/// that recursive queries can take up to several seconds for some domains,
-	/// so this value should not be too low, especially on slower hardware or
-	/// resolvers.
-	///
-	/// default: 10
-	#[serde(default = "default_dns_timeout")]
-	pub dns_timeout: u64,
-
-	/// Fallback to TCP on DNS errors. Set this to false if unsupported by
-	/// nameserver.
-	#[serde(default = "true_fn")]
-	pub dns_tcp_fallback: bool,
-
-	/// Enable to query all nameservers until the domain is found. Referred to
-	/// as "trust_negative_responses" in hickory_resolver. This can avoid
-	/// useless DNS queries if the first nameserver responds with NXDOMAIN or
-	/// an empty NOERROR response.
-	#[serde(default = "true_fn")]
-	pub query_all_nameservers: bool,
-
-	/// Enable using *only* TCP for querying your specified nameservers instead
-	/// of UDP.
-	///
-	/// If you are running continuwuity in a container environment, this config
-	/// option may need to be enabled. For more details, see:
-	/// https://continuwuity.org/troubleshooting.html#potential-dns-issues-when-using-docker
-	#[serde(default)]
-	pub query_over_tcp_only: bool,
-
-	/// DNS A/AAAA record lookup strategy
-	///
-	/// Takes a number of one of the following options:
-	/// 1 - Ipv4Only (Only query for A records, no AAAA/IPv6)
-	///
-	/// 2 - Ipv6Only (Only query for AAAA records, no A/IPv4)
-	///
-	/// 3 - Ipv4AndIpv6 (Query for A and AAAA records in parallel, uses whatever
-	/// returns a successful response first)
-	///
-	/// 4 - Ipv6thenIpv4 (Query for AAAA record, if that fails then query the A
-	/// record)
-	///
-	/// 5 - Ipv4thenIpv6 (Query for A record, if that fails then query the AAAA
-	/// record)
-	///
-	/// If you don't have IPv6 networking, then for better DNS performance it
-	/// may be suitable to set this to Ipv4Only (1) as you will never ever use
-	/// the AAAA record contents even if the AAAA record is successful instead
-	/// of the A record.
-	///
-	/// default: 5
-	#[serde(default = "default_ip_lookup_strategy")]
-	pub ip_lookup_strategy: u8,
 
 	/// Maximum number of prev_events the server will request from
 	/// other servers.
@@ -2739,12 +2641,6 @@ macro_rules! config_defaults {
 
 config_defaults! {
 	true_fn: bool = true;
-	default_dns_cache_entries: u32 = 32768;
-	default_dns_min_ttl: u64 = 60 * 180;
-	default_dns_min_ttl_nxdomain: u64 = 60 * 60 * 24 * 3;
-	default_dns_attempts: u16 = 10;
-	default_dns_timeout: u64 = 10;
-	default_ip_lookup_strategy: u8 = 5;
 	default_request_conn_timeout: u64 = 10;
 	default_request_timeout: u64 = 35;
 	default_request_total_timeout: u64 = 320;
@@ -2875,6 +2771,8 @@ fn default_unauthenticated_request_ratelimit<K: Hash + Eq + Clone>() -> PerMinut
 pub mod listener;
 
 pub mod database;
+
+pub mod dns;
 
 pub mod experiments;
 
