@@ -123,165 +123,6 @@ pub struct Config {
 	#[serde(default = "true_fn")]
 	pub allow_announcements_check: bool,
 
-	/// Set this to any float value to multiply continuwuity's in-memory LRU
-	/// caches with such as "auth_chain_cache_capacity".
-	///
-	/// May be useful if you have significant memory to spare to increase
-	/// performance.
-	///
-	/// If you have low memory, reducing this may be viable.
-	///
-	/// By default, the individual caches such as "auth_chain_cache_capacity"
-	/// are scaled by your CPU core count.
-	///
-	/// default: 1.0
-	#[serde(
-		default = "default_cache_capacity_modifier",
-		alias = "conduit_cache_capacity_modifier"
-	)]
-	pub cache_capacity_modifier: f64,
-
-	/// The maximum number of Persisted Data Units (PDUs) to cache.
-	/// Accepts any 32-bit integer.
-	///
-	/// PDUs are events broadcast from one homeserver to any others that have
-	/// joined the same room (identified by Room ID). They are persisted in
-	/// long-term storage and record the history of messages and state
-	/// for a room.
-	///
-	/// An example of a PDU would be a message or joining a room.
-	///
-	/// Setting this higher might be useful if the server has a large memory
-	/// capacity and is noticeably I/O limited.
-	///
-	/// This defaults to 100,000 + (10,000 * CPU core count)
-	///
-	/// default: varies by system
-	#[serde(default = "default_pdu_cache_capacity")]
-	pub pdu_cache_capacity: u32,
-
-	/// The maximum number of auth chains to cache.
-	/// Accepts any 32-bit integer.
-	///
-	/// When determining is a user is authorized to send an event,
-	/// the server will first check the cache for an auth chain.
-	/// If the auth chain is not present in the cache,
-	/// The server will read the auth chain from the database
-	/// and add it to the cache.
-	///
-	/// This defaults to 100,000 + (10,000 * CPU core count)
-	///
-	/// default: varies by system
-	#[serde(default = "default_auth_chain_cache_capacity")]
-	pub auth_chain_cache_capacity: u32,
-
-	/// Determines the cache size for eventid data references.
-	/// Accepts any 32-bit integer.
-	///
-	/// Each matrix event can be referenced in the database via either
-	/// an eventid (string) or a shorteventid (64-bit integer).
-	/// This caps the capacity of cached eventids referenced
-	/// by their shorteventid.
-	///
-	/// This defaults to 100,000 + (50,000 * CPU core count)
-	///
-	/// default: varies by system
-	#[serde(default = "default_shorteventid_cache_capacity")]
-	pub shorteventid_cache_capacity: u32,
-
-	/// Determines the cache size for eventid data references.
-	/// Accepts any 32-bit integer.
-	///
-	/// Each matrix event can be referenced in the database via either
-	/// an eventid (string) or a shorteventid (64-bit integer).
-	/// This caps the capacity of cached shorteventids referenced
-	/// by their eventid.
-	///
-	/// This defaults to 100,000 + (25,000 * CPU core count)
-	///
-	/// default: varies by system
-	#[serde(default = "default_eventidshort_cache_capacity")]
-	pub eventidshort_cache_capacity: u32,
-
-	/// Determines the cache size for pdu data references.
-	/// Accepts any 32-bit integer.
-	///
-	/// This caps the capacity of cached pdus referenced
-	/// by their eventid.
-	///
-	/// This defaults to 100,000 + (25,000 * CPU core count)
-	///
-	/// default: varies by system
-	#[serde(default = "default_eventid_pdu_cache_capacity")]
-	pub eventid_pdu_cache_capacity: u32,
-
-	/// Determines the cache size for state key data references.
-	/// Accepts any 32-bit integer.
-	///
-	/// State keys are used by the server to verify that a token
-	/// from a third-party invite event was actually generated
-	/// by the server where the room resides.
-	///
-	/// These state keys can be referenced in the database via either
-	/// a statekey (string) or a shortstatekey (64-bit integer).
-	/// This caps the capacity of cached statekeys referenced
-	/// by shortstatekeys.
-	///
-	/// This defaults to 100,000 + (10,000 * CPU core count)
-	///
-	/// default: varies by system
-	#[serde(default = "default_shortstatekey_cache_capacity")]
-	pub shortstatekey_cache_capacity: u32,
-
-	/// Determines the cache size for state key data references.
-	/// Accepts any 32-bit integer.
-	///
-	/// State keys are used by the server to verify that a token
-	/// from a third-party invite event was actually generated
-	/// by the server where the room resides.
-	///
-	/// These state keys can be referenced in the database via either
-	/// a statekey (string) or a shortstatekey (64-bit integer).
-	/// This caps the capacity of cached shortstatekeys referenced
-	/// by statekeys.
-	///
-	/// This defaults to 100,000 + (10,000 * CPU core count)
-	///
-	/// default: varies by system
-	#[serde(default = "default_statekeyshort_cache_capacity")]
-	pub statekeyshort_cache_capacity: u32,
-
-	/// Determines the cache size for event_data references scoped
-	/// by server_name.
-	/// Accepts any 32-bit integer.
-	///
-	/// Event data can be referenced in the database by server name.
-	/// This is useful if the server needs to clear all events associated
-	/// with a particular federated server, for example.
-	/// This caps the capacity of cached event_data referenced
-	/// by server_name.
-	///
-	/// This defaults to 500,000 + (100,000 * CPU core count)
-	///
-	/// default: varies by system
-	#[serde(default = "default_servernameevent_data_cache_capacity")]
-	pub servernameevent_data_cache_capacity: u32,
-
-	/// Determines the cache size for room states.
-	/// Accepts any 32-bit integer.
-	///
-	/// To ensure data integrity of room events across asynchronous
-	/// requests from federated servers, Matrix tracks the state
-	/// of a room using a statehash and the changes since the
-	/// previous (parent) statehash.
-	/// This caps the capacity of cached room state data.
-	///
-	/// This defaults to 100 * CPU core count.
-	///
-	/// default: varies by system
-	#[serde(default = "default_stateinfo_cache_capacity")]
-	pub stateinfo_cache_capacity: u32,
-
 	/// DNS servers to use instead of system defaults. Does NOT accept IP:Port
 	/// pairs, only plain IPs. IPv6 addresses should be without brackets.
 	///
@@ -2898,7 +2739,6 @@ macro_rules! config_defaults {
 
 config_defaults! {
 	true_fn: bool = true;
-	default_cache_capacity_modifier: f64 = 1.0;
 	default_dns_cache_entries: u32 = 32768;
 	default_dns_min_ttl: u64 = 60 * 180;
 	default_dns_min_ttl_nxdomain: u64 = 60 * 60 * 24 * 3;
@@ -2967,15 +2807,6 @@ config_defaults! {
 	default_preferred_username_claim: String = "preferred_username".to_owned();
 	default_delayed_events_max_delay_ms: u64 = 7 * 24 * 60 * 60 * 1000;
 	default_delayed_events_max_scheduled: u64 = 100;
-	default_pdu_cache_capacity: u32 = parallelism_scaled_u32(10_000).saturating_add(100_000);
-	default_auth_chain_cache_capacity: u32 = parallelism_scaled_u32(10_000).saturating_add(100_000);
-	default_shorteventid_cache_capacity: u32 = parallelism_scaled_u32(50_000).saturating_add(100_000);
-	default_eventidshort_cache_capacity: u32 = parallelism_scaled_u32(25_000).saturating_add(100_000);
-	default_eventid_pdu_cache_capacity: u32 = parallelism_scaled_u32(25_000).saturating_add(100_000);
-	default_shortstatekey_cache_capacity: u32 = parallelism_scaled_u32(10_000).saturating_add(100_000);
-	default_statekeyshort_cache_capacity: u32 = parallelism_scaled_u32(10_000).saturating_add(100_000);
-	default_servernameevent_data_cache_capacity: u32 = parallelism_scaled_u32(100_000).saturating_add(500_000);
-	default_stateinfo_cache_capacity: u32 = parallelism_scaled_u32(100);
 	default_tracing_flame_filter: String = cfg!(debug_assertions)
 		.then_some("trace,h2=off")
 		.unwrap_or("info")

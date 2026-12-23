@@ -206,14 +206,15 @@ fn get_cache(ctx: &Context, desc: &Descriptor) -> Option<Cache> {
 	// legacy-compat way
 	let config = &ctx.server.config;
 	let cap = match desc.name {
-		| "eventid_pduid" => Some(config.eventid_pdu_cache_capacity),
-		| "eventid_shorteventid" => Some(config.eventidshort_cache_capacity),
-		| "shorteventid_eventid" => Some(config.shorteventid_cache_capacity),
-		| "shorteventid_authchain" => Some(config.auth_chain_cache_capacity),
-		| "shortstatekey_statekey" => Some(config.shortstatekey_cache_capacity),
-		| "statekey_shortstatekey" => Some(config.statekeyshort_cache_capacity),
-		| "servernameevent_data" => Some(config.servernameevent_data_cache_capacity),
-		| "pduid_pdu" | "eventid_outlierpdu" => Some(config.pdu_cache_capacity),
+		| "eventid_pduid" => Some(config.database.caches.eventid_pdu_cache_capacity),
+		| "eventid_shorteventid" => Some(config.database.caches.eventidshort_cache_capacity),
+		| "shorteventid_eventid" => Some(config.database.caches.shorteventid_cache_capacity),
+		| "shorteventid_authchain" => Some(config.database.caches.auth_chain_cache_capacity),
+		| "shortstatekey_statekey" => Some(config.database.caches.shortstatekey_cache_capacity),
+		| "statekey_shortstatekey" => Some(config.database.caches.statekeyshort_cache_capacity),
+		| "servernameevent_data" =>
+			Some(config.database.caches.servernameevent_data_cache_capacity),
+		| "pduid_pdu" | "eventid_outlierpdu" => Some(config.database.caches.pdu_cache_capacity),
 		| _ => None,
 	}
 	.map(TryInto::try_into)
@@ -278,7 +279,7 @@ pub(crate) fn cache_size(config: &Config, base_size: u32, entity_size: usize) ->
 
 #[allow(clippy::as_conversions, clippy::cast_sign_loss, clippy::cast_possible_truncation)]
 pub(crate) fn cache_size_f64(config: &Config, base_size: f64, entity_size: usize) -> usize {
-	let ents = base_size * config.cache_capacity_modifier;
+	let ents = base_size * config.database.caches.cache_capacity_modifier;
 
 	(ents as usize)
 		.checked_mul(entity_size)

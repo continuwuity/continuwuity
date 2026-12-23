@@ -15,9 +15,10 @@ impl Data {
 	pub(super) fn new(args: &crate::Args<'_>) -> Self {
 		let db = &args.db;
 		let config = &args.server.config;
-		let cache_size = f64::from(config.auth_chain_cache_capacity);
-		let cache_size = usize_from_f64(cache_size * config.cache_capacity_modifier)
-			.expect("valid cache size");
+		let cache_size = f64::from(config.database.caches.auth_chain_cache_capacity);
+		let cache_size =
+			usize_from_f64(cache_size * config.database.caches.cache_capacity_modifier)
+				.expect("valid cache size");
 		Self {
 			shorteventid_authchain: db["shorteventid_authchain"].clone(),
 			auth_chain_cache: SyncMutex::new(LruCache::new(cache_size)),
