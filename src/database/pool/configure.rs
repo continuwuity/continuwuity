@@ -17,7 +17,7 @@ pub(super) fn configure(server: &Arc<Server>) -> (usize, Vec<usize>, Vec<usize>)
 	let config = &server.config;
 
 	// This finds the block device and gathers all the properties we need.
-	let path: PathBuf = config.database_path.clone();
+	let path: PathBuf = config.database.path.clone();
 	let device_name = storage::name_from_path(&path).log_debug_err().ok();
 	let device_prop = storage::parallelism(&path);
 

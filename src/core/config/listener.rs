@@ -8,12 +8,7 @@ use either::{Either, Left, Right};
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
-#[config_example_generator(
-	filename = "conduwuit-example.toml",
-	section = "global.listener",
-	undocumented = "# This item is undocumented. Please contribute documentation for it.",
-	header = "### HTTP listener configuration"
-)]
+#[config_example_generator(filename = "conduwuit-example.toml", section = "global.listener")]
 pub struct ListenerConfig {
 	/// The default address (IPv4 or IPv6) continuwuity will listen on.
 	///

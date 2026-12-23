@@ -61,7 +61,7 @@ impl Server {
 
 		info!(
 			server_name = %config.server_name,
-			database_path = ?config.database_path,
+			database_path = ?config.database.path,
 			log_levels = %config.log,
 			"{}",
 			conduwuit_core::version(),

@@ -95,39 +95,11 @@ pub struct Config {
 	/// example: "continuwuity.org"
 	pub server_name: OwnedServerName,
 
-	/// This is the only directory where continuwuity will save its data,
-	/// including media. Note: this was previously "/var/lib/matrix-conduit".
-	///
-	/// YOU NEED TO EDIT THIS, UNLESS you are running continuwuity as a
-	/// `systemd` service. The service file sets it to `/var/lib/conduwuit`
-	/// using an environment variable and also grants write access.
-	///
-	/// example: "/var/lib/conduwuit"
-	pub database_path: PathBuf,
-
 	/// display: nested
 	pub listener: listener::ListenerConfig,
 
-	/// continuwuity supports online database backups using RocksDB's Backup
-	/// engine API. To use this, set a database backup path that continuwuity
-	/// can write to.
-	///
-	/// If you are using systemd, you will need to add the path to
-	/// ReadWritePaths in the service file, preferably via a drop-in file
-	/// through `systemctl edit`.
-	///
-	/// For more information, see:
-	/// https://continuwuity.org/maintenance.html#backups
-	///
-	/// example: "/opt/continuwuity-db-backups"
-	pub database_backup_path: Option<PathBuf>,
-
-	/// The amount of online RocksDB database backups to keep/retain, if using
-	/// "database_backup_path", before deleting the oldest one.
-	///
-	/// default: 1
-	#[serde(default = "default_database_backups_to_keep")]
-	pub database_backups_to_keep: i16,
+	/// display: nested
+	pub database: database::Database,
 
 	/// Text which will be added to the end of the user's displayname upon
 	/// registration with a space before the text. In Conduit, this was the
@@ -168,38 +140,6 @@ pub struct Config {
 		alias = "conduit_cache_capacity_modifier"
 	)]
 	pub cache_capacity_modifier: f64,
-
-	/// Set this to any float value in megabytes for continuwuity to tell the
-	/// database engine that this much memory is available for database read
-	/// caches.
-	///
-	/// May be useful if you have significant memory to spare to increase
-	/// performance.
-	///
-	/// Similar to the individual LRU caches, this is scaled up with your CPU
-	/// core count.
-	///
-	/// This defaults to 128.0 + (64.0 * CPU core count).
-	///
-	/// default: varies by system
-	#[serde(default = "default_db_cache_capacity_mb")]
-	pub db_cache_capacity_mb: f64,
-
-	/// Set this to any float value in megabytes for continuwuity to tell the
-	/// database engine that this much memory is available for database write
-	/// caches.
-	///
-	/// May be useful if you have significant memory to spare to increase
-	/// performance.
-	///
-	/// Similar to the individual LRU caches, this is scaled up with your CPU
-	/// core count.
-	///
-	/// This defaults to 48.0 + (4.0 * CPU core count).
-	///
-	/// default: varies by system
-	#[serde(default = "default_db_write_buffer_capacity_mb")]
-	pub db_write_buffer_capacity_mb: f64,
 
 	/// The maximum number of Persisted Data Units (PDUs) to cache.
 	/// Accepts any 32-bit integer.
@@ -442,33 +382,6 @@ pub struct Config {
 	/// default: 5
 	#[serde(default = "default_ip_lookup_strategy")]
 	pub ip_lookup_strategy: u8,
-
-	/// DEPRECATED: The preferred source to use for getting the real client IP.
-	///
-	/// Takes any of the following options:
-	///
-	/// "cf_connecting_ip" - `Cf-Connecting-Ip` header
-	/// "cloudfront_viewer_address" - `CloudFront-Viewer-Address` header
-	/// "fly_client_ip" - `Fly-Client-IP` header
-	/// "x_forwarded_for" - rightmost value of the `X-Forwarded-For` header
-	/// "true_client_ip" - `True-Client-Ip` header
-	/// "x_envoy_external_address" - `X-Envoy-External-Address` header
-	/// "x_real_ip" - `X-Real-Ip` header
-	/// "direct" - the directly connected IP address (fallback for other
-	/// options)
-	///
-	/// Only set this if you are certain only your reverse proxy
-	/// will send the expected header. There is no "is the connecting IP allowed
-	/// to set this header" check; if the header selected is present, it is
-	/// used.
-	///
-	/// Ignored if `accepted_ip_sources` is set. `accepted_ip_sources` is
-	/// the preferred alternative.
-	///
-	/// If not set, `direct` is used. Additionally, `direct` is used
-	/// as a fallback if the chosen header is not found.
-	#[serde(default)]
-	pub request_ip_source: Option<String>,
 
 	/// Maximum number of prev_events the server will request from
 	/// other servers.
@@ -1334,33 +1247,11 @@ pub struct Config {
 	#[serde(default)]
 	pub auto_deactivate_banned_room_attempts: bool,
 
-	/// RocksDB log level. This is not the same as continuwuity's log level.
-	/// This is the log level for the RocksDB engine/library which show up in
-	/// your database folder/path as `LOG` files. continuwuity will log RocksDB
-	/// errors as normal through tracing or panics if severe for safety.
-	///
-	/// default: "error"
-	#[serde(default = "default_rocksdb_log_level")]
-	pub rocksdb_log_level: String,
-
 	/// Whether to output RocksDB errors to stderr.
 	///
 	/// default: false
 	#[serde(default)]
-	pub rocksdb_log_stderr: bool,
-
-	/// Max RocksDB `LOG` file size before rotating in bytes. Defaults to 4MB in
-	/// bytes.
-	///
-	/// default: 4194304
-	#[serde(default = "default_rocksdb_max_log_file_size")]
-	pub rocksdb_max_log_file_size: usize,
-
-	/// Time in seconds before RocksDB will forcibly rotate logs.
-	///
-	/// default: 0
-	#[serde(default = "default_rocksdb_log_time_to_roll")]
-	pub rocksdb_log_time_to_roll: usize,
+	pub rocksdb_log_stderr: bool, // TODO(nex): remove?
 
 	/// Set this to true to use RocksDB config options that are tailored to HDDs
 	/// (slower device storage).
@@ -1379,18 +1270,7 @@ pub struct Config {
 	/// For more information, see:
 	/// https://github.com/facebook/rocksdb/wiki/Direct-IO
 	#[serde(default)]
-	pub rocksdb_optimize_for_spinning_disks: bool,
-
-	/// Enables direct-io to increase database performance via unbuffered I/O.
-	///
-	/// For more details about direct I/O and RockDB, see:
-	/// https://github.com/facebook/rocksdb/wiki/Direct-IO
-	///
-	/// Set this option to false if the database resides on a filesystem which
-	/// does not support direct-io like FUSE, or any form of complex filesystem
-	/// setup such as possibly ZFS.
-	#[serde(default = "true_fn")]
-	pub rocksdb_direct_io: bool,
+	pub rocksdb_optimize_for_spinning_disks: bool, // TODO(nex): remove?
 
 	/// Amount of threads that RocksDB will use for parallelism on database
 	/// operations such as cleanup, sync, flush, compaction, etc. Set to 0 to
@@ -1398,15 +1278,7 @@ pub struct Config {
 	///
 	/// default: varies by system
 	#[serde(default = "default_rocksdb_parallelism_threads")]
-	pub rocksdb_parallelism_threads: usize,
-
-	/// Maximum number of LOG files RocksDB will keep. This must *not* be set to
-	/// 0. It must be at least 1. Defaults to 3 as these are not very useful
-	/// unless troubleshooting/debugging a RocksDB bug.
-	///
-	/// default: 3
-	#[serde(default = "default_rocksdb_max_log_files")]
-	pub rocksdb_max_log_files: usize,
+	pub rocksdb_parallelism_threads: usize, // TODO(nex): remove?
 
 	/// Type of RocksDB database compression to use.
 	///
@@ -1424,39 +1296,7 @@ pub struct Config {
 	///
 	/// default: "zstd"
 	#[serde(default = "default_rocksdb_compression_algo")]
-	pub rocksdb_compression_algo: String,
-
-	/// Level of compression the specified compression algorithm for RocksDB to
-	/// use.
-	///
-	/// Default is 32767, which is internally read by RocksDB as the default
-	/// magic number and translated to the library's default compression level
-	/// as they all differ. See their `kDefaultCompressionLevel`.
-	///
-	/// Note when using the default value we may override it with a setting
-	/// tailored specifically for continuwuity.
-	///
-	/// default: 32767
-	#[serde(default = "default_rocksdb_compression_level")]
-	pub rocksdb_compression_level: i32,
-
-	/// Level of compression the specified compression algorithm for the
-	/// bottommost level/data for RocksDB to use. Default is 32767, which is
-	/// internally read by RocksDB as the default magic number and translated to
-	/// the library's default compression level as they all differ. See their
-	/// `kDefaultCompressionLevel`.
-	///
-	/// Since this is the bottommost level (generally old and least used data),
-	/// it may be desirable to have a very high compression level here as it's
-	/// less likely for this data to be used. Research your chosen compression
-	/// algorithm.
-	///
-	/// Note when using the default value we may override it with a setting
-	/// tailored specifically for continuwuity.
-	///
-	/// default: 32767
-	#[serde(default = "default_rocksdb_bottommost_compression_level")]
-	pub rocksdb_bottommost_compression_level: i32,
+	pub rocksdb_compression_algo: String, // TODO(nex): remove?
 
 	/// Whether to enable RocksDB's "bottommost_compression".
 	///
@@ -1467,7 +1307,7 @@ pub struct Config {
 	///
 	/// See https://github.com/facebook/rocksdb/wiki/Compression for more details.
 	#[serde(default = "true_fn")]
-	pub rocksdb_bottommost_compression: bool,
+	pub rocksdb_bottommost_compression: bool, // TODO(nex): remove?
 
 	/// Compression algorithm for RocksDB's Write-Ahead-Log (WAL).
 	///
@@ -1484,7 +1324,7 @@ pub struct Config {
 	///
 	/// default: "zstd"
 	#[serde(default = "default_rocksdb_wal_compression")]
-	pub rocksdb_wal_compression: String,
+	pub rocksdb_wal_compression: String, // TODO(nex): remove?
 
 	/// Database recovery mode (for RocksDB WAL corruption).
 	///
@@ -1521,16 +1361,7 @@ pub struct Config {
 	///
 	/// default: 1
 	#[serde(default = "default_rocksdb_recovery_mode")]
-	pub rocksdb_recovery_mode: u8,
-
-	/// Enables or disables paranoid SST file checks. This can improve RocksDB
-	/// database consistency at a potential performance impact due to further
-	/// safety checks ran.
-	///
-	/// For more information, see:
-	/// https://github.com/facebook/rocksdb/wiki/Online-Verification#columnfamilyoptionsparanoid_file_checks
-	#[serde(default)]
-	pub rocksdb_paranoid_file_checks: bool,
+	pub rocksdb_recovery_mode: u8, // TODO(nex): remove? -> CLI flag
 
 	/// Enables or disables checksum verification in rocksdb at runtime.
 	/// Checksums are usually hardware accelerated with low overhead; they are
@@ -1539,14 +1370,14 @@ pub struct Config {
 	///
 	/// default: true
 	#[serde(default = "true_fn")]
-	pub rocksdb_checksums: bool,
+	pub rocksdb_checksums: bool, // TODO(nex): remove?
 
 	/// Enables the "atomic flush" mode in rocksdb. This option is not intended
 	/// for users. It may be removed or ignored in future versions. Atomic flush
 	/// may be enabled by the paranoid to possibly improve database integrity at
 	/// the cost of performance.
 	#[serde(default)]
-	pub rocksdb_atomic_flush: bool,
+	pub rocksdb_atomic_flush: bool, // TODO(nex): remove?
 
 	/// Database repair mode (for RocksDB SST corruption).
 	///
@@ -1563,19 +1394,19 @@ pub struct Config {
 	///
 	/// See https://continuwuity.org/troubleshooting.html#database-corruption for more details on recovering a corrupt database.
 	#[serde(default)]
-	pub rocksdb_repair: bool,
+	pub rocksdb_repair: bool, // TODO(nex): remove? -> CLI flag
 
 	/// Enables idle CPU priority for compaction thread. This is not enabled by
 	/// default to prevent compaction from falling too far behind on busy
 	/// systems.
 	#[serde(default)]
 	pub rocksdb_compaction_prio_idle: bool,
-
+	// TODO(nex): remove? -> default true
 	/// Enables idle IO priority for compaction thread. This prevents any
 	/// unexpected lag in the server's operation and is usually a good idea.
 	/// Enabled by default.
 	#[serde(default = "true_fn")]
-	pub rocksdb_compaction_ioprio_idle: bool,
+	pub rocksdb_compaction_ioprio_idle: bool, // TODO(nex): remove?
 
 	/// Enables RocksDB compaction. You should never ever have to set this
 	/// option to false. If you for some reason find yourself needing to use
@@ -1586,7 +1417,7 @@ pub struct Config {
 	/// explosively large database, gradually poor performance, unnecessarily
 	/// excessive disk read/writes, and slower shutdowns and startups.
 	#[serde(default = "true_fn")]
-	pub rocksdb_compaction: bool,
+	pub rocksdb_compaction: bool, // TODO(nex): remove?
 
 	/// Level of statistics collection. Some admin commands to display database
 	/// statistics may require this option to be set. Database performance may
@@ -2256,7 +2087,7 @@ pub struct Config {
 	///
 	/// default: true
 	#[serde(default = "true_fn")]
-	pub db_pool_affinity: bool,
+	pub db_pool_affinity: bool, // TODO(nex): remove?
 
 	/// Sets the number of worker threads in the frontend-pool of the database.
 	/// This number should reflect the I/O capabilities of the system,
@@ -2269,7 +2100,7 @@ pub struct Config {
 	///
 	/// default: 32
 	#[serde(default = "default_db_pool_workers")]
-	pub db_pool_workers: usize,
+	pub db_pool_workers: usize, // TODO(nex): remove?
 
 	/// When db_pool_affinity is enabled and detected, the size of any worker
 	/// group will not exceed the determined value. This is necessary when
@@ -2282,7 +2113,7 @@ pub struct Config {
 	///
 	/// default: 64
 	#[serde(default = "default_db_pool_workers_limit")]
-	pub db_pool_workers_limit: usize,
+	pub db_pool_workers_limit: usize, // TODO(nex): remove?
 
 	/// Determines the size of the queues feeding the database's frontend-pool.
 	/// The size of the queue is determined by multiplying this value with the
@@ -2293,7 +2124,7 @@ pub struct Config {
 	///
 	/// default: 4
 	#[serde(default = "default_db_pool_queue_mult")]
-	pub db_pool_queue_mult: usize,
+	pub db_pool_queue_mult: usize, // TODO(nex): remove?
 
 	/// Sets the initial value for the concurrency of streams. This value simply
 	/// allows overriding the default in the code. The default is 32, which is
@@ -2303,7 +2134,7 @@ pub struct Config {
 	///
 	/// default: 32
 	#[serde(default = "default_stream_width_default")]
-	pub stream_width_default: usize,
+	pub stream_width_default: usize, // TODO(nex): remove?
 
 	/// Scales the stream width starting from a base value detected for the
 	/// specific system. The base value is the database pool worker count
@@ -2320,7 +2151,7 @@ pub struct Config {
 	///
 	/// default: 1.0
 	#[serde(default = "default_stream_width_scale")]
-	pub stream_width_scale: f32,
+	pub stream_width_scale: f32, // TODO(nex): remove?
 
 	/// Sets the initial amplification factor. This controls batch sizes of
 	/// requests made by each pool worker, multiplying the throughput of each
@@ -2335,7 +2166,7 @@ pub struct Config {
 	///
 	/// default: 1024
 	#[serde(default = "default_stream_amplification")]
-	pub stream_amplification: usize,
+	pub stream_amplification: usize, // TODO(nex): remove?
 
 	/// Number of sender task workers; determines sender parallelism. Default is
 	/// '0' which means the value is determined internally, likely matching the
@@ -2349,7 +2180,7 @@ pub struct Config {
 	/// Enables listener sockets; can be set to false to disable listening. This
 	/// option is intended for developer/diagnostic purposes only.
 	#[serde(default = "true_fn")]
-	pub listening: bool,
+	pub listening: bool, // TODO(nex): remove?
 
 	/// Enables configuration reload when the server receives SIGUSR1 on
 	/// supporting platforms.
@@ -3067,7 +2898,6 @@ macro_rules! config_defaults {
 
 config_defaults! {
 	true_fn: bool = true;
-	default_database_backups_to_keep: i16 = 1;
 	default_cache_capacity_modifier: f64 = 1.0;
 	default_dns_cache_entries: u32 = 32768;
 	default_dns_min_ttl: u64 = 60 * 180;
@@ -3112,9 +2942,6 @@ config_defaults! {
 	default_typing_client_timeout_min_s: u64 = 15;
 	default_typing_client_timeout_max_s: u64 = 45;
 	default_rocksdb_recovery_mode: u8 = 1;
-	default_rocksdb_log_level: String = "error".to_owned();
-	default_rocksdb_log_time_to_roll: usize = 0;
-	default_rocksdb_max_log_files: usize = 3;
 	default_rocksdb_parallelism_threads: usize = 0;
 	default_rocksdb_wal_compression: String = "zstd".to_owned();
 	default_rocksdb_stats_level: u8 = 1;
@@ -3140,8 +2967,6 @@ config_defaults! {
 	default_preferred_username_claim: String = "preferred_username".to_owned();
 	default_delayed_events_max_delay_ms: u64 = 7 * 24 * 60 * 60 * 1000;
 	default_delayed_events_max_scheduled: u64 = 100;
-	default_db_write_buffer_capacity_mb: f64 = 48.0 + parallelism_scaled_f64(4.0);
-	default_db_cache_capacity_mb: f64 = 128.0 + parallelism_scaled_f64(64.0);
 	default_pdu_cache_capacity: u32 = parallelism_scaled_u32(10_000).saturating_add(100_000);
 	default_auth_chain_cache_capacity: u32 = parallelism_scaled_u32(10_000).saturating_add(100_000);
 	default_shorteventid_cache_capacity: u32 = parallelism_scaled_u32(50_000).saturating_add(100_000);
@@ -3169,16 +2994,10 @@ config_defaults! {
 		.unwrap_or("info")
 		.to_owned();
 	default_log_span_events: String = "none".to_owned();
-	default_rocksdb_max_log_file_size: usize = 4 * 1024 * 1024;
 	default_rocksdb_compression_algo: String = cfg!(feature = "zstd_compression")
 		.then_some("zstd")
 		.unwrap_or("none")
 		.to_owned();
-	// Default RocksDB compression level is 32767, which is internally read by
-	// RocksDB as the default magic number and translated to the library's default
-	// compression level as they all differ. See their `kDefaultCompressionLevel`.
-	default_rocksdb_compression_level: i32 = 32767;
-	default_rocksdb_bottommost_compression_level: i32 = 32767;
 
 	default_default_room_version: RoomVersionId = RoomVersionId::V12;
 	default_ip_range_denylist: Vec<String> = vec![
@@ -3223,6 +3042,8 @@ fn default_unauthenticated_request_ratelimit<K: Hash + Eq + Clone>() -> PerMinut
 // `global` section truncates the file, so declaring this module any earlier
 // causes its sections to be wiped from the generated example config.
 pub mod listener;
+
+pub mod database;
 
 pub mod experiments;
 

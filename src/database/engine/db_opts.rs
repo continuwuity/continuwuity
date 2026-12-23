@@ -34,7 +34,7 @@ pub(crate) fn db_options(config: &Config, env: &Env, row_cache: &Cache) -> Resul
 	opts.set_manual_wal_flush(true);
 	opts.set_atomic_flush(config.rocksdb_atomic_flush);
 	opts.set_enable_pipelined_write(!config.rocksdb_atomic_flush);
-	if config.rocksdb_direct_io {
+	if config.database.rocksdb.direct_io {
 		opts.set_use_direct_reads(true);
 		opts.set_use_direct_io_for_flush_and_compaction(true);
 	}
@@ -50,7 +50,7 @@ pub(crate) fn db_options(config: &Config, env: &Env, row_cache: &Cache) -> Resul
 	opts.set_row_cache(row_cache);
 	opts.set_db_write_buffer_size(cache_size_f64(
 		config,
-		config.db_write_buffer_capacity_mb,
+		config.database.write_buffer_capacity_mb,
 		1_048_576,
 	));
 
@@ -113,7 +113,7 @@ pub(crate) fn db_options(config: &Config, env: &Env, row_cache: &Cache) -> Resul
 	// cluster serving the social graph for all Meta apps."
 	opts.set_track_and_verify_wals_in_manifest(true);
 
-	opts.set_paranoid_checks(config.rocksdb_paranoid_file_checks);
+	opts.set_paranoid_checks(config.database.rocksdb.paranoid_file_checks);
 
 	opts.set_env(env);
 
@@ -121,7 +121,7 @@ pub(crate) fn db_options(config: &Config, env: &Env, row_cache: &Cache) -> Resul
 }
 
 fn set_logging_defaults(opts: &mut Options, config: &Config) {
-	let rocksdb_log_level = match config.rocksdb_log_level.as_ref() {
+	let rocksdb_log_level = match config.database.rocksdb.log_level.as_ref() {
 		| "debug" => LogLevel::Debug,
 		| "info" => LogLevel::Info,
 		| "warn" => LogLevel::Warn,
@@ -130,9 +130,8 @@ fn set_logging_defaults(opts: &mut Options, config: &Config) {
 	};
 
 	opts.set_log_level(rocksdb_log_level);
-	opts.set_max_log_file_size(config.rocksdb_max_log_file_size);
-	opts.set_log_file_time_to_roll(config.rocksdb_log_time_to_roll);
-	opts.set_keep_log_file_num(config.rocksdb_max_log_files);
+	opts.set_max_log_file_size(config.database.rocksdb.max_log_file_size);
+	opts.set_keep_log_file_num(config.database.rocksdb.max_log_files);
 	opts.set_stats_dump_period_sec(0);
 
 	if config.rocksdb_log_stderr {

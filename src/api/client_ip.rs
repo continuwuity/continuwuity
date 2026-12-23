@@ -5,7 +5,7 @@ use axum::{
 	extract::{ConnectInfo, FromRequestParts},
 	response::{IntoResponse, Response},
 };
-use conduwuit::{debug_info, debug_warn};
+use conduwuit::{debug_warn, trace};
 use http::{HeaderMap, StatusCode, request::Parts};
 use service::Services;
 
@@ -69,27 +69,14 @@ impl ClientIp {
 		}
 	}
 
-	fn for_config(
-		parts: &Parts,
-		accepted_ip_sources: &[String],
-		request_ip_source: Option<&String>,
-	) -> Result<Self, ClientIpError> {
+	fn for_config(parts: &Parts, accepted_ip_sources: &[String]) -> Result<Self, ClientIpError> {
 		accepted_ip_sources
 			.iter()
 			.filter_map(|s| Self::for_source(s))
 			.map(|f| f(parts))
 			.reduce(Result::or)
-			.or_else(|| {
-				debug_info!(
-					"No (valid) options set in `accepted_ip_sources`; falling back to \
-					 `request_ip_source`"
-				);
-				request_ip_source
-					.and_then(|s| Self::for_source(s))
-					.map(|f| f(parts).or_else(|_| Self::from_connection_info(parts)))
-			})
 			.unwrap_or_else(|| {
-				debug_info!(
+				trace!(
 					"No (valid) options set in `accepted_ip_sources` or `request_ip_source`; \
 					 using peer address"
 				);
@@ -108,11 +95,7 @@ where
 		parts: &mut Parts,
 		state: &S,
 	) -> impl Future<Output = Result<Self, Self::Rejection>> {
-		std::future::ready(Self::for_config(
-			parts,
-			&state.config.listener.accepted_ip_sources,
-			state.config.request_ip_source.as_ref(),
-		))
+		std::future::ready(Self::for_config(parts, &state.config.listener.accepted_ip_sources))
 	}
 }
 
@@ -144,56 +127,36 @@ mod tests {
 		parts
 	}
 
-	fn extract(
-		parts: &Parts,
-		accepted_ip_sources: &[String],
-		request_ip_source: Option<&String>,
-	) -> Result<IpAddr, ClientIpError> {
-		ClientIp::for_config(parts, accepted_ip_sources, request_ip_source).map(|ClientIp(ip)| ip)
+	fn extract(parts: &Parts, accepted_ip_sources: &[String]) -> Result<IpAddr, ClientIpError> {
+		ClientIp::for_config(parts, accepted_ip_sources).map(|ClientIp(ip)| ip)
 	}
 
 	#[tokio::test]
 	async fn resolves_from_configured_source_ipv4() {
 		let parts = parts(Some(SOCKET_V4), &[("x-real-ip", &HEADER_V4.to_string())]);
 
-		assert_eq!(extract(&parts, &["x_real_ip".to_owned()], None), Ok(HEADER_V4));
-		assert_eq!(extract(&parts, &[], Some(&"x_real_ip".to_owned())), Ok(HEADER_V4));
+		assert_eq!(extract(&parts, &["x_real_ip".to_owned()]), Ok(HEADER_V4));
 	}
 
 	#[tokio::test]
 	async fn resolves_from_configured_source_ipv6() {
 		let parts = parts(Some(SOCKET_V6), &[("x-real-ip", &HEADER_V6.to_string())]);
 
-		assert_eq!(extract(&parts, &["x_real_ip".to_owned()], None), Ok(HEADER_V6));
-		assert_eq!(extract(&parts, &[], Some(&"x_real_ip".to_owned())), Ok(HEADER_V6));
+		assert_eq!(extract(&parts, &["x_real_ip".to_owned()]), Ok(HEADER_V6));
 	}
 
 	#[tokio::test]
 	async fn accepted_ip_sources_no_fall_back_to_peer_when_header_missing() {
 		let parts = parts(Some(SOCKET_V4), &[]);
 
-		extract(&parts, &["x_real_ip".to_owned()], None).unwrap_err();
-	}
-
-	#[tokio::test]
-	async fn request_ip_source_falls_back_to_peer_when_header_missing() {
-		let parts = parts(Some(SOCKET_V4), &[]);
-
-		assert_eq!(extract(&parts, &[], Some(&"x_real_ip".to_owned())), Ok(SOCKET_V4));
+		extract(&parts, &["x_real_ip".to_owned()]).unwrap_err();
 	}
 
 	#[tokio::test]
 	async fn accepted_ip_sources_no_fall_back_to_peer_when_header_unparsable() {
 		let parts = parts(Some(SOCKET_V4), &[("x-real-ip", "not-an-ip")]);
 
-		extract(&parts, &["x_real_ip".to_owned()], None).unwrap_err();
-	}
-
-	#[tokio::test]
-	async fn request_ip_source_falls_back_to_peer_when_header_unparsable() {
-		let parts = parts(Some(SOCKET_V4), &[("x-real-ip", "not-an-ip")]);
-
-		assert_eq!(extract(&parts, &[], Some(&"x_real_ip".to_owned())), Ok(SOCKET_V4));
+		extract(&parts, &["x_real_ip".to_owned()]).unwrap_err();
 	}
 
 	#[tokio::test]
@@ -201,7 +164,7 @@ mod tests {
 		let parts = parts(Some(SOCKET_V4), &[]);
 
 		assert_eq!(
-			extract(&parts, &["x_real_ip".to_owned(), "direct".to_owned()], None),
+			extract(&parts, &["x_real_ip".to_owned(), "direct".to_owned()]),
 			Ok(SOCKET_V4)
 		);
 	}
@@ -210,6 +173,6 @@ mod tests {
 	async fn falls_back_to_peer_no_configuration() {
 		let parts = parts(Some(SOCKET_V4), &[("x-real-ip", &HEADER_V4.to_string())]);
 
-		assert_eq!(extract(&parts, &[], None), Ok(SOCKET_V4));
+		assert_eq!(extract(&parts, &[]), Ok(SOCKET_V4));
 	}
 }

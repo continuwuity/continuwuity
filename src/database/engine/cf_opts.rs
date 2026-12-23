@@ -131,19 +131,20 @@ fn set_compression(desc: &mut Descriptor, config: &Config) {
 		| _ => CompressionType::Zstd,
 	};
 
-	let can_override_level = config.rocksdb_compression_level == SENTINEL_COMPRESSION_LEVEL
+	let can_override_level = config.database.rocksdb.compression_level
+		== SENTINEL_COMPRESSION_LEVEL
 		&& desc.compression == CompressionType::Zstd;
 
 	if !can_override_level {
-		desc.compression_level = config.rocksdb_compression_level;
+		desc.compression_level = config.database.rocksdb.compression_level;
 	}
 
-	let can_override_bottom = config.rocksdb_bottommost_compression_level
+	let can_override_bottom = config.database.rocksdb.bottommost_compression_level
 		== SENTINEL_COMPRESSION_LEVEL
 		&& desc.compression == CompressionType::Zstd;
 
 	if !can_override_bottom {
-		desc.bottommost_level = Some(config.rocksdb_bottommost_compression_level);
+		desc.bottommost_level = Some(config.database.rocksdb.bottommost_compression_level);
 	}
 
 	if !config.rocksdb_bottommost_compression {

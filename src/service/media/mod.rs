@@ -461,7 +461,7 @@ impl Service {
 	#[must_use]
 	pub fn get_media_dir(&self) -> PathBuf {
 		let mut r = PathBuf::new();
-		r.push(self.services.server.config.database_path.clone());
+		r.push(self.services.server.config.database.path.clone());
 		r.push("media");
 		r
 	}

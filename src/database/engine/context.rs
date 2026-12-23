@@ -20,7 +20,7 @@ pub(crate) struct Context {
 impl Context {
 	pub(crate) fn new(server: &Arc<Server>) -> Result<Arc<Self>> {
 		let config = &server.config;
-		let cache_capacity_bytes = config.db_cache_capacity_mb * 1024.0 * 1024.0;
+		let cache_capacity_bytes = config.database.cache_capacity_mb * 1024.0 * 1024.0;
 
 		let col_shard_bits = 7;
 		let col_cache_capacity_bytes = usize_from_f64(cache_capacity_bytes * 0.50)?;

@@ -41,40 +41,6 @@
 # env: CONTINUWUITY_SERVER_NAME
 #server_name =
 
-# This is the only directory where continuwuity will save its data,
-# including media. Note: this was previously "/var/lib/matrix-conduit".
-#
-# YOU NEED TO EDIT THIS, UNLESS you are running continuwuity as a
-# `systemd` service. The service file sets it to `/var/lib/conduwuit`
-# using an environment variable and also grants write access.
-#
-# example: "/var/lib/conduwuit"
-#
-# env: CONTINUWUITY_DATABASE_PATH
-#database_path =
-
-# continuwuity supports online database backups using RocksDB's Backup
-# engine API. To use this, set a database backup path that continuwuity
-# can write to.
-#
-# If you are using systemd, you will need to add the path to
-# ReadWritePaths in the service file, preferably via a drop-in file
-# through `systemctl edit`.
-#
-# For more information, see:
-# https://continuwuity.org/maintenance.html#backups
-#
-# example: "/opt/continuwuity-db-backups"
-#
-# env: CONTINUWUITY_DATABASE_BACKUP_PATH
-#database_backup_path =
-
-# The amount of online RocksDB database backups to keep/retain, if using
-# "database_backup_path", before deleting the oldest one.
-#
-# env: CONTINUWUITY_DATABASE_BACKUPS_TO_KEEP
-#database_backups_to_keep = 1
-
 # Text which will be added to the end of the user's displayname upon
 # registration with a space before the text. In Conduit, this was the
 # lightning bolt emoji.
@@ -108,36 +74,6 @@
 #
 # env: CONTINUWUITY_CACHE_CAPACITY_MODIFIER
 #cache_capacity_modifier = 1.0
-
-# Set this to any float value in megabytes for continuwuity to tell the
-# database engine that this much memory is available for database read
-# caches.
-#
-# May be useful if you have significant memory to spare to increase
-# performance.
-#
-# Similar to the individual LRU caches, this is scaled up with your CPU
-# core count.
-#
-# This defaults to 128.0 + (64.0 * CPU core count).
-#
-# env: CONTINUWUITY_DB_CACHE_CAPACITY_MB
-#db_cache_capacity_mb = varies by system
-
-# Set this to any float value in megabytes for continuwuity to tell the
-# database engine that this much memory is available for database write
-# caches.
-#
-# May be useful if you have significant memory to spare to increase
-# performance.
-#
-# Similar to the individual LRU caches, this is scaled up with your CPU
-# core count.
-#
-# This defaults to 48.0 + (4.0 * CPU core count).
-#
-# env: CONTINUWUITY_DB_WRITE_BUFFER_CAPACITY_MB
-#db_write_buffer_capacity_mb = varies by system
 
 # The maximum number of Persisted Data Units (PDUs) to cache.
 # Accepts any 32-bit integer.
@@ -367,34 +303,6 @@
 #
 # env: CONTINUWUITY_IP_LOOKUP_STRATEGY
 #ip_lookup_strategy = 5
-
-# DEPRECATED: The preferred source to use for getting the real client IP.
-#
-# Takes any of the following options:
-#
-# "cf_connecting_ip" - `Cf-Connecting-Ip` header
-# "cloudfront_viewer_address" - `CloudFront-Viewer-Address` header
-# "fly_client_ip" - `Fly-Client-IP` header
-# "x_forwarded_for" - rightmost value of the `X-Forwarded-For` header
-# "true_client_ip" - `True-Client-Ip` header
-# "x_envoy_external_address" - `X-Envoy-External-Address` header
-# "x_real_ip" - `X-Real-Ip` header
-# "direct" - the directly connected IP address (fallback for other
-# options)
-#
-# Only set this if you are certain only your reverse proxy
-# will send the expected header. There is no "is the connecting IP allowed
-# to set this header" check; if the header selected is present, it is
-# used.
-#
-# Ignored if `accepted_ip_sources` is set. `accepted_ip_sources` is
-# the preferred alternative.
-#
-# If not set, `direct` is used. Additionally, `direct` is used
-# as a fallback if the chosen header is not found.
-#
-# env: CONTINUWUITY_REQUEST_IP_SOURCE
-#request_ip_source = false
 
 # Maximum number of prev_events the server will request from
 # other servers.
@@ -1219,29 +1127,10 @@
 # env: CONTINUWUITY_AUTO_DEACTIVATE_BANNED_ROOM_ATTEMPTS
 #auto_deactivate_banned_room_attempts = false
 
-# RocksDB log level. This is not the same as continuwuity's log level.
-# This is the log level for the RocksDB engine/library which show up in
-# your database folder/path as `LOG` files. continuwuity will log RocksDB
-# errors as normal through tracing or panics if severe for safety.
-#
-# env: CONTINUWUITY_ROCKSDB_LOG_LEVEL
-#rocksdb_log_level = "error"
-
 # Whether to output RocksDB errors to stderr.
 #
 # env: CONTINUWUITY_ROCKSDB_LOG_STDERR
 #rocksdb_log_stderr = false
-
-# Max RocksDB `LOG` file size before rotating in bytes. Defaults to 4MB in
-# bytes.
-#
-# env: CONTINUWUITY_ROCKSDB_MAX_LOG_FILE_SIZE
-#rocksdb_max_log_file_size = 4194304
-
-# Time in seconds before RocksDB will forcibly rotate logs.
-#
-# env: CONTINUWUITY_ROCKSDB_LOG_TIME_TO_ROLL
-#rocksdb_log_time_to_roll = 0
 
 # Set this to true to use RocksDB config options that are tailored to HDDs
 # (slower device storage).
@@ -1263,31 +1152,12 @@
 # env: CONTINUWUITY_ROCKSDB_OPTIMIZE_FOR_SPINNING_DISKS
 #rocksdb_optimize_for_spinning_disks = false
 
-# Enables direct-io to increase database performance via unbuffered I/O.
-#
-# For more details about direct I/O and RockDB, see:
-# https://github.com/facebook/rocksdb/wiki/Direct-IO
-#
-# Set this option to false if the database resides on a filesystem which
-# does not support direct-io like FUSE, or any form of complex filesystem
-# setup such as possibly ZFS.
-#
-# env: CONTINUWUITY_ROCKSDB_DIRECT_IO
-#rocksdb_direct_io = true
-
 # Amount of threads that RocksDB will use for parallelism on database
 # operations such as cleanup, sync, flush, compaction, etc. Set to 0 to
 # use all your logical threads. Defaults to your CPU logical thread count.
 #
 # env: CONTINUWUITY_ROCKSDB_PARALLELISM_THREADS
 #rocksdb_parallelism_threads = varies by system
-
-# Maximum number of LOG files RocksDB will keep. This must *not* be set to
-# 0. It must be at least 1. Defaults to 3 as these are not very useful
-# unless troubleshooting/debugging a RocksDB bug.
-#
-# env: CONTINUWUITY_ROCKSDB_MAX_LOG_FILES
-#rocksdb_max_log_files = 3
 
 # Type of RocksDB database compression to use.
 #
@@ -1305,36 +1175,6 @@
 #
 # env: CONTINUWUITY_ROCKSDB_COMPRESSION_ALGO
 #rocksdb_compression_algo = "zstd"
-
-# Level of compression the specified compression algorithm for RocksDB to
-# use.
-#
-# Default is 32767, which is internally read by RocksDB as the default
-# magic number and translated to the library's default compression level
-# as they all differ. See their `kDefaultCompressionLevel`.
-#
-# Note when using the default value we may override it with a setting
-# tailored specifically for continuwuity.
-#
-# env: CONTINUWUITY_ROCKSDB_COMPRESSION_LEVEL
-#rocksdb_compression_level = 32767
-
-# Level of compression the specified compression algorithm for the
-# bottommost level/data for RocksDB to use. Default is 32767, which is
-# internally read by RocksDB as the default magic number and translated to
-# the library's default compression level as they all differ. See their
-# `kDefaultCompressionLevel`.
-#
-# Since this is the bottommost level (generally old and least used data),
-# it may be desirable to have a very high compression level here as it's
-# less likely for this data to be used. Research your chosen compression
-# algorithm.
-#
-# Note when using the default value we may override it with a setting
-# tailored specifically for continuwuity.
-#
-# env: CONTINUWUITY_ROCKSDB_BOTTOMMOST_COMPRESSION_LEVEL
-#rocksdb_bottommost_compression_level = 32767
 
 # Whether to enable RocksDB's "bottommost_compression".
 #
@@ -1399,16 +1239,6 @@
 #
 # env: CONTINUWUITY_ROCKSDB_RECOVERY_MODE
 #rocksdb_recovery_mode = 1
-
-# Enables or disables paranoid SST file checks. This can improve RocksDB
-# database consistency at a potential performance impact due to further
-# safety checks ran.
-#
-# For more information, see:
-# https://github.com/facebook/rocksdb/wiki/Online-Verification#columnfamilyoptionsparanoid_file_checks
-#
-# env: CONTINUWUITY_ROCKSDB_PARANOID_FILE_CHECKS
-#rocksdb_paranoid_file_checks = false
 
 # Enables or disables checksum verification in rocksdb at runtime.
 # Checksums are usually hardware accelerated with low overhead; they are
@@ -2633,7 +2463,7 @@
 #
 # env: CONTINUWUITY_OAUTH__CLIENTS__"$ID"__SCOPES
 #scopes = []
-### HTTP listener configuration
+
 [global.listener]
 
 # The default address (IPv4 or IPv6) continuwuity will listen on.
@@ -2731,6 +2561,85 @@
 #
 # env: CONTINUWUITY_TLS__DUAL_PROTOCOL
 #dual_protocol = false
+
+[global.database]
+
+# This is the only directory where continuwuity will save its data,
+# including media. Note: this was previously "/var/lib/matrix-conduit".
+#
+# YOU NEED TO EDIT THIS, UNLESS you are running continuwuity as a
+# `systemd` service. The service file sets it to `/var/lib/conduwuit`
+# using an environment variable and also grants write access.
+#
+# example: "/var/lib/conduwuit"
+#
+# env: CONTINUWUITY_DATABASE__PATH
+#path =
+
+# continuwuity supports online database backups using RocksDB's Backup
+# engine API. To use this, set a database backup path that continuwuity
+# can write to.
+#
+# If you are using systemd, you will need to add the path to
+# ReadWritePaths in the service file, preferably via a drop-in file
+# through `systemctl edit`.
+#
+# For more information, see:
+# https://continuwuity.org/maintenance.html#backups
+#
+# example: "/opt/continuwuity-db-backups"
+#
+# env: CONTINUWUITY_DATABASE__BACKUP_PATH
+#backup_path = none
+
+# The amount of online RocksDB database backups to keep/retain, if using
+# "database_backup_path", before deleting the oldest one.
+#
+# env: CONTINUWUITY_DATABASE__BACKUPS_TO_KEEP
+#backups_to_keep = 1
+
+# Options specifically relating to the rocksdb engine (advanced)
+[global.database.rocksdb]
+
+# Sets the RocksDB log level.
+#
+# This is not the same as continuwuity's log level!
+# This is the log level for the RocksDB engine/library which show up in
+# your database directory as `LOG` files. continuwuity will always log
+# RocksDB errors as normal through tracing or panics if severe, for
+# safety.
+#
+# examples: "debug", "info", "warn", "fatal", "error"
+# Unrecognised values default to "error". "debug" is the most verbose.
+#
+# env: CONTINUWUITY_DATABASE__ROCKSDB__LOG_LEVEL
+#log_level = "warn"
+
+# Max RocksDB `LOG` file size before rotating in bytes. Defaults to 4MB in
+# bytes.
+#
+# env: CONTINUWUITY_DATABASE__ROCKSDB__MAX_LOG_FILE_SIZE
+#max_log_file_size = 4194304
+
+# Maximum number of LOG files RocksDB will keep. This must *not* be set to
+# 0. It must be at least 1. Defaults to 3 as these are not very useful
+# unless troubleshooting/debugging a RocksDB bug.
+#
+# env: CONTINUWUITY_DATABASE__ROCKSDB__MAX_LOG_FILES
+#max_log_files = 3
+
+# Enables direct-io to increase database performance via unbuffered I/O.
+#
+# For more details about direct I/O and RockDB, see:
+# https://github.com/facebook/rocksdb/wiki/Direct-IO
+#
+# Set this option to false if the database resides on a filesystem which
+# does not support direct-io like FUSE, or any form of complex filesystem
+# setup such as possibly ZFS. Since this is uncommon, it is enabled by
+# default.
+#
+# env: CONTINUWUITY_DATABASE__ROCKSDB__DIRECT_IO
+#direct_io = true
 
 [global.experiments]
 # Continuwuity's experimental features are frequently updated.

@@ -10,7 +10,7 @@ impl super::Engine {
 	pub fn backup(&self) -> Result {
 		let mut engine = self.backup_engine()?;
 		let config = &self.ctx.server.config;
-		if config.database_backups_to_keep > 0 {
+		if config.database.backups_to_keep > 0 {
 			engine
 				.create_new_backup_flush(&self.db, true)
 				.map_err(map_err)?;
@@ -23,14 +23,14 @@ impl super::Engine {
 			);
 		}
 
-		if config.database_backups_to_keep >= 0 {
-			let keep = u32::try_from(config.database_backups_to_keep)?;
+		if config.database.backups_to_keep >= 0 {
+			let keep = u32::try_from(config.database.backups_to_keep)?;
 			if let Err(e) = engine.purge_old_backups(keep.try_into()?) {
 				error!("Failed to purge old backup: {e:?}");
 			}
 		}
 
-		if config.database_backups_to_keep == 0 {
+		if config.database.backups_to_keep == 0 {
 			warn!("Configuration item `database_backups_to_keep` is set to 0.");
 		}
 
@@ -74,7 +74,8 @@ impl super::Engine {
 			.ctx
 			.server
 			.config
-			.database_backup_path
+			.database
+			.backup_path
 			.clone()
 			.map_or_default(PathBuf::into_os_string);
 

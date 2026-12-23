@@ -21,7 +21,7 @@ impl super::Engine {
 	pub(crate) async fn open(ctx: Arc<Context>, desc: &[Descriptor]) -> Result<Arc<Self>> {
 		let server = &ctx.server;
 		let config = &server.config;
-		let path = &config.database_path;
+		let path = &config.database.path;
 
 		let db_opts = db_options(config, &ctx.env.lock(), &ctx.row_cache.lock())?;
 
@@ -31,7 +31,7 @@ impl super::Engine {
 
 		let load_time = std::time::Instant::now();
 		if config.rocksdb_repair {
-			repair(&db_opts, &config.database_path)?;
+			repair(&db_opts, &config.database.path)?;
 		}
 
 		debug!("Opening database...");
@@ -61,7 +61,7 @@ impl super::Engine {
 	) -> Result<Vec<ColumnFamilyDescriptor>> {
 		let server = &ctx.server;
 		let config = &server.config;
-		let path = &config.database_path;
+		let path = &config.database.path;
 		let existing = Self::discover_cfs(path, db_opts);
 
 		let creating = desc.iter().filter(|desc| !existing.contains(desc.name));
