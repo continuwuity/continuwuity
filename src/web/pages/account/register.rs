@@ -199,7 +199,7 @@ async fn route_register(
 				services.globals.server_name().to_owned(),
 				services.firstrun.is_first_run(),
 				RegisterBody::UsernamePrompt {
-					allow_federation: services.config.allow_federation,
+					allow_federation: services.config.federation.enable,
 					trusted_flow_status,
 					untrusted_flow_status,
 					username_error: Some(err.message()),
@@ -246,7 +246,7 @@ async fn route_register(
 				validation_errors,
 			},
 			| (None, None) => RegisterBody::UsernamePrompt {
-				allow_federation: services.config.allow_federation,
+				allow_federation: services.config.federation.enable,
 				trusted_flow_status,
 				untrusted_flow_status,
 				username_error: None,

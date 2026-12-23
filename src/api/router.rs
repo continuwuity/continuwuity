@@ -219,7 +219,7 @@ pub fn build(router: Router<State>, state: State) -> Router<State> {
 		router = router.route("/_continuwuity/metrics", get(client::continuwuity_metrics));
 	}
 
-	if config.allow_federation {
+	if config.federation.enable {
 		router = router
 			.ruma_route(&server::get_server_version_route)
 			.ruma_route(&server::get_server_keys_route)

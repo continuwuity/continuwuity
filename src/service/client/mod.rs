@@ -80,9 +80,27 @@ impl crate::Service for Service {
 		// resolution, but with timeouts for /.well-known/matrix/* files
 		// according to c10y config.
 		let matrix_http_client = base(&args.server.config, reqwest_dns_resolver.clone())?
-			.connect_timeout(Duration::from_secs(args.server.config.well_known_conn_timeout))
-			.read_timeout(Duration::from_secs(args.server.config.well_known_timeout))
-			.timeout(Duration::from_secs(args.server.config.well_known_timeout))
+			.connect_timeout(Duration::from_secs(
+				args.server
+					.config
+					.federation
+					.connection
+					.well_known_connect_timeout,
+			))
+			.read_timeout(Duration::from_secs(
+				args.server
+					.config
+					.federation
+					.connection
+					.well_known_request_timeout,
+			))
+			.timeout(Duration::from_secs(
+				args.server
+					.config
+					.federation
+					.connection
+					.well_known_request_timeout,
+			))
 			.pool_max_idle_per_host(0)
 			.redirect(redirect::Policy::limited(4))
 			.build()?;
@@ -136,37 +154,61 @@ impl crate::Service for Service {
 				.build()?,
 
 			federation: base(config, matrix_dns_resolver.clone())?
-				.connect_timeout(Duration::from_secs(config.federation_conn_timeout))
-				.read_timeout(Duration::from_secs(config.federation_timeout))
+				.connect_timeout(Duration::from_secs(
+					config.federation.connection.general_connection_timeout,
+				))
+				.read_timeout(Duration::from_secs(
+					config.federation.connection.general_request_timeout,
+				))
 				.timeout(Duration::from_secs(
 					config
-						.federation_timeout
-						.saturating_add(config.federation_conn_timeout),
+						.federation
+						.connection
+						.general_request_timeout
+						.saturating_add(config.federation.connection.general_connection_timeout),
 				))
-				.pool_max_idle_per_host(config.federation_idle_per_host.into())
-				.pool_idle_timeout(Duration::from_secs(config.federation_idle_timeout))
+				.pool_max_idle_per_host(1)
+				.pool_idle_timeout(Duration::from_secs(
+					config.federation.connection.general_idle_timeout,
+				))
 				.redirect(redirect::Policy::limited(3))
 				.build()?,
 
 			federation_slow: base(config, matrix_dns_resolver.clone())?
-				.connect_timeout(Duration::from_secs(config.federation_conn_timeout))
-				.read_timeout(Duration::from_secs(config.federation_timeout.saturating_mul(6)))
+				.connect_timeout(Duration::from_secs(
+					config.federation.connection.general_connection_timeout,
+				))
+				.read_timeout(Duration::from_secs(
+					config
+						.federation
+						.connection
+						.general_request_timeout
+						.saturating_mul(6),
+				))
 				.timeout(Duration::from_secs(
 					config
-						.federation_timeout
+						.federation
+						.connection
+						.general_request_timeout
 						.saturating_mul(6)
-						.saturating_add(config.federation_conn_timeout),
+						.saturating_add(config.federation.connection.general_connection_timeout),
 				))
 				.pool_max_idle_per_host(0)
 				.redirect(redirect::Policy::limited(3))
 				.build()?,
 
 			sender: base(config, matrix_dns_resolver)?
-				.connect_timeout(Duration::from_secs(config.federation_conn_timeout))
-				.read_timeout(Duration::from_secs(config.sender_timeout))
-				.timeout(Duration::from_secs(config.sender_timeout))
+				.connect_timeout(Duration::from_secs(
+					config.federation.connection.general_connection_timeout,
+				))
+				.read_timeout(Duration::from_secs(
+					config.federation.connection.sender_request_timeout,
+				))
+				.timeout(Duration::from_secs(config.federation.connection.sender_request_timeout))
 				.pool_max_idle_per_host(1)
-				.pool_idle_timeout(Duration::from_secs(config.sender_idle_timeout))
+				.pool_idle_timeout(Duration::from_secs(
+					config.federation.connection.sender_idle_timeout,
+				))
 				.redirect(redirect::Policy::limited(2))
 				.build()?,
 

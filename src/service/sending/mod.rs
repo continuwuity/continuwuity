@@ -124,7 +124,7 @@ impl crate::Service for Service {
 	}
 
 	async fn worker(self: Arc<Self>) -> Result {
-		if self.server.config.startup_netburst {
+		if self.server.config.federation.sender.enable_startup_netburst {
 			self.dispatch_queued(None).await;
 		}
 
@@ -596,7 +596,7 @@ fn num_senders(args: &crate::Args<'_>) -> usize {
 		max_senders = max_senders.min(num_cores);
 	}
 
-	let worker_count = args.server.config.sender_workers;
+	let worker_count = args.server.config.federation.sender.worker_count;
 	if worker_count == 0 {
 		max_senders
 	} else {

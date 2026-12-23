@@ -62,7 +62,13 @@ pub(crate) async fn join_room_by_id_route(
 	servers.sort_unstable();
 	servers.dedup();
 	shuffle(&mut servers);
-	let servers = deprioritize(servers, &services.config.deprioritize_joins_through_servers);
+	let servers = deprioritize(
+		servers,
+		&services
+			.config
+			.federation
+			.deprioritize_joins_through_servers,
+	);
 
 	let room_id = services
 		.rooms
@@ -175,7 +181,13 @@ pub(crate) async fn join_room_by_id_or_alias_route(
 		},
 	};
 
-	let servers = deprioritize(servers, &services.config.deprioritize_joins_through_servers);
+	let servers = deprioritize(
+		servers,
+		&services
+			.config
+			.federation
+			.deprioritize_joins_through_servers,
+	);
 	let room_id = services
 		.rooms
 		.membership

@@ -383,7 +383,7 @@ impl crate::Context<'_> {
 		server: OwnedServerName,
 		force: bool,
 	) -> Result {
-		if !self.services.server.config.allow_federation {
+		if !self.services.server.config.federation.enable {
 			return Err!("Federation is disabled on this homeserver.",);
 		}
 
@@ -447,7 +447,7 @@ impl crate::Context<'_> {
 		event_id: OwnedEventId,
 		server: OwnedServerName,
 	) -> Result {
-		if !self.services.server.config.allow_federation {
+		if !self.services.server.config.federation.enable {
 			return Err!("Federation is disabled on this homeserver.");
 		}
 
@@ -969,7 +969,7 @@ impl crate::Context<'_> {
 		server_name: OwnedServerName,
 		no_cache: bool,
 	) -> Result {
-		if !self.services.server.config.allow_federation {
+		if !self.services.server.config.federation.enable {
 			return Err!("Federation is disabled on this homeserver.",);
 		}
 

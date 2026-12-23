@@ -9,7 +9,7 @@ This page describes how to deploy Continuwuity via Docker containers. Make sure 
 The following OCI images are available for Continuwuity:
 
 | Image                                                                                       | Notes                                                                                                     |
-| ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+|---------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------|
 | [https://forgejo.ellis.link/continuwuation/continuwuity:**latest**][latest]                 | Latest tagged release.                                                                                    |
 | [https://forgejo.ellis.link/continuwuation/continuwuity:**main**][main]                     | Latest `main` branch commit. Built with [CI][release-image]                                               |
 | [https://forgejo.ellis.link/continuwuation/continuwuity:**latest-maxperf**][latest-maxperf] | Latest tagged release, [performance optimised version](./generic.mdx#performance-optimised-builds).       |
@@ -87,86 +87,86 @@ Consult the [**DNS tuning guide (recommended)**](../guides/dns.mdx) for full sol
 
 <details>
 
-<summary>docker-compose.with-caddy.yml ([view raw](/deploying/docker-compose.with-caddy.yml))</summary>
+    <summary>docker-compose.with-caddy.yml ([view raw](/deploying/docker-compose.with-caddy.yml))</summary>
 
-Create a directory called `caddy-data`, which will store TLS certs obtained by Caddy.
+    Create a directory called `caddy-data`, which will store TLS certs obtained by Caddy.
 
-Then, create a Caddyfile with the following content:
+    Then, create a Caddyfile with the following:
 
-```
-https://example.com:443, https://example.com:8448 {
-    reverse_proxy http://continuwuity:8008
-}
-```
+    ```
+    https://example.com:443, https://example.com:8448 {
+        reverse_proxy http://continuwuity:8008
+    }
+    ```
 
-Then, for the docker compose file:
+    Then, for the docker compose:
 
-```yaml file="../public/deploying/docker-compose.with-caddy.yml"
+    ```yaml file="../public/deploying/docker-compose.with-caddy.yml"
 
-```
+    ```
 
 </details>
 
 #### Caddy (using labels)
 
 <details>
-<summary>docker-compose.with-caddy-labels.yml ([view raw](/deploying/docker-compose.with-caddy-labels.yml))</summary>
+    <summary>docker-compose.with-caddy-labels.yml ([view raw](/deploying/docker-compose.with-caddy-labels.yml))</summary>
 
-Create a directory called `caddy-data`, which will store TLS certs obtained by Caddy.
+    Create a directory called `caddy-data`, which will store TLS certs obtained by Caddy.
 
-Then, for the docker compose file:
+    Then, for the docker compose:
 
-```yaml file="../public/deploying/docker-compose.with-caddy-labels.yml"
+    ```yaml file="../public/deploying/docker-compose.with-caddy-labels.yml"
 
-```
+    ```
 
 </details>
 
 #### Traefik (for existing setup)
 
 <details>
-<summary>docker-compose.for-traefik.yml ([view raw](/deploying/docker-compose.for-traefik.yml))</summary>
+    <summary>docker-compose.for-traefik.yml ([view raw](/deploying/docker-compose.for-traefik.yml))</summary>
 
-```yaml file="../public/deploying/docker-compose.for-traefik.yml"
+    ```yaml file="../public/deploying/docker-compose.for-traefik.yml"
 
-```
+    ```
 
 </details>
 
 #### Traefik included
 
 <details>
-<summary>docker-compose.with-traefik.yml ([view raw](/deploying/docker-compose.with-traefik.yml))</summary>
+    <summary>docker-compose.with-traefik.yml ([view raw](/deploying/docker-compose.with-traefik.yml))</summary>
 
-Create a directory called `traefik-acme-data`, which will store TLS certs obtained by Caddy.
+    Create a directory called `traefik-acme-data`, which will store TLS certs obtained by Caddy.
 
-Then, for the docker compose file:
+    Then, for the docker compose:
 
-```yaml file="../public/deploying/docker-compose.with-traefik.yml"
+    ```yaml file="../public/deploying/docker-compose.with-traefik.yml"
 
-```
+    ```
 
 </details>
 
 #### Traefik (as override file)
 
 <details>
-<summary>docker-compose.override.yml ([view raw](/deploying/docker-compose.override.yml))</summary>
+    <summary>docker-compose.override.yml ([view raw](/deploying/docker-compose.override.yml))</summary>
 
-```yaml file="../public/deploying/docker-compose.override.yml"
+    ```yaml file="../public/deploying/docker-compose.override.yml"
 
-```
+    ```
 
 </details>
 
 #### For other reverse proxies
 
 <details>
-<summary>docker-compose.yml ([view raw](/deploying/docker-compose.yml))</summary>
+    <summary>docker-compose.yml ([view raw](/deploying/docker-compose.yml))</summary>
 
-```yaml file="../public/deploying/docker-compose.yml"
+    ```yaml file="../public/deploying/docker-compose.yml"
 
-```
+    ```
 
 </details>
 
@@ -263,7 +263,7 @@ Get a working Continuwuity server with an admin user in four steps:
       -e CONTINUWUITY_SERVER_NAME="example.com" \
       -e CONTINUWUITY_DATABASE_PATH="/var/lib/continuwuity" \
       -e CONTINUWUITY_ADDRESS="0.0.0.0" \
-      -e CONTINUWUITY_ALLOW_FEDERATION="false" \
+      -e CONTINUWUITY_FEDERATION__ENABLE="false" \
       --name continuwuity \
       forgejo.ellis.link/continuwuation/continuwuity:latest \
       /sbin/conduwuit
@@ -297,10 +297,10 @@ For Docker Compose deployments this means adding `stdin_open: true` and `tty: tr
 
 ```yaml
 services:
-    continuwuity:
-        stdin_open: true
-        tty: true
-        # ...
+  continuwuity:
+    stdin_open: true
+    tty: true
+    # ...
 ```
 
 If you choose to deploy via `docker run`, add the flags `-i`/`--interactive` and `-t`/`--tty` to the command.

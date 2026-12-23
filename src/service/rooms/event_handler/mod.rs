@@ -148,7 +148,9 @@ impl Service {
 			.services
 			.server
 			.config
-			.sender_retry_backoff(*retry_count);
+			.federation
+			.sender
+			.calculate_retry_backoff(*retry_count);
 		if last_retry.elapsed() >= next_retry {
 			Ok(())
 		} else {
@@ -168,7 +170,13 @@ impl Service {
 		let mut map = self.failed_pdu_pulls.write();
 		map.entry(event_id)
 			.and_modify(|(retries, last_retry)| {
-				let next_retry = self.services.server.config.sender_retry_backoff(*retries);
+				let next_retry = self
+					.services
+					.server
+					.config
+					.federation
+					.sender
+					.calculate_retry_backoff(*retries);
 				if next_retry > last_retry.elapsed() {
 					// Don't increment the retry if a retry was illegal.
 					// This can happen if an event was fetched multiple times

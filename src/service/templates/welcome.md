@@ -1,6 +1,6 @@
 ## Thank you for trying out Continuwuity!
 
-Your new homeserver is ready to use! {%- if config.allow_federation %} To make sure you can federate with the rest of the Matrix network, consider checking your domain (`{{ domain }}`) with a federation tester like [this one](https://connectivity-tester.mtrnord.blog/). {%- endif %}
+Your new homeserver is ready to use! {%- if config.federation.enable %} To make sure you can federate with the rest of the Matrix network, consider checking your domain (`{{ domain }}`) with a federation tester like [this one](https://connectivity-tester.mtrnord.blog/). {%- endif %}
 
 {% if config.get_config_file_token().is_some() -%}
 Users may now create accounts normally using the configured registration token.

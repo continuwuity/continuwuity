@@ -211,6 +211,7 @@ impl super::Service {
 		self.services
 			.server
 			.config
+			.federation
 			.trusted_servers
 			.iter()
 			.for_each(|notary| {
@@ -219,8 +220,19 @@ impl super::Service {
 					.push(self.notary_request(notary.server_name(), still_missing.clone()));
 			});
 
-		let prioritise_notaries = !self.services.server.config.trusted_servers.is_empty()
-			&& self.services.server.config.query_trusted_key_servers_first;
+		let prioritise_notaries = !self
+			.services
+			.server
+			.config
+			.federation
+			.trusted_servers
+			.is_empty()
+			&& self
+				.services
+				.server
+				.config
+				.federation
+				.prioritise_trusted_server_queries;
 
 		// TODO: In the future, an option to establish a quorum between notaries
 		// may be desired. In such a case, the `still_missing { break }`

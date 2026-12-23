@@ -127,7 +127,7 @@ pub fn check(config: &Config) -> Result {
 		));
 	}
 
-	if config.remote_join_pdu_queue_capacity == 0 {
+	if config.federation.remote_join_pdu_queue_capacity == 0 {
 		return Err!(Config(
 			"remote_join_pdu_queue_capacity",
 			"The remote join PDU queue capacity must be greater than zero"
@@ -341,10 +341,11 @@ pub fn check(config: &Config) -> Result {
 	}
 
 	if config
+		.federation
 		.trusted_servers
 		.iter()
 		.any(|t| t.server_name() == config.server_name)
-		&& !config.federation_loopback
+		&& !config.federation.allow_loopback
 	{
 		return Err!(Config(
 			"trusted_servers",
@@ -352,6 +353,7 @@ pub fn check(config: &Config) -> Result {
 		));
 	}
 	config
+		.federation
 		.trusted_servers
 		.iter()
 		.map(super::super::TrustedServer::server_name)

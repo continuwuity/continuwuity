@@ -191,7 +191,11 @@ impl Service {
 			));
 		}
 
-		let max_active_txns = self.services.config.max_concurrent_inbound_transactions;
+		let max_active_txns = self
+			.services
+			.config
+			.federation
+			.max_concurrent_inbound_transactions;
 
 		// Check if we're at capacity
 		if state.len() >= max_active_txns
@@ -287,8 +291,16 @@ impl Service {
 	///
 	/// Must be called with write lock held on the state map.
 	fn cleanup_entries_locked(&self, state: &mut HashMap<TxnKey, TxnState>) {
-		let max_age_secs = self.services.config.transaction_id_cache_max_age_secs;
-		let max_entries = self.services.config.transaction_id_cache_max_entries;
+		let max_age_secs = self
+			.services
+			.config
+			.federation
+			.transaction_id_cache_max_age_secs;
+		let max_entries = self
+			.services
+			.config
+			.federation
+			.transaction_id_cache_max_entries;
 
 		// First pass: remove all cached entries older than max age
 		let cutoff = SystemTime::now()

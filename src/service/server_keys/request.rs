@@ -117,6 +117,7 @@ impl super::Service {
 			.services
 			.server
 			.config
+			.federation
 			.trusted_servers
 			.iter()
 			.find(|n| n.server_name() == notary)

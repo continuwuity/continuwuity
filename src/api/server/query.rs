@@ -57,11 +57,7 @@ pub(crate) async fn get_profile_information_route(
 	State(services): State<crate::State>,
 	body: Ruma<get_profile_information::v1::Request>,
 ) -> Result<get_profile_information::v1::Response> {
-	if !services
-		.server
-		.config
-		.allow_inbound_profile_lookup_federation_requests
-	{
+	if !services.server.config.federation.expose_local_profiles {
 		return Err!(Request(Forbidden(
 			"Profile lookup over federation is not allowed on this homeserver."
 		)));

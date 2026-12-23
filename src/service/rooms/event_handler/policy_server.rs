@@ -188,7 +188,7 @@ impl super::Service {
 		}
 
 		if ps.via == self.services.globals.server_name()
-			&& !self.services.server.config.federation_loopback
+			&& !self.services.server.config.federation.allow_loopback
 		{
 			error!(
 				%ps.via,
@@ -335,8 +335,14 @@ impl super::Service {
 		policy_server_key: &Base64<Standard, Vec<u8>>,
 		retries: u8,
 	) -> Result<()> {
-		let timeout =
-			Duration::from_secs(self.services.server.config.policy_server_request_timeout);
+		let timeout = Duration::from_secs(
+			self.services
+				.server
+				.config
+				.federation
+				.connection
+				.policy_server_request_timeout,
+		);
 		debug!("Requesting policy server signature");
 		let response = tokio::time::timeout(
 			timeout,

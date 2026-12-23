@@ -40,6 +40,7 @@ impl Service {
 
 		self.services
 			.config
+			.federation
 			.ignore_messages_from_server_names
 			.is_match(server_name.host())
 	}
@@ -58,6 +59,7 @@ impl Service {
 		if self
 			.services
 			.config
+			.federation
 			.allowed_remote_server_names
 			.is_match(server_name.host())
 		{
@@ -67,6 +69,7 @@ impl Service {
 		// Check if server is explicitly forbidden
 		self.services
 			.config
+			.federation
 			.forbidden_remote_server_names
 			.is_match(server_name.host())
 	}
@@ -82,6 +85,7 @@ impl Service {
 			|| self
 				.services
 				.config
+				.federation
 				.forbidden_remote_room_directory_server_names
 				.is_match(server_name.host())
 	}
@@ -98,6 +102,7 @@ impl Service {
 			|| self
 				.services
 				.config
+				.federation
 				.prevent_media_downloads_from
 				.is_match(server_name.host())
 	}

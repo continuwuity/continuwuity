@@ -48,44 +48,6 @@
 # env: CONTINUWUITY_ALLOW_ANNOUNCEMENTS_CHECK
 #allow_announcements_check = true
 
-# Maximum number of prev_events the server will request from
-# other servers.
-#
-# When requesting room events from another server, this server will
-# specify a maximum prev_events for the other server to return in its
-# response. This can be used for things like backfilling room data and
-# getting missing events.
-#
-# env: CONTINUWUITY_MAX_FETCH_PREV_EVENTS
-#max_fetch_prev_events = 1024
-
-# How many incoming federation transactions the server is willing to be
-# processing at any given time before it becomes overloaded and starts
-# rejecting further transactions until some slots become available.
-#
-# Setting this value too low or too high may result in unstable
-# federation, and setting it too high may cause runaway resource usage.
-#
-# env: CONTINUWUITY_MAX_CONCURRENT_INBOUND_TRANSACTIONS
-#max_concurrent_inbound_transactions = 150
-
-# Maximum number of federation PDUs queued while completing a remote join.
-#
-# env: CONTINUWUITY_REMOTE_JOIN_PDU_QUEUE_CAPACITY
-#remote_join_pdu_queue_capacity = 50
-
-# Maximum age (in seconds) for cached federation transaction responses.
-# Entries older than this will be removed during cleanup.
-#
-# env: CONTINUWUITY_TRANSACTION_ID_CACHE_MAX_AGE_SECS
-#transaction_id_cache_max_age_secs = 7200 (2 hours)
-
-# Maximum number of cached federation transaction responses.
-# When the cache exceeds this limit, older entries will be removed.
-#
-# env: CONTINUWUITY_TRANSACTION_ID_CACHE_MAX_ENTRIES
-#transaction_id_cache_max_entries = 8192
-
 # Default/base connection timeout (seconds). This is used only by URL
 # previews and update/news endpoint checks.
 #
@@ -119,96 +81,6 @@
 #
 # env: CONTINUWUITY_REQUEST_IDLE_PER_HOST
 #request_idle_per_host = 1
-
-# Federation well-known resolution connection timeout (seconds).
-#
-# env: CONTINUWUITY_WELL_KNOWN_CONN_TIMEOUT
-#well_known_conn_timeout = 6
-
-# Federation HTTP well-known resolution request timeout (seconds).
-#
-# env: CONTINUWUITY_WELL_KNOWN_TIMEOUT
-#well_known_timeout = 10
-
-# Federation client connection timeout (seconds). You should not set this
-# to high values, as dead homeservers can significantly slow down
-# federation, specifically key retrieval, which will take roughly the
-# amount of time you configure here given that a homeserver doesn't
-# respond. This will cause most clients to time out /keys/query, causing
-# E2EE and device verification to fail.
-#
-# env: CONTINUWUITY_FEDERATION_CONN_TIMEOUT
-#federation_conn_timeout = 10
-
-# Federation client request timeout (seconds). You most definitely want
-# this to be high to account for extremely large room joins, slow
-# homeservers, your own resources etc.
-#
-# Joins have 6x the timeout.
-#
-# env: CONTINUWUITY_FEDERATION_TIMEOUT
-#federation_timeout = 60
-
-# Policy server request timeout (seconds). Generally policy
-# servers should respond near instantly, however may slow down under
-# load. If a policy server doesn't respond in a short amount of time, the
-# room it is configured in may become unusable if this limit is set too
-# high. 30 seconds is a good default, however lower values may be
-# acceptable if temporary send failures are an okay trade-off.
-#
-#
-# About policy servers: https://matrix.org/blog/2025/04/introducing-policy-servers/
-# (Stabilized in Matrix v1.18)
-#
-# env: CONTINUWUITY_POLICY_SERVER_REQUEST_TIMEOUT
-#policy_server_request_timeout = 30
-
-# Federation client idle connection pool timeout (seconds).
-#
-# env: CONTINUWUITY_FEDERATION_IDLE_TIMEOUT
-#federation_idle_timeout = 25
-
-# Federation client max idle connections per host. Defaults to 1 as
-# generally the same open connection can be re-used.
-#
-# env: CONTINUWUITY_FEDERATION_IDLE_PER_HOST
-#federation_idle_per_host = 1
-
-# Federation sender request timeout (seconds). The time it takes for the
-# remote server to process sent transactions can take a while.
-#
-# env: CONTINUWUITY_SENDER_TIMEOUT
-#sender_timeout = 180
-
-# Federation sender idle connection pool timeout (seconds).
-#
-# env: CONTINUWUITY_SENDER_IDLE_TIMEOUT
-#sender_idle_timeout = 180
-
-# Federation sender retry backoff base (seconds).
-#
-# This period will be doubled for each failed federation request until
-# either the remote server becomes healthy, or the value is clamped to
-# `sender_retry_backoff_limit`.
-#
-# env: CONTINUWUITY_SENDER_RETRY_BACKOFF_BASE
-#sender_retry_backoff_base = 10
-
-# Federation sender retry backoff limit (seconds).
-#
-# Defaults to one week. Requests will never stop being retried if their
-# backoff period exceeds this value, however the maximum amount of time
-# between each request will instead be clamped at this value.
-#
-# The backoff period is reset if a successful request is made, or
-# continuwuity receives a request from the server that is being backed off
-# from.
-#
-# It is not recommended to lower this value below 48 hours or above
-# 1 year.
-#
-# env: CONTINUWUITY_SENDER_RETRY_BACKOFF_LIMIT
-#sender_retry_backoff_limit = 604800
 
 # Appservice URL request connection timeout. Defaults to 35 seconds as
 # generally appservices are hosted within the same network.
@@ -282,21 +154,6 @@
 # env: CONTINUWUITY_ALLOW_ENCRYPTION
 #allow_encryption = true
 
-# Controls whether federation is allowed or not. It is not recommended to
-# disable this after the fact due to potential federation breakage.
-#
-# env: CONTINUWUITY_ALLOW_FEDERATION
-#allow_federation = true
-
-# Allows federation requests to be made to itself
-#
-# This isn't intended and is very likely a bug if federation requests are
-# being sent to yourself. This currently mainly exists for development
-# purposes.
-#
-# env: CONTINUWUITY_FEDERATION_LOOPBACK
-#federation_loopback = false
-
 # Always calls /forget on behalf of the user if leaving a room. This is a
 # part of MSC4267 "Automatically forgetting rooms on leave"
 #
@@ -342,43 +199,12 @@
 # env: CONTINUWUITY_REQUIRE_AUTH_FOR_RENDEZVOUS
 #require_auth_for_rendezvous = false
 
-# Set this to true to allow your server's public room directory to be
-# federated. Set this to false to protect against /publicRooms spiders,
-# but will forbid external users from viewing your server's public room
-# directory. If federation is disabled entirely (`allow_federation`), this
-# is inherently false.
-#
-# env: CONTINUWUITY_ALLOW_PUBLIC_ROOM_DIRECTORY_OVER_FEDERATION
-#allow_public_room_directory_over_federation = false
-
 # Set this to true to lock down your server's public room directory and
 # only allow admins to publish rooms to the room directory. Unpublishing
 # is still allowed by all users with this enabled.
 #
 # env: CONTINUWUITY_LOCKDOWN_PUBLIC_ROOM_DIRECTORY
 #lockdown_public_room_directory = false
-
-# Set this to true to allow federating device display names / allow
-# external users to see your device display name. If federation is
-# disabled entirely (`allow_federation`), this is inherently false. For
-# privacy reasons, this is best left disabled.
-#
-# env: CONTINUWUITY_ALLOW_DEVICE_NAME_FEDERATION
-#allow_device_name_federation = false
-
-# Config option to allow or disallow incoming federation requests that
-# obtain the profiles of our local users from
-# `/_matrix/federation/v1/query/profile`
-#
-# Increases privacy of your local user's such as display names, but some
-# remote users may get a false "this user does not exist" error when they
-# try to invite you to a DM or room. Also can protect against profile
-# spiders.
-#
-# This is inherently false if `allow_federation` is disabled
-#
-# env: CONTINUWUITY_ALLOW_INBOUND_PROFILE_LOOKUP_FEDERATION_REQUESTS
-#allow_inbound_profile_lookup_federation_requests = true
 
 # Allow standard users to create rooms. Appservices and admins are always
 # allowed to create rooms
@@ -541,90 +367,6 @@
 #
 # env: CONTINUWUITY_PROXY
 #proxy = "none"
-
-# Servers listed here will be used to gather public keys of other servers
-# (trusted key notary servers), as well as serve as trusted servers for
-# other operations like backfill and event fetching.
-#
-# example: ["continuwuity.org", "matrix.org"]
-#
-# It is possible to restrict which signing keys trusted servers are
-# allowed to sign responses with. Without configuring this, all responses
-# from trusted servers will be implicitly trusted, which is fine for most
-# users. Strict verification is only necessary if TLS interception is part
-# of your threat model. Even without strict verification, signatures from
-# the originating server must be valid, regardless of whether the trusted
-# server's is valid or not.
-#
-# To enable strict validation, you need to pass a TOML table containing
-# the trusted server name, and any public keys (not key IDs!) that you
-# expect to sign responses. You can fetch the current public keys a remote
-# server uses with `!admin federation get-signing-keys <server name>`.
-# Only add public keys that aren't expired, and make sure to remove any
-# that expire at a later date!
-#
-# Example:
-# ```ignore
-# trusted_servers = [{server_name = "starstruck.systems", verify_keys=["Z+WZUaLLgkclXn1iQVzYIiJMjMEyltxg5LG8Dndu34A"]}]
-# ```
-#
-# You can also mix-and-match strict verification and lax verification
-# trusted servers:
-#
-# ```ignore
-# trusted_servers = [
-# 	{server_name = "starstruck.systems", verify_keys=["Z+WZUaLLgkclXn1iQVzYIiJMjMEyltxg5LG8Dndu34A"]},
-# 	"matrix.org"
-# ]
-# ```
-#
-# Trusted servers are queried in parallel, so order does not matter. You
-# should not have more than five entries. You can set this value to an
-# empty list (`[]`) to operate without trusted server assistance, but this
-# is discouraged for performance and reliability reasons.
-#
-# env: CONTINUWUITY_TRUSTED_SERVERS
-#trusted_servers = ["continuwuity.org", "continuwuity.rocks", "matrix.org"]
-
-# Whether to prioritise trusted server lookups over origin server lookups.
-#
-# By default, both notaries and origin servers are queried in parallel,
-# and handled on a first-come-first-serve basis, meaning the server always
-# uses the fastest response(s).
-#
-# If you wish to prioritise handling responses from trusted servers
-# *before* handling responses from origin servers, set this to true.
-#
-# env: CONTINUWUITY_QUERY_TRUSTED_KEY_SERVERS_FIRST
-#query_trusted_key_servers_first = false
-
-# Any old signing keys that were used to sign events using this server
-# name.
-#
-# You do not need to populate this unless you previously used a different
-# server software with the same server_name configured, and then have
-# migrated to continuwuity.
-#
-# The expiry timestamp should be as exact as you can get it, as making it
-# too old may inadvertently invalidate historical events sent by your
-# server, and potentially make it impossible for you to use some rooms as
-# a result. If your key was compromised, and you set the expiry timestamp
-# too late, some forged events may continue to be allowed.
-#
-# If not configured, continuwuity will discover its own historical keys
-# through trusted servers. For improved security, you can set this to an
-# empty map ({}) to disable this behaviour, if you know you have no old
-# signing keys.
-#
-# Example:
-# {"ed25519:1"={expired_ts=1790506890859,key="d29vZndvb2Z3b29md29vZg"}}
-#
-# The map key should be the key ID, expired_ts should be unix
-# milliseconds, and the actual key value should be the unpadded base64
-# representation of the public key component of the expired signing key.
-#
-# env: CONTINUWUITY_OLD_VERIFY_KEYS
-#old_verify_keys =
 
 # Max log level for continuwuity. Allows debug, info, warn, or error.
 #
@@ -1187,82 +929,6 @@
 # env: CONTINUWUITY_PRUNE_MISSING_MEDIA
 #prune_missing_media = false
 
-# List of forbidden server names via regex patterns that we will block
-# incoming AND outgoing federation with, and block client room joins /
-# remote user invites.
-#
-# Note that your messages can still make it to forbidden servers through
-# backfilling. Events we receive from forbidden servers via backfill
-# from servers we *do* federate with will be stored in the database.
-#
-# This check is applied on the room ID, room alias, sender server name,
-# sender user's server name, inbound federation X-Matrix origin, and
-# outbound federation handler.
-#
-# You can set this to [".*"] to block all servers by default, and then
-# use `allowed_remote_server_names` to allow only specific servers.
-#
-# example: ["badserver\\.tld$", "badphrase", "19dollarfortnitecards"]
-#
-# env: CONTINUWUITY_FORBIDDEN_REMOTE_SERVER_NAMES
-#forbidden_remote_server_names = []
-
-# List of allowed server names via regex patterns that we will allow,
-# regardless of if they match `forbidden_remote_server_names`.
-#
-# This option has no effect if `forbidden_remote_server_names` is empty.
-#
-# example: ["goodserver\\.tld$", "goodphrase"]
-#
-# env: CONTINUWUITY_ALLOWED_REMOTE_SERVER_NAMES
-#allowed_remote_server_names = []
-
-# Vector list of regex patterns of server names that continuwuity will
-# refuse to download remote media from.
-#
-# example: ["badserver\.tld$", "badphrase", "19dollarfortnitecards"]
-#
-# env: CONTINUWUITY_PREVENT_MEDIA_DOWNLOADS_FROM
-#prevent_media_downloads_from = []
-
-# List of forbidden server names via regex patterns that we will block all
-# outgoing federated room directory requests for. Useful for preventing
-# our users from wandering into bad servers or spaces.
-#
-# example: ["badserver\.tld$", "badphrase", "19dollarfortnitecards"]
-#
-# env: CONTINUWUITY_FORBIDDEN_REMOTE_ROOM_DIRECTORY_SERVER_NAMES
-#forbidden_remote_room_directory_server_names = []
-
-# Vector list of regex patterns of server names that continuwuity will not
-# send messages to the client from.
-#
-# Note that there is no way for clients to receive messages once a server
-# has become unignored without doing a full sync. This is a protocol
-# limitation with the current sync protocols. This means this is somewhat
-# of a nuclear option.
-#
-# example: ["reallybadserver\.tld$", "reallybadphrase",
-# "69dollarfortnitecards"]
-#
-# env: CONTINUWUITY_IGNORE_MESSAGES_FROM_SERVER_NAMES
-#ignore_messages_from_server_names = []
-
-# List of server names that continuwuity will deprioritize (try last) when
-# a client requests to join a room.
-#
-# This can be used to potentially speed up room join requests, by
-# deprioritizing sending join requests through servers that are known to
-# be large or slow.
-#
-# continuwuity will still send join requests to servers in this list if
-# the room couldn't be joined via other servers it federates with.
-#
-# example: ["example.com"]
-#
-# env: CONTINUWUITY_DEPRIORITIZE_JOINS_THROUGH_SERVERS
-#deprioritize_joins_through_servers = []
-
 # Send messages from users that the user has ignored to the client.
 #
 # There is no way for clients to receive messages sent while a user was
@@ -1430,26 +1096,6 @@
 #
 # env: CONTINUWUITY_FORBIDDEN_USERNAMES
 #forbidden_usernames = []
-
-# Retry failed and incomplete messages to remote servers immediately upon
-# startup. This is called bursting. If this is disabled, said messages may
-# not be delivered until more messages are queued for that server. Do not
-# change this option unless server resources are extremely limited or the
-# scale of the server's deployment is huge. Do not disable this unless you
-# know what you are doing.
-#
-# env: CONTINUWUITY_STARTUP_NETBURST
-#startup_netburst = true
-
-# Messages are dropped and not reattempted. The `startup_netburst` option
-# must be enabled for this value to have any effect. Do not change this
-# value unless you know what you are doing. Set this value to -1 to
-# reattempt every message without trimming the queues; this may consume
-# significant disk. Set this value to 0 to drop all messages without any
-# attempt at redelivery.
-#
-# env: CONTINUWUITY_STARTUP_NETBURST_KEEP
-#startup_netburst_keep = 50
 
 # Block non-admin local users from sending room invites (local and
 # remote), and block non-admin users from receiving remote room invites.
@@ -1699,14 +1345,6 @@
 #
 # env: CONTINUWUITY_STREAM_AMPLIFICATION
 #stream_amplification = 1024
-
-# Number of sender task workers; determines sender parallelism. Default is
-# '0' which means the value is determined internally, likely matching the
-# number of tokio worker-threads or number of cores, etc. Override by
-# setting a non-zero value.
-#
-# env: CONTINUWUITY_SENDER_WORKERS
-#sender_workers = 0
 
 # Enables listener sockets; can be set to false to disable listening. This
 # option is intended for developer/diagnostic purposes only.
@@ -2687,3 +2325,423 @@
 #
 # env: CONTINUWUITY_EXPERIMENTS__MSC2815__UNREDACTED_CONTENT_MAX_AGE_SECS
 #unredacted_content_max_age_secs = 7776000
+
+#[global.federation]
+
+# Controls whether federation (inbound and outbound) is allowed or not.
+#
+# It is not recommended to disable this after the server has started
+# federating with other servers.
+#
+# env: CONTINUWUITY_FEDERATION__ENABLE
+#enable = true
+
+# Allows continuwuity to federate with itself.
+#
+# Usually, this happening is a bug, however there are specific situations
+# where it is not. You should not enable this unless you know why you are
+# enabling it.
+#
+# env: CONTINUWUITY_FEDERATION__ALLOW_LOOPBACK
+#allow_loopback = false
+
+# Allows other servers to query this server's public room directory.
+#
+# If you want your published room directory to be accessed by users that
+# aren't on your homeserver, you will want to set this to `true`. It is
+# `false` by default to prevent room spiders using federated room
+# directories as scraping targets.
+#
+# When `false`, only local users can see the public room directory. This
+# is pointless if you're the only user.
+#
+# env: CONTINUWUITY_FEDERATION__EXPOSE_PUBLIC_ROOM_DIRECTORY
+#expose_public_room_directory = false
+
+# Allows users on other servers to see the device names of users on this
+# server.
+#
+# This is usually undesired due to the privacy implications, and hence is
+# disabled (`false`) by default. Note that local users can always see the
+# device names of other local users, regardless of this setting.
+#
+# env: CONTINUWUITY_FEDERATION__EXPOSE_DEVICE_NAMES
+#expose_device_names = false
+
+# Allows users on remote servers to see the global profiles of users on
+# this server.
+#
+# Usually you want this to be enabled (`true`, the default) because while
+# basic per-room profile information can always be displayed, this is
+# limited to display names and avatars. If you want remote users to be
+# able to see things like timezone information, setting this to `false`
+# will break that.
+#
+# The main use-case for disabling this (`false`) is if you run bridges.
+# Since federation requests carry no information about who is requesting
+# profile data (and malicious servers can just lie), there is no
+# constraint that only users who share rooms can see each others'
+# profiles. This presents a problem when you run bridges, as snooping
+# remote users may be able to enumerate your contacts by specifically
+# asking for the profiles of bridge puppet users.
+#
+# Local users can always see the profiles of other users on the same
+# homeserver, and this configuration option does not control whether local
+# users can request the global profiles of users on other servers.
+#
+# env: CONTINUWUITY_FEDERATION__EXPOSE_LOCAL_PROFILES
+#expose_local_profiles = true
+
+# Servers listed here will be used to gather public keys of other servers
+# (trusted key notary servers), as well as serve as trusted servers for
+# other operations like backfill and event fetching.
+#
+# example: ["continuwuity.org", "matrix.org"]
+#
+# It is possible to restrict which signing keys trusted servers are
+# allowed to sign responses with. Without configuring this, all responses
+# from trusted servers will be implicitly trusted, which is fine for most
+# users. Strict verification is only necessary if TLS interception is part
+# of your threat model. Even without strict verification, signatures from
+# the originating server must be valid, regardless of whether the trusted
+# server's is valid or not.
+#
+# To enable strict validation, you need to pass a TOML table containing
+# the trusted server name, and any public keys (not key IDs!) that you
+# expect to sign responses. You can fetch the current public keys a remote
+# server uses with `!admin federation get-signing-keys <server name>`.
+# Only add public keys that aren't expired, and make sure to remove any
+# that expire at a later date!
+#
+# Example:
+# ```ignore
+# trusted_servers = [{server_name = "starstruck.systems", verify_keys=["Z+WZUaLLgkclXn1iQVzYIiJMjMEyltxg5LG8Dndu34A"]}]
+# ```
+#
+# You can also mix-and-match strict verification and lax verification
+# trusted servers:
+#
+# ```ignore
+# trusted_servers = [
+# 	{server_name = "starstruck.systems", verify_keys=["Z+WZUaLLgkclXn1iQVzYIiJMjMEyltxg5LG8Dndu34A"]},
+# 	"matrix.org"
+# ]
+# ```
+#
+# Trusted servers are queried in parallel, so order does not matter. You
+# should not have more than five entries. You can set this value to an
+# empty list (`[]`) to operate without trusted server assistance, but this
+# is discouraged for performance and reliability reasons.
+#
+# env: CONTINUWUITY_FEDERATION__TRUSTED_SERVERS
+#trusted_servers = ["continuwuity.org", "continuwuity.rocks", "matrix.org"]
+
+# Whether to prioritise trusted server lookups over origin server lookups.
+#
+# By default, both trusted servers and origin servers are queried in
+# parallel, and handled on a first-come-first-serve basis, meaning the
+# server always uses the fastest response(s).
+#
+# If you wish to prioritise handling responses from trusted servers
+# *before* handling responses from origin servers, set this to true.
+#
+# env: CONTINUWUITY_FEDERATION__PRIORITISE_TRUSTED_SERVER_QUERIES
+#prioritise_trusted_server_queries = false
+
+# Any old signing keys that were used to sign events using this server
+# name.
+#
+# You do not need to populate this unless you previously used a different
+# server software with the same server_name configured, and then have
+# migrated to continuwuity.
+#
+# The expiry timestamp should be as exact as you can get it, as making it
+# too old may inadvertently invalidate historical events sent by your
+# server, and potentially make it impossible for you to use some rooms as
+# a result. If your key was compromised, and you set the expiry timestamp
+# too late, some forged events may continue to be allowed.
+#
+# If not configured, continuwuity will discover its own historical keys
+# through trusted servers. For improved security, you can set this to an
+# empty map ({}) to disable this behaviour, if you know you have no old
+# signing keys.
+#
+# Example:
+# {"ed25519:1"={expired_ts=1790506890859,key="d29vZndvb2Z3b29md29vZg"}}
+#
+# The map key should be the key ID, expired_ts should be unix
+# milliseconds, and the actual key value should be the unpadded base64
+# representation of the public key component of the expired signing key.
+#
+# env: CONTINUWUITY_FEDERATION__OLD_VERIFY_KEYS
+#old_verify_keys =
+
+# List of forbidden server names via regex patterns that we will block
+# incoming AND outgoing federation with, and block client room joins /
+# remote user invites.
+#
+# Note that your messages can still make it to forbidden servers through
+# backfilling. Events we receive from forbidden servers via backfill
+# from servers we *do* federate with will be stored in the database.
+#
+# This check is applied on the room ID, room alias, sender server name,
+# sender user's server name, inbound federation X-Matrix origin, and
+# outbound federation handler.
+#
+# You can set this to [".*"] to block all servers by default, and then
+# use `allowed_remote_server_names` to allow only specific servers.
+#
+# example: ["badserver\\.tld$", "badphrase", "19dollarfortnitecards"]
+#
+# env: CONTINUWUITY_FEDERATION__FORBIDDEN_REMOTE_SERVER_NAMES
+#forbidden_remote_server_names = []
+
+# List of allowed server names via regex patterns that we will allow,
+# regardless of if they match `forbidden_remote_server_names`.
+#
+# This option has no effect if `forbidden_remote_server_names` is empty.
+#
+# example: ["goodserver\\.tld$", "goodphrase"]
+#
+# env: CONTINUWUITY_FEDERATION__ALLOWED_REMOTE_SERVER_NAMES
+#allowed_remote_server_names = []
+
+# Vector list of regex patterns of server names that continuwuity will
+# refuse to download remote media from.
+#
+# example: ["badserver\.tld$", "badphrase", "19dollarfortnitecards"]
+#
+# env: CONTINUWUITY_FEDERATION__PREVENT_MEDIA_DOWNLOADS_FROM
+#prevent_media_downloads_from = []
+
+# List of forbidden server names via regex patterns that we will block all
+# outgoing federated room directory requests for. Useful for preventing
+# our users from wandering into bad servers or spaces.
+#
+# example: ["badserver\.tld$", "badphrase", "19dollarfortnitecards"]
+#
+# env: CONTINUWUITY_FEDERATION__FORBIDDEN_REMOTE_ROOM_DIRECTORY_SERVER_NAMES
+#forbidden_remote_room_directory_server_names = []
+
+# Vector list of regex patterns of server names that continuwuity will not
+# send messages to the client from.
+#
+# Note that there is no way for clients to receive messages once a server
+# has become unignored without doing a full sync. This is a protocol
+# limitation with the current sync protocols. This means this is somewhat
+# of a nuclear option.
+#
+# example: ["reallybadserver\.tld$", "reallybadphrase",
+# "69dollarfortnitecards"]
+#
+# env: CONTINUWUITY_FEDERATION__IGNORE_MESSAGES_FROM_SERVER_NAMES
+#ignore_messages_from_server_names = []
+
+# List of server names that continuwuity will deprioritize (try last) when
+# a client requests to join a room.
+#
+# This can be used to potentially speed up room join requests, by
+# deprioritizing sending join requests through servers that are known to
+# be large or slow.
+#
+# continuwuity will still send join requests to servers in this list if
+# the room couldn't be joined via other servers it federates with.
+#
+# example: ["example.com"]
+#
+# env: CONTINUWUITY_FEDERATION__DEPRIORITIZE_JOINS_THROUGH_SERVERS
+#deprioritize_joins_through_servers = []
+
+# How many incoming federation transactions the server is willing to be
+# processing at any given time before it becomes overloaded and starts
+# rejecting further transactions until some slots become available.
+#
+# Setting this value too low or too high may result in unstable
+# federation, and setting it too high may cause runaway resource usage.
+#
+# Usually this limit should not be reached if continuwuity is healthy, as
+# transactions typically take less than half a second each. This may not
+# be the case if the server has been offline or unreachable for some time.
+#
+# env: CONTINUWUITY_FEDERATION__MAX_CONCURRENT_INBOUND_TRANSACTIONS
+#max_concurrent_inbound_transactions = 150
+
+# Maximum number of inbound events to keep queued while completing a
+# remote join.
+#
+# Joining a room remotely can take a long time, especially if it is large.
+# However, as soon as your server starts joining, other servers think it
+# is already ready to participate. Consequently, they may start sending
+# messages this server can't actually process yet. Continuwuity keeps
+# these in a queue that is processed once continuwuity finishes joining
+# and has all the information it needs to handle them.
+#
+# For a frame of reference, the worst-case size of a single event is 64KiB
+# (65565 bytes). When changing this value, you should assume that every
+# event is this size to avoid continuwuity using too much memory while
+# joining a room. The default value thus allows a queue size of up to
+# 10MiB.
+#
+# Events received that overload this queue are dropped entirely, relying
+# on remote servers trying again later.
+#
+# env: CONTINUWUITY_FEDERATION__REMOTE_JOIN_PDU_QUEUE_CAPACITY
+#remote_join_pdu_queue_capacity = 160
+
+# This item is undocumented. Please contribute documentation for it.
+#
+# env: CONTINUWUITY_FEDERATION__CONNECTION
+#connection =
+
+# Federation connection settings
+#[global.federation.connection]
+# You can usually leave all of these at their defaults.
+
+
+# The maximum number of seconds to wait for the TCP connection to
+# establish when performing server-to-server destination resolution.
+#
+# env: CONTINUWUITY_FEDERATION__CONNECTION__WELL_KNOWN_CONNECT_TIMEOUT
+#well_known_connect_timeout = 5
+
+# The maximum number of seconds to wait for the entire well-known
+# resolution request to complete. This encompasses the time it takes to
+# establish the TCP connection, so should not be less than the value of
+# `well_known_conn_timeout`.
+#
+# env: CONTINUWUITY_FEDERATION__CONNECTION__WELL_KNOWN_REQUEST_TIMEOUT
+#well_known_request_timeout = 10
+
+# The maximum number of seconds to wait for the TCP connection to
+# establish when performing federation requests (requests to other
+# homeservers).
+#
+# This should not be set to high values, as improperly decommissioned
+# homeservers may not answer HTTP requests and consequently can cause a
+# connection attempt to hang for this many seconds.
+#
+# env: CONTINUWUITY_FEDERATION__CONNECTION__GENERAL_CONNECTION_TIMEOUT
+#general_connection_timeout = 5
+
+# The maximum number of seconds to wait for entire federation requests
+# (requests to other homeservers) to complete, including the time taken to
+# establish the connection.
+#
+# This should be a meaningfully high value, and no less than 30, as many
+# federation operations can take a long time to complete.
+# Requests to join rooms over federation automatically use 6x this value,
+# so by default a join request can take up to 360 seconds.
+#
+# You may need to increase this if you have a low-bandwidth connection and
+# spend a lot of time waiting for data downloads to complete. This is
+# mainly noticeable if your server is using all of your download speed,
+# and still taking a long time.
+#
+# env: CONTINUWUITY_FEDERATION__CONNECTION__GENERAL_REQUEST_TIMEOUT
+#general_request_timeout = 60
+
+# The maximum number of seconds to wait for policy server requests.
+#
+# This number should be somewhat low, as policy servers are usually very
+# fast, but under load they may be slow. Policy servers have to approve
+# events before they can be sent, which means a slow policy server may
+# make a room unusable if this value is set too low.
+#
+# This value must be lower than `federation_timeout`, otherwise the
+# federation timeout will take priority.
+#
+# env: CONTINUWUITY_FEDERATION__CONNECTION__POLICY_SERVER_REQUEST_TIMEOUT
+#policy_server_request_timeout = 10
+
+# How long, in seconds, to keep idle TCP connections alive to remote
+# servers.
+#
+# There is not much value in lowering this setting, but diminishing
+# returns will be reached quickly if raised. This setting only affects
+# non-transaction federation requests, which are significantly less
+# common, and thus re-using the connection is less frequent.
+#
+# env: CONTINUWUITY_FEDERATION__CONNECTION__GENERAL_IDLE_TIMEOUT
+#general_idle_timeout = 25
+
+# The maximum number of seconds to wait for remote servers to process a
+# transaction.
+#
+# This value should be on the higher end, as sometimes remote servers can
+# take a while to process a transaction, especially if they're behind in
+# the relevant rooms (e.g. recovering from downtime). Since sending
+# multiple concurrent transactions is not allowed, giving up on a request
+# too early may cause federation connectivity to degrade.
+#
+# env: CONTINUWUITY_FEDERATION__CONNECTION__SENDER_REQUEST_TIMEOUT
+#sender_request_timeout = 180
+
+# How long, in seconds, to keep idle TCP connections alive to remote
+# servers for the purposes of sending them transactions.
+#
+# Since participating in rooms often involves sending events, typing
+# indicators, read receipts, presence, encryption keys, etc, this flavour
+# of request is the most common and most active. Consequently, having a
+# high idle timeout allows a connection to be re-used, avoiding the
+# expensive and slow TCP handshake process otherwise necessary.
+#
+# env: CONTINUWUITY_FEDERATION__CONNECTION__SENDER_IDLE_TIMEOUT
+#sender_idle_timeout = 180
+
+# Federation sender configuration (advanced)
+#[global.federation.sender]
+
+# Enables retrying all unsent transactions to remote servers immediately
+# after starting the server.
+#
+# Disabling this (`false`) will result in transactions that did not finish
+# sending to remote servers before the last shutdown will not be retried
+# until there is more data to send. Usually, this is fine, but may result
+# in inactive rooms (like direct messages) potentially missing some
+# messages until more are sent.
+#
+# On the other hand, disabling startup netburst may greatly improve
+# startup performance, especially if your server is in large and/or old
+# rooms.
+#
+# env: CONTINUWUITY_FEDERATION__SENDER__ENABLE_STARTUP_NETBURST
+#enable_startup_netburst = true
+
+# The number of transactions that fail to deliver to keep in the netburst
+# queue.
+#
+# Set this value to 0 to never store the buffer (akin to setting
+# startup_netburst=false). Set it to `-1` to disable the size limit of the
+# queue.
+#
+# Storing lots of transactions this way may use a lot of storage. It is
+# recommended you leave this setting at its default value unless you are
+# turning it off.
+#
+# env: CONTINUWUITY_FEDERATION__SENDER__STARTUP_NETBURST_BUFFER_SIZE
+#startup_netburst_buffer_size = 50
+
+# Federation sender retry backoff base (seconds).
+#
+# This period will be doubled for each failed federation request until
+# either the remote server becomes healthy, or the value is clamped to
+# `retry_backoff_limit`.
+#
+# env: CONTINUWUITY_FEDERATION__SENDER__RETRY_BACKOFF_BASE
+#retry_backoff_base = 10
+
+# Federation sender retry backoff limit (seconds).
+#
+# Defaults to one week. Requests will never stop being retried if their
+# backoff period exceeds this value, however the maximum amount of time
+# between each request will instead be clamped at this value.
+#
+# The backoff period is reset if a successful request is made, or
+# continuwuity receives a request from the server that is being backed off
+# from.
+#
+# It is not recommended to lower this value below 48 hours or above
+# 1 year.
+#
+# env: CONTINUWUITY_FEDERATION__SENDER__RETRY_BACKOFF_LIMIT
+#retry_backoff_limit = 604800

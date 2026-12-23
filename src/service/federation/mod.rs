@@ -109,8 +109,14 @@ impl Service {
 		}
 
 		*retries = retries.saturating_add(1);
-		let next_interval = next_attempt
-			.unwrap_or_else(|| self.services.server.config.sender_retry_backoff(*retries));
+		let next_interval = next_attempt.unwrap_or_else(|| {
+			self.services
+				.server
+				.config
+				.federation
+				.sender
+				.calculate_retry_backoff(*retries)
+		});
 		*next_retry = millis_from_now(next_interval);
 		debug!(
 			"{} is (now) unhealthy ({} retries, blocked until: {})",

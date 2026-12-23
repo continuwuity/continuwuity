@@ -92,13 +92,11 @@ impl Service {
 	pub fn server_name(&self) -> &ServerName { self.server.name.as_ref() }
 
 	pub fn allow_public_room_directory_over_federation(&self) -> bool {
-		self.server
-			.config
-			.allow_public_room_directory_over_federation
+		self.server.config.federation.expose_public_room_directory
 	}
 
 	pub fn allow_device_name_federation(&self) -> bool {
-		self.server.config.allow_device_name_federation
+		self.server.config.federation.expose_device_names
 	}
 
 	pub fn allow_room_creation(&self) -> bool { self.server.config.allow_room_creation }

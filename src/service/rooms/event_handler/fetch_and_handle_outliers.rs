@@ -185,7 +185,7 @@ impl super::Service {
 		// we get a chance to even come close to max_fetch_prev_events. As such,
 		// we'll calculate the limit based on that config option and the
 		// aforementioned averages.
-		let max_fetch = self.services.server.config.max_fetch_prev_events;
+		let max_fetch = self.services.server.config.federation.max_fetch_prev_events;
 		let iteration_limit = max_fetch.saturating_div(20).max(10);
 
 		let mut discovered = HashMap::with_capacity(head.prev_events.len());
@@ -342,7 +342,15 @@ impl super::Service {
 				);
 				break;
 			}
-			if discovered.len() >= self.services.server.config.max_fetch_prev_events.into() {
+			if discovered.len()
+				>= self
+					.services
+					.server
+					.config
+					.federation
+					.max_fetch_prev_events
+					.into()
+			{
 				// Stupid hack, debug_error!() drops the log to a DEBUG when not
 				// in debug mode, which is bad because this should at least
 				// produce a warning. It's an error in debug mode because
@@ -351,7 +359,7 @@ impl super::Service {
 				#[cfg(debug_assertions)]
 				error!(elapsed=?start.elapsed(),
 					discovered=discovered.len(),
-					max_fetch_prev_events=self.services.server.config.max_fetch_prev_events,
+					max_fetch_prev_events=self.services.server.config.federation.max_fetch_prev_events,
 					%iteration,
 					%iteration_limit,
 					%via,
@@ -657,7 +665,14 @@ impl super::Service {
 		let mut todo: VecDeque<OwnedEventId> = VecDeque::from(events);
 		let mut discovered_events = HashMap::new();
 		while let Some(next_id) = todo.pop_front() {
-			if discovered_events.len() >= self.services.server.config.max_fetch_prev_events.into()
+			if discovered_events.len()
+				>= self
+					.services
+					.server
+					.config
+					.federation
+					.max_fetch_prev_events
+					.into()
 			{
 				debug_warn!(
 					"Encountered a gap too large to fill, giving up (fetched {} events)",

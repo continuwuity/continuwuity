@@ -142,7 +142,7 @@ impl super::Service {
 		T: OutgoingRequest<PathBuilder: PathBuilder<Input<'i> = PathBuilderInput>> + Send,
 		PathBuilderInput: FederationPathBuilderInput,
 	{
-		if !self.services.server.config.allow_federation {
+		if !self.services.server.config.federation.enable {
 			return Err!(Config("allow_federation", "Federation is disabled."))
 				.inspect_err(record_error);
 		}

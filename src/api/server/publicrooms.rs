@@ -19,7 +19,8 @@ pub(crate) async fn get_public_rooms_filtered_route(
 	if !services
 		.server
 		.config
-		.allow_public_room_directory_over_federation
+		.federation
+		.expose_public_room_directory
 	{
 		return Err!(Request(Forbidden("Room directory is not public")));
 	}

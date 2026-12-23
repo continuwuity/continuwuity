@@ -6,7 +6,6 @@ use std::{
 	num::NonZero,
 	ops::Deref,
 	path::PathBuf,
-	time::Duration,
 };
 
 use conduwuit_macros::config_example_generator;
@@ -24,12 +23,10 @@ use openidconnect::{Audience, ClientId, ClientSecret, Scope};
 use proxy::ProxyConfig;
 use regex::RegexSet;
 use ruma::{
-	OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName, OwnedServerSigningKeyId, OwnedUserId,
-	RoomVersionId, ServerName,
+	OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName, OwnedUserId, RoomVersionId, ServerName,
 	api::{
 		OAuthClientScope,
 		client::{discovery::discover_support::ContactRole, rtc::RtcTransport},
-		federation::discovery::OldVerifyKey,
 	},
 	profile::ProfileFieldName,
 	serde::Base64,
@@ -108,6 +105,9 @@ pub struct Config {
 	/// display: nested
 	pub registration: registration::Registration,
 
+	/// display: nested
+	pub federation: federation::Federation,
+
 	/// If enabled, continuwuity will send a simple GET request periodically to
 	/// `https://continuwuity.org/.well-known/continuwuity/announcements` for any new
 	/// announcements or major updates. This is not an update check endpoint.
@@ -115,49 +115,6 @@ pub struct Config {
 	/// default: true
 	#[serde(default = "true_fn")]
 	pub allow_announcements_check: bool,
-
-	/// Maximum number of prev_events the server will request from
-	/// other servers.
-	///
-	/// When requesting room events from another server, this server will
-	/// specify a maximum prev_events for the other server to return in its
-	/// response. This can be used for things like backfilling room data and
-	/// getting missing events.
-	///
-	/// default: 1024
-	#[serde(default = "default_max_fetch_prev_events")]
-	pub max_fetch_prev_events: u16,
-
-	/// How many incoming federation transactions the server is willing to be
-	/// processing at any given time before it becomes overloaded and starts
-	/// rejecting further transactions until some slots become available.
-	///
-	/// Setting this value too low or too high may result in unstable
-	/// federation, and setting it too high may cause runaway resource usage.
-	///
-	/// default: 150
-	#[serde(default = "default_max_concurrent_inbound_transactions")]
-	pub max_concurrent_inbound_transactions: usize,
-
-	/// Maximum number of federation PDUs queued while completing a remote join.
-	///
-	/// default: 50
-	#[serde(default = "default_remote_join_pdu_queue_capacity")]
-	pub remote_join_pdu_queue_capacity: usize,
-
-	/// Maximum age (in seconds) for cached federation transaction responses.
-	/// Entries older than this will be removed during cleanup.
-	///
-	/// default: 7200 (2 hours)
-	#[serde(default = "default_transaction_id_cache_max_age_secs")]
-	pub transaction_id_cache_max_age_secs: u64,
-
-	/// Maximum number of cached federation transaction responses.
-	/// When the cache exceeds this limit, older entries will be removed.
-	///
-	/// default: 8192
-	#[serde(default = "default_transaction_id_cache_max_entries")]
-	pub transaction_id_cache_max_entries: usize,
 
 	/// Default/base connection timeout (seconds). This is used only by URL
 	/// previews and update/news endpoint checks.
@@ -197,107 +154,6 @@ pub struct Config {
 	/// default: 1
 	#[serde(default = "default_request_idle_per_host")]
 	pub request_idle_per_host: u16,
-
-	/// Federation well-known resolution connection timeout (seconds).
-	///
-	/// default: 6
-	#[serde(default = "default_well_known_conn_timeout")]
-	pub well_known_conn_timeout: u64,
-
-	/// Federation HTTP well-known resolution request timeout (seconds).
-	///
-	/// default: 10
-	#[serde(default = "default_well_known_timeout")]
-	pub well_known_timeout: u64,
-
-	/// Federation client connection timeout (seconds). You should not set this
-	/// to high values, as dead homeservers can significantly slow down
-	/// federation, specifically key retrieval, which will take roughly the
-	/// amount of time you configure here given that a homeserver doesn't
-	/// respond. This will cause most clients to time out /keys/query, causing
-	/// E2EE and device verification to fail.
-	///
-	/// default: 10
-	#[serde(default = "default_federation_conn_timeout")]
-	pub federation_conn_timeout: u64,
-
-	/// Federation client request timeout (seconds). You most definitely want
-	/// this to be high to account for extremely large room joins, slow
-	/// homeservers, your own resources etc.
-	///
-	/// Joins have 6x the timeout.
-	///
-	/// default: 60
-	#[serde(default = "default_federation_timeout")]
-	pub federation_timeout: u64,
-
-	/// Policy server request timeout (seconds). Generally policy
-	/// servers should respond near instantly, however may slow down under
-	/// load. If a policy server doesn't respond in a short amount of time, the
-	/// room it is configured in may become unusable if this limit is set too
-	/// high. 30 seconds is a good default, however lower values may be
-	/// acceptable if temporary send failures are an okay trade-off.
-	///
-	///
-	/// About policy servers: https://matrix.org/blog/2025/04/introducing-policy-servers/
-	/// (Stabilized in Matrix v1.18)
-	///
-	/// default: 30
-	#[serde(default = "default_policy_server_request_timeout")]
-	pub policy_server_request_timeout: u64,
-
-	/// Federation client idle connection pool timeout (seconds).
-	///
-	/// default: 25
-	#[serde(default = "default_federation_idle_timeout")]
-	pub federation_idle_timeout: u64,
-
-	/// Federation client max idle connections per host. Defaults to 1 as
-	/// generally the same open connection can be re-used.
-	///
-	/// default: 1
-	#[serde(default = "default_federation_idle_per_host")]
-	pub federation_idle_per_host: u16,
-
-	/// Federation sender request timeout (seconds). The time it takes for the
-	/// remote server to process sent transactions can take a while.
-	///
-	/// default: 180
-	#[serde(default = "default_sender_timeout")]
-	pub sender_timeout: u64,
-
-	/// Federation sender idle connection pool timeout (seconds).
-	///
-	/// default: 180
-	#[serde(default = "default_sender_idle_timeout")]
-	pub sender_idle_timeout: u64,
-
-	/// Federation sender retry backoff base (seconds).
-	///
-	/// This period will be doubled for each failed federation request until
-	/// either the remote server becomes healthy, or the value is clamped to
-	/// `sender_retry_backoff_limit`.
-	///
-	/// default: 10
-	#[serde(default = "default_sender_retry_backoff_base")]
-	pub sender_retry_backoff_base: u64,
-
-	/// Federation sender retry backoff limit (seconds).
-	///
-	/// Defaults to one week. Requests will never stop being retried if their
-	/// backoff period exceeds this value, however the maximum amount of time
-	/// between each request will instead be clamped at this value.
-	///
-	/// The backoff period is reset if a successful request is made, or
-	/// continuwuity receives a request from the server that is being backed off
-	/// from.
-	///
-	/// It is not recommended to lower this value below 48 hours or above
-	/// 1 year.
-	///
-	/// default: 604800
-	#[serde(default = "default_sender_retry_backoff_limit")]
-	pub sender_retry_backoff_limit: u64,
 
 	/// Appservice URL request connection timeout. Defaults to 35 seconds as
 	/// generally appservices are hosted within the same network.
@@ -384,19 +240,6 @@ pub struct Config {
 	#[serde(default = "true_fn")]
 	pub allow_encryption: bool,
 
-	/// Controls whether federation is allowed or not. It is not recommended to
-	/// disable this after the fact due to potential federation breakage.
-	#[serde(default = "true_fn")]
-	pub allow_federation: bool,
-
-	/// Allows federation requests to be made to itself
-	///
-	/// This isn't intended and is very likely a bug if federation requests are
-	/// being sent to yourself. This currently mainly exists for development
-	/// purposes.
-	#[serde(default)]
-	pub federation_loopback: bool,
-
 	/// Always calls /forget on behalf of the user if leaving a room. This is a
 	/// part of MSC4267 "Automatically forgetting rooms on leave"
 	#[serde(default)]
@@ -445,39 +288,11 @@ pub struct Config {
 	#[serde(default)]
 	pub require_auth_for_rendezvous: bool,
 
-	/// Set this to true to allow your server's public room directory to be
-	/// federated. Set this to false to protect against /publicRooms spiders,
-	/// but will forbid external users from viewing your server's public room
-	/// directory. If federation is disabled entirely (`allow_federation`), this
-	/// is inherently false.
-	#[serde(default)]
-	pub allow_public_room_directory_over_federation: bool,
-
 	/// Set this to true to lock down your server's public room directory and
 	/// only allow admins to publish rooms to the room directory. Unpublishing
 	/// is still allowed by all users with this enabled.
 	#[serde(default)]
 	pub lockdown_public_room_directory: bool,
-
-	/// Set this to true to allow federating device display names / allow
-	/// external users to see your device display name. If federation is
-	/// disabled entirely (`allow_federation`), this is inherently false. For
-	/// privacy reasons, this is best left disabled.
-	#[serde(default)]
-	pub allow_device_name_federation: bool,
-
-	/// Config option to allow or disallow incoming federation requests that
-	/// obtain the profiles of our local users from
-	/// `/_matrix/federation/v1/query/profile`
-	///
-	/// Increases privacy of your local user's such as display names, but some
-	/// remote users may get a false "this user does not exist" error when they
-	/// try to invite you to a DM or room. Also can protect against profile
-	/// spiders.
-	///
-	/// This is inherently false if `allow_federation` is disabled
-	#[serde(default = "true_fn", alias = "allow_profile_lookup_federation_requests")]
-	pub allow_inbound_profile_lookup_federation_requests: bool,
 
 	/// Allow standard users to create rooms. Appservices and admins are always
 	/// allowed to create rooms
@@ -646,91 +461,6 @@ pub struct Config {
 	/// default: "none"
 	#[serde(default)]
 	pub proxy: ProxyConfig,
-
-	/// Servers listed here will be used to gather public keys of other servers
-	/// (trusted key notary servers), as well as serve as trusted servers for
-	/// other operations like backfill and event fetching.
-	///
-	/// example: ["continuwuity.org", "matrix.org"]
-	///
-	/// It is possible to restrict which signing keys trusted servers are
-	/// allowed to sign responses with. Without configuring this, all responses
-	/// from trusted servers will be implicitly trusted, which is fine for most
-	/// users. Strict verification is only necessary if TLS interception is part
-	/// of your threat model. Even without strict verification, signatures from
-	/// the originating server must be valid, regardless of whether the trusted
-	/// server's is valid or not.
-	///
-	/// To enable strict validation, you need to pass a TOML table containing
-	/// the trusted server name, and any public keys (not key IDs!) that you
-	/// expect to sign responses. You can fetch the current public keys a remote
-	/// server uses with `!admin federation get-signing-keys <server name>`.
-	/// Only add public keys that aren't expired, and make sure to remove any
-	/// that expire at a later date!
-	///
-	/// Example:
-	/// ```ignore
-	/// trusted_servers = [{server_name = "starstruck.systems", verify_keys=["Z+WZUaLLgkclXn1iQVzYIiJMjMEyltxg5LG8Dndu34A"]}]
-	/// ```
-	///
-	/// You can also mix-and-match strict verification and lax verification
-	/// trusted servers:
-	///
-	/// ```ignore
-	/// trusted_servers = [
-	/// 	{server_name = "starstruck.systems", verify_keys=["Z+WZUaLLgkclXn1iQVzYIiJMjMEyltxg5LG8Dndu34A"]},
-	/// 	"matrix.org"
-	/// ]
-	/// ```
-	///
-	/// Trusted servers are queried in parallel, so order does not matter. You
-	/// should not have more than five entries. You can set this value to an
-	/// empty list (`[]`) to operate without trusted server assistance, but this
-	/// is discouraged for performance and reliability reasons.
-	///
-	/// default: ["continuwuity.org", "continuwuity.rocks", "matrix.org"]
-	#[serde(default = "default_trusted_servers")]
-	pub trusted_servers: Vec<TrustedServer>,
-
-	/// Whether to prioritise trusted server lookups over origin server lookups.
-	///
-	/// By default, both notaries and origin servers are queried in parallel,
-	/// and handled on a first-come-first-serve basis, meaning the server always
-	/// uses the fastest response(s).
-	///
-	/// If you wish to prioritise handling responses from trusted servers
-	/// *before* handling responses from origin servers, set this to true.
-	#[serde(default)]
-	pub query_trusted_key_servers_first: bool,
-
-	/// Any old signing keys that were used to sign events using this server
-	/// name.
-	///
-	/// You do not need to populate this unless you previously used a different
-	/// server software with the same server_name configured, and then have
-	/// migrated to continuwuity.
-	///
-	/// The expiry timestamp should be as exact as you can get it, as making it
-	/// too old may inadvertently invalidate historical events sent by your
-	/// server, and potentially make it impossible for you to use some rooms as
-	/// a result. If your key was compromised, and you set the expiry timestamp
-	/// too late, some forged events may continue to be allowed.
-	///
-	/// If not configured, continuwuity will discover its own historical keys
-	/// through trusted servers. For improved security, you can set this to an
-	/// empty map ({}) to disable this behaviour, if you know you have no old
-	/// signing keys.
-	///
-	/// Example:
-	/// {"ed25519:1"={expired_ts=1790506890859,key="d29vZndvb2Z3b29md29vZg"}}
-	///
-	/// The map key should be the key ID, expired_ts should be unix
-	/// milliseconds, and the actual key value should be the unpadded base64
-	/// representation of the public key component of the expired signing key.
-	///
-	/// default:
-	#[serde(default)]
-	pub old_verify_keys: Option<BTreeMap<OwnedServerSigningKeyId, OldVerifyKey>>,
 
 	/// Max log level for continuwuity. Allows debug, info, warn, or error.
 	///
@@ -1289,88 +1019,6 @@ pub struct Config {
 	#[serde(default)]
 	pub prune_missing_media: bool,
 
-	/// List of forbidden server names via regex patterns that we will block
-	/// incoming AND outgoing federation with, and block client room joins /
-	/// remote user invites.
-	///
-	/// Note that your messages can still make it to forbidden servers through
-	/// backfilling. Events we receive from forbidden servers via backfill
-	/// from servers we *do* federate with will be stored in the database.
-	///
-	/// This check is applied on the room ID, room alias, sender server name,
-	/// sender user's server name, inbound federation X-Matrix origin, and
-	/// outbound federation handler.
-	///
-	/// You can set this to [".*"] to block all servers by default, and then
-	/// use `allowed_remote_server_names` to allow only specific servers.
-	///
-	/// example: ["badserver\\.tld$", "badphrase", "19dollarfortnitecards"]
-	///
-	/// default: []
-	#[serde(default, with = "serde_regex")]
-	pub forbidden_remote_server_names: RegexSet,
-
-	/// List of allowed server names via regex patterns that we will allow,
-	/// regardless of if they match `forbidden_remote_server_names`.
-	///
-	/// This option has no effect if `forbidden_remote_server_names` is empty.
-	///
-	/// example: ["goodserver\\.tld$", "goodphrase"]
-	///
-	/// default: []
-	#[serde(default, with = "serde_regex")]
-	pub allowed_remote_server_names: RegexSet,
-
-	/// Vector list of regex patterns of server names that continuwuity will
-	/// refuse to download remote media from.
-	///
-	/// example: ["badserver\.tld$", "badphrase", "19dollarfortnitecards"]
-	///
-	/// default: []
-	#[serde(default, with = "serde_regex")]
-	pub prevent_media_downloads_from: RegexSet,
-
-	/// List of forbidden server names via regex patterns that we will block all
-	/// outgoing federated room directory requests for. Useful for preventing
-	/// our users from wandering into bad servers or spaces.
-	///
-	/// example: ["badserver\.tld$", "badphrase", "19dollarfortnitecards"]
-	///
-	/// default: []
-	#[serde(default, with = "serde_regex")]
-	pub forbidden_remote_room_directory_server_names: RegexSet,
-
-	/// Vector list of regex patterns of server names that continuwuity will not
-	/// send messages to the client from.
-	///
-	/// Note that there is no way for clients to receive messages once a server
-	/// has become unignored without doing a full sync. This is a protocol
-	/// limitation with the current sync protocols. This means this is somewhat
-	/// of a nuclear option.
-	///
-	/// example: ["reallybadserver\.tld$", "reallybadphrase",
-	/// "69dollarfortnitecards"]
-	///
-	/// default: []
-	#[serde(default, with = "serde_regex")]
-	pub ignore_messages_from_server_names: RegexSet,
-
-	/// List of server names that continuwuity will deprioritize (try last) when
-	/// a client requests to join a room.
-	///
-	/// This can be used to potentially speed up room join requests, by
-	/// deprioritizing sending join requests through servers that are known to
-	/// be large or slow.
-	///
-	/// continuwuity will still send join requests to servers in this list if
-	/// the room couldn't be joined via other servers it federates with.
-	///
-	/// example: ["example.com"]
-	///
-	/// default: []
-	#[serde(default = "Vec::new")]
-	pub deprioritize_joins_through_servers: Vec<OwnedServerName>,
-
 	/// Send messages from users that the user has ignored to the client.
 	///
 	/// There is no way for clients to receive messages sent while a user was
@@ -1542,26 +1190,6 @@ pub struct Config {
 	/// default: []
 	#[serde(default, with = "serde_regex")]
 	pub forbidden_usernames: RegexSet,
-
-	/// Retry failed and incomplete messages to remote servers immediately upon
-	/// startup. This is called bursting. If this is disabled, said messages may
-	/// not be delivered until more messages are queued for that server. Do not
-	/// change this option unless server resources are extremely limited or the
-	/// scale of the server's deployment is huge. Do not disable this unless you
-	/// know what you are doing.
-	#[serde(default = "true_fn")]
-	pub startup_netburst: bool,
-
-	/// Messages are dropped and not reattempted. The `startup_netburst` option
-	/// must be enabled for this value to have any effect. Do not change this
-	/// value unless you know what you are doing. Set this value to -1 to
-	/// reattempt every message without trimming the queues; this may consume
-	/// significant disk. Set this value to 0 to drop all messages without any
-	/// attempt at redelivery.
-	///
-	/// default: 50
-	#[serde(default = "default_startup_netburst_keep")]
-	pub startup_netburst_keep: i64,
 
 	/// Block non-admin local users from sending room invites (local and
 	/// remote), and block non-admin users from receiving remote room invites.
@@ -1818,15 +1446,6 @@ pub struct Config {
 	/// default: 1024
 	#[serde(default = "default_stream_amplification")]
 	pub stream_amplification: usize, // TODO(nex): remove?
-
-	/// Number of sender task workers; determines sender parallelism. Default is
-	/// '0' which means the value is determined internally, likely matching the
-	/// number of tokio worker-threads or number of cores, etc. Override by
-	/// setting a non-zero value.
-	///
-	/// default: 0
-	#[serde(default)]
-	pub sender_workers: usize,
 
 	/// Enables listener sockets; can be set to false to disable listening. This
 	/// option is intended for developer/diagnostic purposes only.
@@ -2399,16 +2018,6 @@ pub struct OAuthClient {
 }
 
 impl Config {
-	/// Returns the capped linear retry delay for a federation send attempt.
-	#[must_use]
-	pub fn sender_retry_backoff(&self, attempt: u32) -> Duration {
-		crate::utils::linear_backoff(
-			Duration::from_secs(self.sender_retry_backoff_base),
-			Duration::from_secs(self.sender_retry_backoff_limit),
-			attempt,
-		)
-	}
-
 	/// Get the base domain to use for user-facing URLs.
 	#[must_use]
 	pub fn get_client_domain(&self) -> Url {
@@ -2523,27 +2132,11 @@ config_defaults! {
 	default_request_total_timeout: u64 = 320;
 	default_request_idle_timeout: u64 = 5;
 	default_request_idle_per_host: u16 = 1;
-	default_well_known_conn_timeout: u64 = 6;
-	default_well_known_timeout: u64 = 10;
-	default_federation_conn_timeout: u64 = 10;
-	default_federation_timeout: u64 = 60;
-	default_policy_server_request_timeout: u64 = 30;
-	default_federation_idle_timeout: u64 = 25;
-	default_federation_idle_per_host: u16 = 1;
-	default_sender_timeout: u64 = 180;
-	default_sender_idle_timeout: u64 = 180;
-	default_sender_retry_backoff_base: u64 = 10;
-	default_sender_retry_backoff_limit: u64 = 604_800;
 	default_appservice_timeout: u64 = 35;
 	default_appservice_idle_timeout: u64 = 300;
 	default_pusher_conn_timeout: u64 = 15;
 	default_pusher_timeout: u64 = 60;
 	default_pusher_idle_timeout: u64 = 15;
-	default_max_fetch_prev_events: u16 = 1024;
-	default_max_concurrent_inbound_transactions: usize = 150;
-	default_remote_join_pdu_queue_capacity: usize = 50;
-	default_transaction_id_cache_max_age_secs: u64 = 60 * 60 * 2;
-	default_transaction_id_cache_max_entries: usize = 8192;
 	default_tracing_flame_output_path: String = "./tracing.folded".to_owned();
 	default_notification_push_path: String = "/_matrix/push/v1/notify".to_owned();
 	default_openid_token_ttl: u64 = 60 * 60;
@@ -2563,7 +2156,6 @@ config_defaults! {
 	default_sentry_endpoint: Option<Url> = None;
 	default_sentry_traces_sample_rate: f32 = 0.15;
 	default_sentry_filter: String = "info".to_owned();
-	default_startup_netburst_keep: i64 = 50;
 	default_admin_room_tag: String = "m.server_notice".to_owned();
 	default_db_pool_workers_limit: usize = 64;
 	default_db_pool_queue_mult: usize = 4;
@@ -2586,11 +2178,6 @@ config_defaults! {
 		.then_some("trace,h2=off")
 		.unwrap_or("info")
 		.to_owned();
-	default_trusted_servers: Vec<TrustedServer> = vec![
-		TrustedServer::Name("continuwuity.org".try_into().unwrap()),
-		TrustedServer::Name("continuwuity.rocks".try_into().unwrap()),
-		TrustedServer::Name("matrix.org".try_into().unwrap()),
-	];
 	default_log: String = cfg!(debug_assertions)
 		.then_some("debug")
 		.unwrap_or("info")
@@ -2655,6 +2242,7 @@ pub mod experiments;
 
 // --- helper functions --- //
 
+pub mod federation;
 pub mod utils;
 
 #[allow(clippy::as_conversions, clippy::cast_precision_loss)]

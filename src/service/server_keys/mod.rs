@@ -240,7 +240,7 @@ impl Service {
 	/// Generates a signing key response to serve to `/_matrix/key/v2/server`.
 	pub async fn build_server_keys_response(&self) -> Result<Raw<ServerSigningKeys>> {
 		let verify_keys = BTreeMap::from([self.active_verify_key()]);
-		let old_verify_keys = match &self.services.server.config.old_verify_keys {
+		let old_verify_keys = match &self.services.server.config.federation.old_verify_keys {
 			| Some(old_verify_keys) => old_verify_keys.to_owned(),
 			| None => self.discover_old_signing_keys().await,
 		};
@@ -273,6 +273,7 @@ impl Service {
 				.services
 				.server
 				.config
+				.federation
 				.trusted_servers
 				.iter()
 				.any(|notary| {

@@ -286,6 +286,7 @@ impl super::Service {
 			self.services
 				.server
 				.config
+				.federation
 				.trusted_servers
 				.iter()
 				.map(|n| n.server_name().to_owned()),

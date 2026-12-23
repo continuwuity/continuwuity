@@ -5,7 +5,11 @@ use serde_json::value::RawValue as RawJsonValue;
 impl super::Service {
 	pub fn begin_remote_join(&self, room_id: &RoomId) {
 		let (tx, mut rx) = tokio::sync::mpsc::channel(
-			self.services.server.config.remote_join_pdu_queue_capacity,
+			self.services
+				.server
+				.config
+				.federation
+				.remote_join_pdu_queue_capacity,
 		);
 		self.joining_rooms.write().insert(room_id.to_owned(), tx);
 		let Some(service) = self.me.upgrade() else {

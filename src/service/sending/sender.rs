@@ -313,9 +313,16 @@ impl Service {
 		futures: &mut SendingFutures<'a>,
 		statuses: &mut CurTransactionStatus,
 	) {
-		let delivering = restarted || self.server.config.startup_netburst;
-		let keep =
-			usize::try_from(self.server.config.startup_netburst_keep).unwrap_or(usize::MAX);
+		let delivering =
+			restarted || self.server.config.federation.sender.enable_startup_netburst;
+		let keep = usize::try_from(
+			self.server
+				.config
+				.federation
+				.sender
+				.startup_netburst_buffer_size,
+		)
+		.unwrap_or(usize::MAX);
 		let mut txns = HashMap::<Destination, Vec<SendingEvent>>::new();
 		let mut active = self.db.active_requests().boxed();
 
@@ -325,12 +332,23 @@ impl Service {
 			}
 
 			let entry = txns.entry(dest.clone()).or_default();
-			let over_budget =
-				self.server.config.startup_netburst_keep >= 0 && entry.len() >= keep;
+			let over_budget = self
+				.server
+				.config
+				.federation
+				.sender
+				.startup_netburst_buffer_size
+				>= 0
+				&& entry.len() >= keep;
 
 			if over_budget && !self.survives_netburst_trim(&event, delivering).await {
 				warn!(
-					startup_netburst_keep = self.server.config.startup_netburst_keep,
+					startup_netburst_keep = self
+						.server
+						.config
+						.federation
+						.sender
+						.startup_netburst_buffer_size,
 					queue_size = entry.len(),
 					"Dropping unsent event to {dest:?}: {:?}",
 					String::from_utf8_lossy(&key)
@@ -457,7 +475,13 @@ impl Service {
 				},
 				| TransactionStatus::Failed(tries, time, local_backoff) => {
 					if *local_backoff
-						&& time.elapsed() < self.server.config.sender_retry_backoff(*tries)
+						&& time.elapsed()
+							< self
+								.server
+								.config
+								.federation
+								.sender
+								.calculate_retry_backoff(*tries)
 					{
 						allow = false;
 						trace!("{dest:?} is in local backoff, refusing send");
@@ -485,7 +509,12 @@ impl Service {
 			.entry(dest.clone())
 			.and_modify(|e| match e {
 				| TransactionStatus::Failed(tries, time, _) => {
-					let retry_after = self.server.config.sender_retry_backoff(*tries);
+					let retry_after = self
+						.server
+						.config
+						.federation
+						.sender
+						.calculate_retry_backoff(*tries);
 					if time.elapsed() < retry_after {
 						debug_warn!("Not retrying destination for another {retry_after:?}");
 						allow = false;
