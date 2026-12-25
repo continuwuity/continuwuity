@@ -12,7 +12,7 @@ use conduwuit::{
 };
 use http::header::HOST;
 use reqwest::{Client, Method, Request, Response, Url};
-use resolvematrix::resolution::Resolution;
+use resolvematrix::{error::ServerResolutionError, resolution::Resolution};
 use ruma::{
 	ServerName,
 	api::{
@@ -182,8 +182,13 @@ impl super::Service {
 			.matrix_resolver
 			.resolve_server(dest.as_str())
 			.await
-			.inspect_err(|_| {
-				self.hit_unhealthy(dest.to_owned(), Some(UNRESOLVABLE_RETRY_AFTER));
+			.inspect_err(|e| {
+				// Only an actual MSC4188 410 Gone means the server is truly
+				// gone for 90 days; a DNS blip etc. should back off normally
+				// (see https://forgejo.ellis.link/continuwuation/continuwuity/issues/2729).
+				let retry_after =
+					matches!(e, ServerResolutionError::Gone).then_some(UNRESOLVABLE_RETRY_AFTER);
+				self.hit_unhealthy(dest.to_owned(), retry_after);
 				self.mark_destination_stale(dest);
 			})
 			.map_err(Error::from)
