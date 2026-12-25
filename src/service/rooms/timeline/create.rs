@@ -96,6 +96,10 @@ impl super::Service {
 			timestamp,
 		} = partial_pdu;
 
+		if !serde_json::to_value(&content).is_ok_and(|v| v.is_object()) {
+			return Err!(Request(BadJson("bad content")));
+		}
+
 		trace!(
 			"Creating event of type {} in room {}",
 			event_type,
