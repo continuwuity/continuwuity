@@ -68,13 +68,19 @@ sudo useradd -r --shell /usr/bin/nologin --no-create-home continuwuity
 
 ## Setting up a systemd service
 
-You can find an example unit for continuwuity below.
+Next, you will need to set up a systemd unit file, usually located at `/usr/lib/systemd/system`
+or `/etc/systemd/system`. You may find an example one for Continuwuity below.
+
+<details>
+<summary>Click to expand systemd unit file (or view it on [Forgejo][systemd-file])</summary>
+
+```ini title="conduwuit.service" file="../../pkg/conduwuit.service"
+
+```
+</details>
+
 You may need to change the `ExecStart=` path to match where you placed the Continuwuity
 binary if it is not in `/usr/bin/conduwuit`.
-
-On systems where rsyslog is used alongside journald (i.e. Red Hat-based distros
-and OpenSUSE), put `$EscapeControlCharactersOnReceive off` inside
-`/etc/rsyslog.conf` to allow color in logs.
 
 If you are using a different `database_path` than the systemd unit's
 configured default (`/var/lib/conduwuit`), you need to add your path to the
@@ -87,18 +93,11 @@ and entering the following:
 ReadWritePaths=/path/to/custom/database/path
 ```
 
-### Example systemd Unit File
+You can also [view the file on Forgejo][systemd-file].
 
-<details>
-<summary>Click to expand systemd unit file (conduwuit.service)</summary>
-
-```ini file="../../pkg/conduwuit.service"
-
-```
-
-</details>
-
-You can also [view the file on Foregejo][systemd-file].
+Furthermore, on systems where rsyslog is used alongside journald (i.e. Red Hat-based distros
+and OpenSUSE), put `$EscapeControlCharactersOnReceive off` inside `/etc/rsyslog.conf`
+to allow color in logs.
 
 [systemd-file]: https://forgejo.ellis.link/continuwuation/continuwuity/src/branch/main/pkg/conduwuit.service
 
