@@ -181,12 +181,8 @@ impl Data {
 	}
 
 	pub(super) fn get_pdu_blocking(&self, event_id: &EventId) -> Result<PduEvent> {
-		if let Ok(outlier) = self
-			.eventid_outlierpdu
-			.get_blocking(event_id)?
-			.deserialized()
-		{
-			return Ok(outlier);
+		if let Ok(outlier) = self.eventid_outlierpdu.get_blocking(event_id) {
+			return outlier.deserialized();
 		}
 
 		let pdu_id = self

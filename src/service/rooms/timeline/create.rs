@@ -145,7 +145,7 @@ impl super::Service {
 			| None => Vec::new(),
 		};
 
-		let auth_events: HashMap<(StateEventType, String), PduEvent> = match room_id {
+		let mut auth_events: HashMap<(StateEventType, String), PduEvent> = match room_id {
 			| Some(room_id) =>
 				self.services
 					.state
@@ -233,6 +233,21 @@ impl super::Service {
 			},
 			hashes: EventHash { sha256: String::new() },
 			signatures: None,
+		};
+		// Inject the create event so there's always a create event in the
+		// room's current state.
+		// If the room ID is None, this event IS the create event. This was
+		// enforced earlier in the room version fetch.
+		match room_id {
+			| Some(room_id) => auth_events.insert(
+				(StateEventType::RoomCreate, String::new()),
+				self.services
+					.state_accessor
+					.get_room_create_event(room_id)
+					.await,
+			),
+			| None =>
+				auth_events.insert((StateEventType::RoomCreate, String::new()), pdu.clone()),
 		};
 
 		let auth_fetch = |k: &StateEventType, s: &str| {
