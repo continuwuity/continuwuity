@@ -69,7 +69,7 @@ sudo useradd -r --shell /usr/bin/nologin --no-create-home continuwuity
 ## Setting up a systemd service
 
 Next, you will need to set up a systemd unit file, usually located at `/usr/lib/systemd/system`
-or `/etc/systemd/system`. You may find an example one for Continuwuity below.
+or `/etc/systemd/system`. You may find an example for Continuwuity below.
 
 <details>
 <summary>Click to expand systemd unit file (or view it on [Forgejo][systemd-file])</summary>
@@ -95,8 +95,8 @@ ReadWritePaths=/path/to/custom/database/path
 
 You can also [view the file on Forgejo][systemd-file].
 
-Furthermore, on systems where rsyslog is used alongside journald (i.e. Red Hat-based distros
-and OpenSUSE), put `$EscapeControlCharactersOnReceive off` inside `/etc/rsyslog.conf`
+Furthermore, on systems where rsyslog is used alongside journald, such as Red Hat-based distros
+and OpenSUSE, put `$EscapeControlCharactersOnReceive off` inside `/etc/rsyslog.conf`
 to allow color in logs.
 
 [systemd-file]: https://forgejo.ellis.link/continuwuation/continuwuity/src/branch/main/pkg/conduwuit.service
