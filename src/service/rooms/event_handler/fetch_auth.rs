@@ -172,7 +172,7 @@ impl super::Service {
 					.is_event_rejected(auth_event_id)
 					.await
 				{
-					self.reject_and_persist(&event_id, &pdu.to_canonical_object());
+					self.reject_and_persist(&event_id, &mut pdu.to_canonical_object());
 					continue 'outer;
 				}
 
@@ -185,14 +185,14 @@ impl super::Service {
 					},
 					| hash_map::Entry::Occupied(_) => {
 						// Duplicate auth events by key are not allowed.
-						self.reject_and_persist(&event_id, &pdu.to_canonical_object());
+						self.reject_and_persist(&event_id, &mut pdu.to_canonical_object());
 						continue 'outer;
 					},
 				}
 			}
 			if let Some(msg) = self.auth_state_check_4(&pdu, room_version_rules) {
 				debug_info!("Rejecting auth chain event {event_id}: {msg}");
-				self.reject_and_persist(&event_id, &pdu.to_canonical_object());
+				self.reject_and_persist(&event_id, &mut pdu.to_canonical_object());
 			} else {
 				self.services
 					.outlier

@@ -26,7 +26,7 @@ pub use self::{
 	unsigned::UnsignedContext,
 };
 use super::{Event, StateKey};
-use crate::Result;
+use crate::{Result, is_true};
 
 /// Persistent Data Unit (Event)
 #[derive(Clone, Deserialize, Serialize, Debug)]
@@ -73,9 +73,6 @@ pub struct Pdu {
 	// BTreeMap<Box<ServerName>, BTreeMap<ServerSigningKeyId, String>>
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub signatures: Option<Box<RawJsonValue>>,
-
-	#[serde(default)]
-	pub rejected: bool,
 }
 
 /// Content hashes of a PDU.
@@ -287,5 +284,8 @@ impl ruma::state_res::Event for Pdu {
 
 	fn redacts(&self) -> Option<&Self::Id> { self.redacts.as_ref() }
 
-	fn rejected(&self) -> bool { self.rejected }
+	fn rejected(&self) -> bool {
+		self.get_unsigned_property::<bool>("org.continuwuity.rejected")
+			.is_ok_and(is_true!())
+	}
 }

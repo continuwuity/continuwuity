@@ -70,7 +70,7 @@ impl super::Service {
 			.await?;
 
 		if let Some(msg) = state_before_failure_reason {
-			self.reject_and_persist(incoming_pdu.event_id(), &val);
+			self.reject_and_persist(incoming_pdu.event_id(), &mut val);
 			return Err!(Request(Forbidden(debug_warn!(
 				"Event authorisation fails based on the state before the event: {msg}"
 			))));

@@ -3,7 +3,11 @@ use std::collections::{BTreeMap, HashMap, hash_map};
 use conduwuit::{
 	Err, Event, EventTypeExt, PduEvent, Result, debug, debug_warn, err, info, trace,
 };
-use ruma::{CanonicalJsonObject, CanonicalJsonValue, EventId, OwnedEventId, RoomId, ServerName};
+use ruma::{
+	CanonicalJsonObject, CanonicalJsonValue, EventId, OwnedEventId, RoomId, ServerName,
+	canonical_json::{CanonicalJsonObjectExt, to_canonical_value},
+};
+use serde_json::json;
 
 use super::get_room_version_rules;
 
@@ -171,7 +175,7 @@ impl super::Service {
 					 {auth_event_id}",
 					event_id,
 				);
-				self.reject_and_persist(event_id, &incoming_pdu);
+				self.reject_and_persist(event_id, &mut incoming_pdu);
 				return Err!(Request(Forbidden(
 					"Event has rejected auth event: {auth_event_id}"
 				)));
@@ -183,7 +187,7 @@ impl super::Service {
 					expected_room_id=%room_id,
 					"Rejecting incoming event which depends on an auth event in another room.",
 				);
-				self.reject_and_persist(event_id, &incoming_pdu);
+				self.reject_and_persist(event_id, &mut incoming_pdu);
 				return Err!(Request(Forbidden(
 					"Event depends on a cross-room auth event: {auth_event_id}"
 				)));
@@ -202,7 +206,7 @@ impl super::Service {
 				.to_owned();
 
 			let Some(state_key) = auth_event.state_key() else {
-				self.reject_and_persist(event_id, &incoming_pdu);
+				self.reject_and_persist(event_id, &mut incoming_pdu);
 				return Err!(Request(Forbidden(debug_warn!(
 					"Event references non-state event as an auth event: {id}",
 				))));
@@ -213,7 +217,7 @@ impl super::Service {
 					v.insert(auth_event);
 				},
 				| hash_map::Entry::Occupied(_) => {
-					self.reject_and_persist(event_id, &incoming_pdu);
+					self.reject_and_persist(event_id, &mut incoming_pdu);
 					return Err!(Request(Forbidden(debug_warn!(
 						"Auth event's type and state_key combination exists multiple times: {}, \
 						 {}",
@@ -225,7 +229,7 @@ impl super::Service {
 		}
 
 		if let Some(msg) = self.auth_state_check_4(&pdu_event, &room_version_rules) {
-			self.reject_and_persist(event_id, &incoming_pdu);
+			self.reject_and_persist(event_id, &mut incoming_pdu);
 			return Err!(Request(Forbidden(debug_warn!(
 				"Event authorisation fails based on event's claimed auth events: {msg}"
 			))));
@@ -242,7 +246,15 @@ impl super::Service {
 	}
 
 	/// Marks the event as rejected and then saves it as an outlier.
-	pub(super) fn reject_and_persist(&self, event_id: &EventId, pdu: &CanonicalJsonObject) {
+	pub(super) fn reject_and_persist(&self, event_id: &EventId, pdu: &mut CanonicalJsonObject) {
+		match pdu.get_as_object_mut("unsigned", "unsigned") {
+			| Ok(Some(unsigned)) => unsigned
+				.insert("org.continuwuity.rejected".into(), CanonicalJsonValue::Bool(true)),
+			| Ok(None) | Err(_) => pdu.insert(
+				"unsigned".into(),
+				to_canonical_value(json!({"org.continuwuity.rejected": true})).unwrap(),
+			),
+		};
 		self.services.pdu_metadata.mark_event_rejected(event_id);
 		self.services.outlier.add_pdu_outlier(event_id, pdu);
 	}
