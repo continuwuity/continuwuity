@@ -100,16 +100,23 @@ impl crate::Service for Service {
 			let mut queues = self.queues.lock();
 			match queues.entry(job.room_id.clone()) {
 				| Entry::Occupied(entry) => {
-					entry.get().send((job_id, job)).unwrap();
-					// TODO: handle error
-					// It might be possible for a self-reaping worker to close
-					// at the same time we try to send to it, which will cause
-					// this send to return a "channel closed" error.
+					entry
+						.get()
+						.send((job_id, job))
+						.inspect_err(
+							|e| error!(error=?e, %job_id, "failed to send job to existing room worker"),
+						)
+						.ok();
 				},
 				| Entry::Vacant(entry) => {
 					let room_id = entry.key().to_owned();
 					let (sender, receiver) = mpsc::unbounded_channel();
-					sender.send((job_id, job)).unwrap(); // TODO: handle error
+					sender
+						.send((job_id, job))
+						.inspect_err(
+							|e| error!(error=?e, %job_id, "failed to send job to new room worker?"),
+						)
+						.ok();
 
 					handles.spawn_on(
 						Self::room_worker(self.clone(), room_id, receiver, yielder.clone()),
