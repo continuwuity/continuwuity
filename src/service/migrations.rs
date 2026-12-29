@@ -26,6 +26,7 @@ use ruma::{
 	CanonicalJsonValue, MilliSecondsSinceUnixEpoch, OwnedDeviceId, OwnedEventId, OwnedRoomId,
 	OwnedUserId, RoomId, UserId,
 	api::OAuthClientScope,
+	canonical_json::CanonicalJsonObjectExt,
 	events::{
 		AnyStrippedStateEvent, GlobalAccountDataEventType, StateEventType,
 		push_rules::PushRulesEvent,
@@ -261,6 +262,11 @@ migration!(stringify!($name) => $name)
 				Ok(())
 			})
 		}),
+		// Rejection status is now mirrored into rejected PDUs' unsigned object.
+		// This is backwards compatible since the same information is still
+		// stored separately in the database for faster lookups, so rolling back
+		// just results in this unsigned data being unused.
+		migration!(embed_rejection_status),
 	]
 };
 
@@ -1495,5 +1501,37 @@ async fn consistency_check_extremity_tracker(services: &Services) -> Result {
 		}
 	}
 
+	Ok(())
+}
+
+async fn embed_rejection_status(services: &Services) -> Result {
+	services
+		.db
+		.get("rejectedeventids")
+		.unwrap()
+		.stream()
+		.ignore_err()
+		.for_each(|(event_id, _v): (OwnedEventId, Ignore)| async move {
+			let Ok(mut pdu) = services
+				.rooms
+				.outlier
+				.get_outlier_pdu_json(&event_id)
+				.await
+				.inspect_err(|e| error!(%event_id, error=?e, "Could not find rejected PDU"))
+			else {
+				return;
+			};
+			let unsigned = pdu
+				.get_as_object_or_insert_default("unsigned", "unsigned")
+				.unwrap_or_else(|_| {
+					panic!(
+						"could not deserialize PDU {event_id} unsigned object as an object \
+						 (unrecoverable)"
+					)
+				});
+			unsigned.insert("org.continuwuity.rejected".into(), CanonicalJsonValue::Bool(true));
+			services.rooms.outlier.add_pdu_outlier(&event_id, unsigned);
+		})
+		.await;
 	Ok(())
 }
