@@ -16,6 +16,7 @@ use conduwuit::{
 	warn,
 };
 use futures::{StreamExt, future::select_ok};
+use itertools::Itertools;
 use ruma::{
 	CanonicalJsonObject, CanonicalJsonValue, EventId, MilliSecondsSinceUnixEpoch, OwnedEventId,
 	OwnedServerName, RoomId, ServerName, UInt,
@@ -394,11 +395,17 @@ impl super::Service {
 			.services
 			.sending
 			.send_federation_request(&remote, get_event::v1::Request::new(event_id.clone()))
-			.await?;
+			.await
+			.inspect_err(
+				|e| debug_warn!(%remote, %event_id, error=?e, "Could not acquire event from remote"),
+			)?;
 
 		let (_, calculated_event_id, value) = self
 			.parse_incoming_pdu(&res.pdu, Some(room_version_rules))
-			.await?;
+			.await
+			.inspect(
+				|e| debug_warn!(%remote, %event_id, error=?e, "Could not parse event from remote"),
+			)?;
 
 		if calculated_event_id != event_id {
 			return Err!(Request(BadJson(warn!(
@@ -408,9 +415,26 @@ impl super::Service {
 			))));
 		}
 
-		Self::pdu_format_check_1(&value, room_version_rules, create_event_id)?;
+		Self::pdu_format_check_1(&value, room_version_rules, create_event_id).inspect_err(
+			|e| {
+				debug_warn!(
+					%remote,
+					%event_id,
+					error=?e,
+					"Successfully retrieved event from remote, but it failed the format check"
+				);
+			},
+		)?;
 		self.signature_hash_check_2_3(value, room_version_rules)
 			.await
+			.inspect_err(|e| {
+				debug_warn!(
+					%remote,
+					%event_id,
+					error=?e,
+					"Successfully retrieved event from remote, but it failed the signature check"
+				);
+			})
 			.map(|value| (calculated_event_id, value))
 	}
 
@@ -543,12 +567,38 @@ impl super::Service {
 						// already fetched to avoid another event being received
 						// and immediately triggering the same walk we're
 						// aborting now.
-						return Err!(Request(NotFound(warn!(
+
+						// TODO(nex): This hack stinks. Failing the entire
+						// atomic state fetch because of one failed event pull
+						// is really bad (#2758) because it can soft-brick a
+						// room locally, but also *not* failing the fetch is a
+						// problem because a malicious remote could lie about
+						// the state before the requested event and make us
+						// effectively drop state in the room.
+						//
+						// As a compromise, we only skip over this error if the
+						// missing event is in the apex events array. This way,
+						// missing auth events are inadmissible (can never be
+						// authenticated), but state that is later relied upon
+						// for auth will be fetched via the auth events call,
+						// effectively lazy-fetching it.
+						if !events.iter().contains(&target_id) {
+							return Err!(Request(NotFound(warn!(
+								elapsed=?start.elapsed(),
+								%apex_event_id,
+								%target_id,
+								error=?e,
+								"failed to fetch missing auth event from any candidate"
+							))));
+						}
+						warn!(
 							elapsed=?start.elapsed(),
 							%apex_event_id,
-							"failed to fetch missing auth event {target_id} from any candidate: \
-							 {e}"
-						))));
+							%target_id,
+							error=?e,
+							"failed to fetch missing auth event from any candidate, ignoring"
+						);
+						continue;
 					},
 				};
 				// Find out what this event's auth events might be missing
