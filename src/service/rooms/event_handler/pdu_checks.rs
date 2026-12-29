@@ -258,7 +258,7 @@ impl super::Service {
 			event_id = %incoming_pdu.event_id,
 			"Gathering auth events"
 		);
-		let auth_events = self
+		let mut auth_events = self
 			.services
 			.state
 			.get_auth_events(
@@ -271,6 +271,18 @@ impl super::Service {
 			)
 			.await
 			.map_err(|e| e.to_string())?;
+		if room_version_rules
+			.authorization
+			.room_create_event_id_as_room_id
+		{
+			auth_events.insert(
+				(StateEventType::RoomCreate, String::new()),
+				self.services
+					.state_accessor
+					.get_room_create_event(&incoming_pdu.room_id_or_hash())
+					.await,
+			);
+		}
 
 		debug!(
 			event_id = %incoming_pdu.event_id,

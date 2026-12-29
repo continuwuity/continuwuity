@@ -166,7 +166,7 @@ impl Service {
 	) -> Result<ShortStateKey> {
 		let key = (event_type, state_key);
 		self.db
-			.shortstatekey_statekey
+			.statekey_shortstatekey
 			.qry_blocking(&key)
 			.deserialized()
 	}
