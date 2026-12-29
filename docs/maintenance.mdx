@@ -68,6 +68,17 @@ buffered writes and leads to no compression even if force compression is set.
 Currently `nodatasum` and compression don’t work together.
 :::
 
+RocksDB preallocates disk space for its files, and btrfs cannot free the allocated space that
+ends up unused. This can eventually grow to gigabytes of wasted space in your database, especially if you take snapshots.
+To avoid this issue, disable preallocation in your config:
+
+```toml
+rocksdb_allow_fallocate = false
+```
+
+Space used by existing files is only freed once RocksDB has replaced them and any
+snapshots containing them are deleted.
+
 ### Files in database
 
 Do not touch any of the files in the database directory. This must be said due

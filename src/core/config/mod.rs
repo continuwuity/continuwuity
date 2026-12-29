@@ -1624,6 +1624,20 @@ pub struct Config {
 	#[serde(default = "true_fn")]
 	pub rocksdb_checksums: bool,
 
+	/// Whether RocksDB may preallocate disk space for its files (WAL, SST and
+	/// manifest) using fallocate(). This can improve write performance, and the
+	/// unused space is normally given back when a file is closed.
+	///
+	/// Set this to false if your database is on btrfs. btrfs cannot free the
+	/// unused part of a preallocated extent, so every small WAL file keeps
+	/// occupying more bytes than it needs for as long as it exists.
+	///
+	/// This only affects newly written files.
+	///
+	/// default: true
+	#[serde(default = "true_fn")]
+	pub rocksdb_allow_fallocate: bool,
+
 	/// Enables the "atomic flush" mode in rocksdb. This option is not intended
 	/// for users. It may be removed or ignored in future versions. Atomic flush
 	/// may be enabled by the paranoid to possibly improve database integrity at
