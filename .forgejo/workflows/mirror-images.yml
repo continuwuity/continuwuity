@@ -55,7 +55,7 @@ jobs:
       #     repositories: continuwuity
 
       - name: Install regsync
-        uses: https://github.com/regclient/actions/regsync-installer@1516fd3e2a1a415d6617e139f0b07a490db3bd9c # main
+        uses: https://github.com/regclient/actions/regsync-installer@818f75fbdf50cc730fea0e38b0c3771a680afb0f # main
 
       - name: Check what images need mirroring
         run: |
