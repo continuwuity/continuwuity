@@ -294,7 +294,7 @@ features = [
 ]
 
 [workspace.dependencies.hyper-util]
-version = "=0.1.20"
+version = "0.1.20"
 default-features = false
 features = [
     "server-auto",
@@ -633,11 +633,6 @@ rev = "e990f0006b68dc9bace7a3c95fc90b5c4e44948d"
 [patch.crates-io.core_affinity]
 git = "https://forgejo.ellis.link/continuwuation/core_affinity_rs"
 rev = "7c7a9dea35382743a63837cdd1d977efdb8f1b8a"
-
-# reverts hyperium#148 conflicting with our delicate federation resolver hooks
-[patch.crates-io.hyper-util]
-git = "https://forgejo.ellis.link/continuwuation/hyper-util"
-rev = "09fcd3bf4656c81a8ad573bee410ab2b57f60b86"
 
 #
 # Our crates
