@@ -394,13 +394,19 @@ impl super::Service {
 				.sending
 				.send_slow_federation_request(
 					auth_server,
-					create_join_event::v2::Request::new(
-						room_id.to_owned(),
-						join_event.event_id().to_owned(),
-						self.services
-							.sending
-							.convert_to_outgoing_federation_event(join_event_json.clone())
-							.await,
+					assign!(
+						create_join_event::v2::Request::new(
+							room_id.to_owned(),
+							join_event.event_id().to_owned(),
+							self.services
+								.sending
+								.convert_to_outgoing_federation_event(join_event_json.clone())
+								.await,
+						),
+						// Since we discard the entire response body except for the signature,
+						// let's ask the remote to omit members so it can at least
+						// prepare the response a little bit faster.
+						{ omit_members: true }
 					),
 				)
 				.await
