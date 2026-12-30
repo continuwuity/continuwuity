@@ -281,7 +281,10 @@ impl Service {
 		}
 	}
 
-	pub async fn begin_session(&self, prompt: Option<openid::Prompt>) -> (PendingSession, Url) {
+	pub async fn begin_session(
+		&self,
+		prompt: Option<openid::Prompt>,
+	) -> Result<(PendingSession, Url), &'static str> {
 		let OidcClient { client, config, .. } =
 			self.client.as_ref().expect("oidc should be configured");
 		let client = client.wait().await.read().clone();
@@ -289,24 +292,29 @@ impl Service {
 		let csrf_token = Self::create_nonce();
 		let nonce = Self::create_nonce();
 
-		let (auth_url, pkce) = client.auth_url_with_new_pkce(&Options {
-			// The client will add the `openid` scope for us.
-			scope: Some(config.additional_scopes.join(" ")),
-			state: Some(csrf_token.clone()),
-			nonce: Some(nonce.clone()),
-			prompt: prompt.map(|prompt| HashSet::from_iter([prompt])),
+		let (auth_url, pkce) = client
+			.auth_url_with_new_pkce(&Options {
+				// The client will add the `openid` scope for us.
+				scope: Some(config.additional_scopes.join(" ")),
+				state: Some(csrf_token.clone()),
+				nonce: Some(nonce.clone()),
+				prompt: prompt.map(|prompt| HashSet::from_iter([prompt])),
 
-			..Default::default()
-		});
+				..Default::default()
+			})
+			.map_err(|err| {
+				error!("Failed to construct auth url: {err}");
+				Self::SERVER_MISCONFIGURED
+			})?;
 
-		(
+		Ok((
 			PendingSession {
 				pkce_verifier: pkce.code_verifier().to_owned(),
 				nonce,
 				csrf_token,
 			},
 			auth_url,
-		)
+		))
 	}
 
 	pub async fn exchange_code(

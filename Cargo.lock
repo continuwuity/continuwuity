@@ -498,13 +498,13 @@ dependencies = [
  "regex",
  "rustc-hash",
  "shlex",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
 name = "biscuit"
-version = "0.8.0"
-source = "git+https://forgejo.ellis.link/continuwuation/biscuit?rev=ea033fbf4ba76d3c122c3fe78f976d6d04a02e9a#ea033fbf4ba76d3c122c3fe78f976d6d04a02e9a"
+version = "0.7.0"
+source = "git+https://forgejo.ellis.link/continuwuation/biscuit?rev=98555899c4be4facae3e84e50e4d298328830d83#98555899c4be4facae3e84e50e4d298328830d83"
 dependencies = [
  "aws-lc-rs",
  "chrono",
@@ -1861,7 +1861,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3699,8 +3699,9 @@ dependencies = [
 
 [[package]]
 name = "openid"
-version = "0.26.0"
-source = "git+https://forgejo.ellis.link/continuwuation/openid?rev=575f88bc7ad1717755eab3025031f6f0fed5a3d2#575f88bc7ad1717755eab3025031f6f0fed5a3d2"
+version = "0.28.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "84d5e11c068fb2c5d3fe16f41f5e7026e7f79c1cf5fad699025fb6f82b56ddf4"
 dependencies = [
  "base64 0.22.1",
  "biscuit",
@@ -4338,7 +4339,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4830,7 +4831,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4889,7 +4890,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6608,7 +6609,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

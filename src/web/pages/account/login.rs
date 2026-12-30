@@ -90,7 +90,8 @@ async fn route_login(
 				| _ if reauthenticate => Some(Prompt::Consent),
 				| _ => None,
 			})
-			.await;
+			.await
+			.map_err(|err| WebError::BadRequest(err.to_owned()))?;
 
 		session_store
 			.insert(OIDC_SESSION_ID_KEY, OidcSession {

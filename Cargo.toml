@@ -411,9 +411,7 @@ version = "0.11.0"
 default-features = false
 
 [workspace.dependencies.openid]
-# TODO: replace with the next version after 0.26.0
-git = "https://forgejo.ellis.link/continuwuation/openid"
-rev = "575f88bc7ad1717755eab3025031f6f0fed5a3d2"
+version = "0.28.0"
 default-features = false
 
 # optional opentelemetry, performance measurements, flamegraphs, etc for performance measurements and monitoring
@@ -629,7 +627,7 @@ rev = "7c7a9dea35382743a63837cdd1d977efdb8f1b8a"
 # replaces biscuit's dependency on ring with aws-lc-rs
 [patch.crates-io.biscuit]
 git = "https://forgejo.ellis.link/continuwuation/biscuit"
-rev = "ea033fbf4ba76d3c122c3fe78f976d6d04a02e9a"
+rev = "98555899c4be4facae3e84e50e4d298328830d83"
 
 #
 # Our crates
