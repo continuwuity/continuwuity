@@ -13,8 +13,8 @@ use conduwuit::{
 use database::Database;
 use itertools::Itertools;
 use ruma::{
-	CanonicalJsonObject, EventId, OwnedEventId, OwnedRoomId, OwnedServerName, OwnedUserId,
-	RoomId, RoomVersionId, ServerName, ServerSignatures, UserId,
+	CanonicalJsonObject, CanonicalJsonValue, EventId, OwnedEventId, OwnedRoomId, OwnedServerName,
+	OwnedUserId, RoomId, RoomVersionId, ServerName, UserId,
 	api::{
 		IncomingResponse, OutgoingRequest,
 		federation::{authentication, membership::RawStrippedState},
@@ -513,7 +513,8 @@ impl Service {
 	///
 	/// Returns Ok(true) if the remote provided a signature and Ok(false)
 	/// otherwise.
-	fn insert_remote_signature(
+	async fn insert_remote_signature(
+		&self,
 		event: &mut CanonicalJsonObject,
 		event_id: &EventId,
 		assisting_server: &ServerName,
@@ -540,7 +541,7 @@ impl Service {
 			)));
 		}
 
-		let RemoteSelfSignedEvent { mut signatures } =
+		let mut remote_signed_event: CanonicalJsonObject =
 			serde_json::from_str(raw_remote_signed_event.get()).map_err(|err| {
 				err!(BadServerResponse(error!(
 					"Assisting server {assisting_server} provided a malformed self-signed \
@@ -548,9 +549,25 @@ impl Service {
 				)))
 			})?;
 
-		if let Some(remote_signatures) = signatures.remove(assisting_server) {
-			let remote_signatures = to_canonical_object(remote_signatures)
-				.expect("should be able to convert remote signatures to object");
+		self.services
+			.server_keys
+			.verify_event_json(&remote_signed_event, room_version_rules)
+			.await
+			.map_err(|err| {
+				err!(BadServerResponse(
+					"Assisting server {assisting_server}'s signature on its self-signed event \
+					 could not be verified: {err}"
+				))
+			})?;
+
+		let signatures = remote_signed_event
+			.get_as_required_object_mut("signatures", "signatures")
+			.expect("event should be well-formed");
+
+		if let Some(remote_signatures) = signatures.remove(assisting_server.as_str()) {
+			let CanonicalJsonValue::Object(remote_signatures) = remote_signatures else {
+				panic!("signatures should be an object");
+			};
 
 			event
 				.get_mut("signatures")

@@ -423,13 +423,16 @@ impl super::Service {
 				));
 			};
 
-			if !Self::insert_remote_signature(
-				&mut join_event_json,
-				join_event.event_id(),
-				auth_server,
-				&raw_remote_signed_join_event,
-				&room_version_rules,
-			)? {
+			if !self
+				.insert_remote_signature(
+					&mut join_event_json,
+					join_event.event_id(),
+					auth_server,
+					&raw_remote_signed_join_event,
+					&room_version_rules,
+				)
+				.await?
+			{
 				return Err!(BadServerResponse(
 					"Assisting server {auth_server} did not provide its signature on our join \
 					 event."
@@ -522,13 +525,14 @@ impl super::Service {
 			// response. We need to copy that signature into our version of the
 			// join event.
 
-			Self::insert_remote_signature(
+			self.insert_remote_signature(
 				&mut join_event,
 				&join_event_id,
 				&assisting_server,
 				raw_remote_signed_join_event,
 				&room_version_rules,
-			)?;
+			)
+			.await?;
 		}
 
 		self.services.short.get_or_create_shortroomid(room_id).await;

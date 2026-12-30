@@ -175,13 +175,16 @@ impl super::Service {
 				}
 			})?;
 
-			if !Self::insert_remote_signature(
-				&mut invite_event_json,
-				invite_event.event_id(),
-				recipient_server,
-				&signature_response.event,
-				&room_version_rules,
-			)? {
+			if !self
+				.insert_remote_signature(
+					&mut invite_event_json,
+					invite_event.event_id(),
+					recipient_server,
+					&signature_response.event,
+					&room_version_rules,
+				)
+				.await?
+			{
 				return Err!(BadServerResponse(error!(
 					"{recipient_server} did not provide a signature on the invite."
 				)));
