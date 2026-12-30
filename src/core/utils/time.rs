@@ -51,9 +51,17 @@ pub fn timepoint_from_now(duration: Duration) -> Result<SystemTime> {
 
 #[inline]
 pub fn parse_duration(duration: &str) -> Result<Duration> {
-	use jiff::fmt::friendly::SpanParser;
-	SpanParser::new()
-		.parse_unsigned_duration(duration)
+	use jiff::{Timestamp, fmt::friendly::SpanParser, tz::TimeZone};
+
+	let span = SpanParser::new()
+		.parse_span(duration)
+		.map_err(|error| err!("'{duration:?}' is not a valid duration string: {error:?}"))?;
+	let now = TimeZone::UTC.to_datetime(Timestamp::now());
+	let signed = span
+		.to_duration(now)
+		.map_err(|error| err!("'{duration:?}' is not a valid duration string: {error:?}"))?;
+
+	Duration::try_from(signed)
 		.map_err(|error| err!("'{duration:?}' is not a valid duration string: {error:?}"))
 }
 
@@ -191,7 +199,7 @@ pub fn is_within_bounds(
 mod tests {
 	use std::time::Duration;
 
-	use super::{add_millis, linear_backoff};
+	use super::{add_millis, linear_backoff, parse_duration, parse_timepoint_ago};
 
 	#[test]
 	fn linear_backoff_scales_and_caps() {
@@ -210,5 +218,37 @@ mod tests {
 		assert_eq!(add_millis(10, Duration::from_millis(20)), 30);
 		assert_eq!(add_millis(u64::MAX, Duration::from_millis(1)), u64::MAX);
 		assert_eq!(add_millis(0, Duration::from_secs(u64::MAX)), u64::MAX);
+	}
+
+	#[test]
+	fn parse_duration_supports_time_and_calendar_units() {
+		assert_eq!(parse_duration("30s").unwrap(), Duration::from_secs(30));
+		assert_eq!(parse_duration("5m").unwrap(), Duration::from_secs(300));
+		assert_eq!(parse_duration("2h").unwrap(), Duration::from_secs(7_200));
+		assert_eq!(parse_duration("500ms").unwrap(), Duration::from_millis(500));
+
+		assert_eq!(parse_duration("3d").unwrap(), Duration::from_hours(72));
+		assert_eq!(parse_duration("7d").unwrap(), Duration::from_hours(168));
+		assert_eq!(parse_duration("2w").unwrap(), Duration::from_hours(336));
+
+		let one_month = parse_duration("1mo").unwrap();
+		assert!(one_month >= Duration::from_hours(672));
+		assert!(one_month <= Duration::from_hours(744));
+
+		let one_year = parse_duration("1y").unwrap();
+		assert!(one_year >= Duration::from_hours(8_760));
+		assert!(one_year <= Duration::from_hours(8_784));
+
+		parse_duration("1y 2mo 3d").unwrap();
+		parse_timepoint_ago("3d").unwrap();
+		parse_timepoint_ago("1y").unwrap();
+	}
+
+	#[test]
+	fn parse_duration_rejects_negative_and_invalid() {
+		parse_duration("-5d").unwrap_err();
+		parse_duration("5d ago").unwrap_err();
+		parse_duration("not a duration").unwrap_err();
+		parse_duration("").unwrap_err();
 	}
 }

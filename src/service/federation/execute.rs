@@ -1,4 +1,5 @@
 use std::{
+	any::TypeId,
 	borrow::Cow,
 	fmt::Debug,
 	mem,
@@ -11,7 +12,7 @@ use conduwuit::{
 };
 use http::header::HOST;
 use reqwest::{Client, Method, Request, Response, Url};
-use resolvematrix::resolution::Resolution;
+use resolvematrix::{error::ServerResolutionError, resolution::Resolution};
 use ruma::{
 	ServerName,
 	api::{
@@ -141,6 +142,7 @@ impl super::Service {
 	where
 		T: OutgoingRequest<PathBuilder: PathBuilder<Input<'i> = PathBuilderInput>> + Send,
 		PathBuilderInput: FederationPathBuilderInput,
+		<T as ruma::api::Metadata>::Authentication: 'static,
 	{
 		if !self.services.server.config.allow_federation {
 			return Err!(Config("allow_federation", "Federation is disabled."))
@@ -154,8 +156,22 @@ impl super::Service {
 			.inspect_err(record_error);
 		}
 
-		self.ensure_remote_is_healthy(dest)
-			.inspect_err(record_error)?;
+		// Don't check health on unauthenticated requests, since those are only
+		// for keys and manual pings, which want to bypass health tracking
+		// anyway.
+		//
+		// TODO(nex): We should probably do a proper builder pattern for
+		// requests, since callers may wish to tune
+		// - Authentication (signed vs unsigned)
+		// - Health check activity
+		// - Timeout (normal vs slow)
+		// and having a billion functions and conditions for all of those is not
+		// ideal.
+		let doctor = TypeId::of::<T::Authentication>() != TypeId::of::<NoAuthentication>();
+		if doctor {
+			self.ensure_remote_is_healthy(dest)
+				.inspect_err(record_error)?;
+		}
 
 		/// How long to wait with re-resolution if a server fails to resolve
 		const UNRESOLVABLE_RETRY_AFTER: Duration = Duration::from_hours(24 * 90);
@@ -166,8 +182,13 @@ impl super::Service {
 			.matrix_resolver
 			.resolve_server(dest.as_str())
 			.await
-			.inspect_err(|_| {
-				self.hit_unhealthy(dest.to_owned(), Some(UNRESOLVABLE_RETRY_AFTER));
+			.inspect_err(|e| {
+				// Only an actual MSC4188 410 Gone means the server is truly
+				// gone for 90 days; a DNS blip etc. should back off normally
+				// (see https://forgejo.ellis.link/continuwuation/continuwuity/issues/2729).
+				let retry_after =
+					matches!(e, ServerResolutionError::Gone).then_some(UNRESOLVABLE_RETRY_AFTER);
+				self.hit_unhealthy(dest.to_owned(), retry_after);
 				self.mark_destination_stale(dest);
 			})
 			.map_err(Error::from)
@@ -195,7 +216,7 @@ impl super::Service {
 			.check_running()
 			.inspect_err(record_error)?;
 
-		self.perform::<T>(dest, &actual, request, client)
+		self.perform::<T>(dest, &actual, request, client, doctor)
 			.await
 			.inspect_err(record_error)
 	}
@@ -210,6 +231,7 @@ impl super::Service {
 		actual: &Resolution,
 		request: Request,
 		client: &Client,
+		doctor: bool,
 	) -> Result<T::IncomingResponse>
 	where
 		T: OutgoingRequest + Send,
@@ -253,9 +275,11 @@ impl super::Service {
 			| Ok(response) => {
 				tracing::Span::current()
 					.record("http.response.status_code", response.status().as_u16());
-				self.handle_response::<T>(dest, actual, &method, &url, response)
+				self.handle_response::<T>(dest, actual, &method, &url, response, doctor)
 					.await
 			},
+			| Err(error) if !doctor =>
+				Err(handle_error(actual, &method, &url, error).expect_err("always returns error")),
 			| Err(error) => {
 				// This awful wrapping hack is required because `reqwest::Error`
 				// does not implement `Clone`, but we need to convert it
@@ -296,6 +320,7 @@ impl super::Service {
 		method: &Method,
 		url: &Url,
 		response: Response,
+		doctor: bool,
 	) -> Result<T::IncomingResponse>
 	where
 		T: OutgoingRequest + Send,
@@ -324,13 +349,17 @@ impl super::Service {
 			body.as_ref(),
 		))
 		.inspect(|_| {
-			self.mark_healthy(dest);
+			if doctor {
+				self.mark_healthy(dest);
+			}
 		})
 		.map_err(|e| {
-			// Bad 200 response is usually a sign of bad routing, so we'll mark
-			// as stale. We won't mark as offline though since we technically
-			// got a response.
-			self.mark_destination_stale(dest);
+			if doctor {
+				// Bad 200 response is usually a sign of bad routing, so we'll
+				// mark as stale. We won't mark as offline though since we
+				// technically got a response.
+				self.mark_destination_stale(dest);
+			}
 			err!(BadServerResponse("Server returned bad 200 response: {e:?}"))
 		})
 	}

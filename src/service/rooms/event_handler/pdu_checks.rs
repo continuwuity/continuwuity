@@ -107,6 +107,10 @@ impl super::Service {
 			check_event_id_format(prev_event_id, room_version_rules)?;
 		}
 
+		if pdu_json.get("content").is_none_or(|c| !c.is_object()) {
+			return Err!(Request(BadJson("PDU lacks a `content` field, or it is not an object")));
+		}
+
 		Ok(())
 	}
 
