@@ -528,7 +528,7 @@ impl Service {
 				|err| {
 					err!(BadServerResponse(error!(
 						"Assisting server {assisting_server} provided bad JSON for its \
-						 self-signed join event: {err}"
+						 self-signed event: {err}"
 					)))
 				},
 			)?;
@@ -536,14 +536,14 @@ impl Service {
 		if remote_signed_event_id != event_id {
 			return Err!(BadServerResponse(error!(
 				"Assisting server {assisting_server} provided a self-signed event that was not \
-				 our join event."
+				 the event we sent it."
 			)));
 		}
 
 		let RemoteSelfSignedEvent { mut signatures } =
 			serde_json::from_str(raw_remote_signed_event.get()).map_err(|err| {
 				err!(BadServerResponse(error!(
-					"Assisting server {assisting_server} provided a malformed self-signed join \
+					"Assisting server {assisting_server} provided a malformed self-signed \
 					 event: {err}"
 				)))
 			})?;
