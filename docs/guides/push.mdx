@@ -200,7 +200,7 @@ Active Matrix clients periodically renew their pushkeys as the old ones expire, 
 
 To work around this issue, the following actions can be taken:
 
-- Delete all of a user's pushers with the [`!admin query pusher delete-all-user`](../reference/admin/query##admin-query-pusher-delete-all-user) command. This command is not typically disruptive, as active clients will re-register new pushers the next time they log on.
+- Delete all of a user's pushers with the [`!admin query pusher delete-all-user`](../reference/admin/query#admin-query-pusher-delete-all-user) command. This command is not typically disruptive, as active clients will re-register new pushers the next time they log on.
 - Alternatively, delete one's own pushers from a client that supports doing so. Currently this only includes FluffyChat and Element Classic/SchildiChat Legacy.
 
 While clients are supposed to automatically delete old pushers under their own control, this behaviour has been inconsistent. A further discussion of this issue can be found in [#2242][issue-2242].
