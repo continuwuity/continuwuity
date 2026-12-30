@@ -567,9 +567,6 @@ features = ["std"]
 version = "0.7.2"
 features = ["std"]
 
-[workspace.dependencies.maplit]
-version = "1.0.2"
-
 [workspace.dependencies.yansi]
 version = "1.0.1"
 
@@ -753,8 +750,6 @@ debug-assertions = true
 incremental = true
 
 [profile.dev.package.conduwuit_core]
-inherits = "dev"
-[profile.dev.package.conduwuit]
 inherits = "dev"
 
 [profile.dev.package.'*']

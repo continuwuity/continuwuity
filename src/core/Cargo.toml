@@ -131,7 +131,6 @@ mimalloc.workspace = true
 nix.workspace = true
 
 [dev-dependencies]
-maplit.workspace = true
 opentelemetry_sdk.workspace = true
 opentelemetry-prometheus.workspace = true
 
