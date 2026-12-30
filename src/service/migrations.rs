@@ -267,6 +267,8 @@ migration!(stringify!($name) => $name)
 		// `backupid_metadata` with a persisted key count, and dropped.
 		VersionBump(23),
 		migration!(migrate_backupid_metadata),
+		// Typing and presence left in the queue by older versions.
+		migration!(purge_queued_ephemeral),
 	]
 };
 
@@ -1396,6 +1398,12 @@ async fn remove_replaced_account_data(services: &Services) -> Result {
 		?removed,
 		"Removed replaced entries in 'roomuserdataid_accountdata'."
 	);
+	Ok(())
+}
+
+async fn purge_queued_ephemeral(services: &Services) -> Result {
+	let removed = services.sending.db.delete_all_queued_ephemeral().await;
+	info!(?removed, "Purged queued typing and presence.");
 	Ok(())
 }
 

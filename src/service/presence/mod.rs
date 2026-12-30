@@ -36,7 +36,7 @@ use tokio::time::sleep;
 
 use self::{data::Data, presence::Presence};
 use crate::{
-	Dep, account_data, config, globals, rooms,
+	Dep, account_data, config, federation, globals, rooms,
 	sending::{self, EduBuf},
 	users,
 };
@@ -53,6 +53,7 @@ pub struct Service {
 struct Services {
 	server: Arc<Server>,
 	db: Arc<Database>,
+	federation: Dep<federation::Service>,
 	globals: Dep<globals::Service>,
 	users: Dep<users::Service>,
 	account_data: Dep<account_data::Service>,
@@ -79,6 +80,7 @@ impl crate::Service for Service {
 			services: Services {
 				server: args.server.clone(),
 				db: args.db.clone(),
+				federation: args.depend::<federation::Service>("federation"),
 				globals: args.depend::<globals::Service>("globals"),
 				users: args.depend::<users::Service>("users"),
 				account_data: args.depend::<account_data::Service>("account_data"),
@@ -269,7 +271,9 @@ impl Service {
 		};
 
 		for server in destinations {
-			if server == self.services.globals.server_name() {
+			if server == self.services.globals.server_name()
+				|| self.services.federation.retry_after(&server).is_some()
+			{
 				continue;
 			}
 

@@ -170,14 +170,29 @@ impl Data {
 			})
 	}
 
-	pub(super) async fn delete_queued_typing_for(&self, destination: &Destination) {
+	pub(super) async fn delete_queued_ephemeral_for(&self, destination: &Destination) {
 		let prefix = destination.get_prefix();
 		self.servernameevent_data
 			.raw_stream_prefix(&prefix)
 			.ignore_err()
-			.ready_filter(|(_, val)| is_typing_edu(val))
+			.ready_filter(|(_, val)| is_ephemeral_edu(val))
 			.ready_for_each(|(key, _)| self.servernameevent_data.remove(key))
 			.await;
+	}
+
+	pub(crate) async fn delete_all_queued_ephemeral(&self) -> usize {
+		let mut removed: usize = 0;
+		self.servernameevent_data
+			.raw_stream()
+			.ignore_err()
+			.ready_filter(|(_, val)| is_ephemeral_edu(val))
+			.ready_for_each(|(key, _)| {
+				self.servernameevent_data.remove(key);
+				removed = removed.saturating_add(1);
+			})
+			.await;
+
+		removed
 	}
 
 	/// Destinations with at least one queued request not yet in flight.
@@ -238,7 +253,9 @@ impl Data {
 	}
 }
 
-fn is_typing_edu(val: &[u8]) -> bool { matches!(serde_json::from_slice(val), Ok(Edu::Typing(_))) }
+fn is_ephemeral_edu(val: &[u8]) -> bool {
+	matches!(serde_json::from_slice(val), Ok(Edu::Typing(_) | Edu::Presence(_)))
+}
 
 /// Smallest byte slice strictly greater than every key starting with `prefix`.
 fn next_prefix(prefix: &[u8]) -> Option<Vec<u8>> {

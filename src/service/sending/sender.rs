@@ -150,11 +150,11 @@ impl Service {
 			| Err((dest, e)) if e.is_panic() =>
 				Self::handle_response_err(dest, statuses, &e, true),
 			| Err((dest, e)) => {
-				// Typing isn't queued while unhealthy, so only clear it once.
+				// Ephemeral EDUs aren't queued while unhealthy, so clear once.
 				if let Destination::Federation(server) = &dest
 					&& self.services.federation.retry_after(server).is_none()
 				{
-					self.db.delete_queued_typing_for(&dest).await;
+					self.db.delete_queued_ephemeral_for(&dest).await;
 				}
 
 				let mut local_backoff = false;
