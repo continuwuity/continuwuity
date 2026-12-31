@@ -70,11 +70,6 @@ default-features = false
 version = "0.6.0"
 default-features = false
 
-[workspace.dependencies.p256]
-version = "0.14.0"
-default-features = false
-features = ["ecdsa", "std"]
-
 # used for checking if an IP is in specific subnets / CIDR ranges easier
 [workspace.dependencies.ipaddress]
 version = "0.2.11"
