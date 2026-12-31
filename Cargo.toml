@@ -108,11 +108,6 @@ features = [
     "tracing",
 ]
 
-[workspace.dependencies.axum-extra]
-version = "0.12.6"
-default-features = false
-features = ["tracing", "cookie"]
-
 [workspace.dependencies.axum-server]
 version = "0.9.0"
 default-features = false
