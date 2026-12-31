@@ -2322,26 +2322,35 @@
 # env: CONTINUWUITY_ALLOW_WEB_INDEXING
 #allow_web_indexing = false
 
-[global.tls]
+[global.direct_tls]
 
 # Path to a valid TLS certificate file.
 #
 # example: "/path/to/my/certificate.crt"
 #
-# env: CONTINUWUITY_TLS__CERTS
+# env: CONTINUWUITY_DIRECT_TLS__CERTS
 #certs =
 
 # Path to a valid TLS certificate private key.
 #
 # example: "/path/to/my/certificate.key"
 #
-# env: CONTINUWUITY_TLS__KEY
+# env: CONTINUWUITY_DIRECT_TLS__KEY
 #key =
 
-# Whether to listen and allow for HTTP and HTTPS connections (insecure!)
+# Address to listen on with TLS.
 #
-# env: CONTINUWUITY_TLS__DUAL_PROTOCOL
-#dual_protocol = false
+# example: "127.0.0.1"
+#
+# env: CONTINUWUITY_DIRECT_TLS__TLS_ADDRESS
+#tls_address =
+
+# Port to listen on with TLS.
+#
+# example: 8448
+#
+# env: CONTINUWUITY_DIRECT_TLS__TLS_PORT
+#tls_port =
 
 [global.well_known]
 

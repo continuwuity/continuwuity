@@ -57,8 +57,8 @@ openssl x509 \
   -extfile ./cert.ext
 
 # Tell continuwuity where to find the certs
-export CONTINUWUITY_TLS__KEY="/$SERVER_NAME.key"
-export CONTINUWUITY_TLS__CERTS="/$SERVER_NAME.crt"
+export CONTINUWUITY_DIRECT_TLS__KEY="/$SERVER_NAME.key"
+export CONTINUWUITY_DIRECT_TLS__CERTS="/$SERVER_NAME.crt"
 # And who it is
 export CONTINUWUITY_SERVER_NAME="$SERVER_NAME"
 

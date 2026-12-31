@@ -4,8 +4,10 @@ use std::{
 };
 
 use axum::Router;
+#[cfg(feature = "direct_tls")]
+use axum_server::tls_rustls::{RustlsConfig, bind_rustls};
 use axum_server::{Handle as ServerHandle, bind};
-use conduwuit::{Result, Server, debug_info, info};
+use conduwuit::{Result, Server, debug_info, err, info, warn};
 use tokio::task::JoinSet;
 
 pub(super) async fn serve(
@@ -16,9 +18,30 @@ pub(super) async fn serve(
 ) -> Result<()> {
 	let app = app.into_make_service_with_connect_info::<SocketAddr>();
 	let mut join_set = JoinSet::new();
+
 	for addr in &addrs {
 		join_set
 			.spawn_on(bind(*addr).handle(handle.clone()).serve(app.clone()), server.runtime());
+	}
+
+	#[cfg(feature = "direct_tls")]
+	if let Some(tls) = &server.config.direct_tls {
+		let address = tls.get_bind_addr();
+		let config = RustlsConfig::from_pem_file(&tls.certs, &tls.key)
+			.await
+			.map_err(|err| err!(Config("tls", "Failed to load certificates or key: {err}")))?;
+
+		join_set.spawn_on(
+			bind_rustls(address, config)
+				.handle(handle.clone())
+				.serve(app.clone()),
+			server.runtime(),
+		);
+
+		warn!(
+			"Listening for TLS connections on {address}. If this is not a development \
+			 environment, please consider using a reverse proxy."
+		);
 	}
 
 	info!("Listening on {addrs:?}");

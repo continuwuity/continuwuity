@@ -124,7 +124,7 @@ pub struct Config {
 
 	/// display: nested
 	#[serde(default)]
-	pub tls: TlsConfig,
+	pub direct_tls: Option<DirectTlsConfig>,
 
 	/// The UNIX socket continuwuity will listen on.
 	///
@@ -2519,22 +2519,33 @@ pub struct Config {
 	catchall: BTreeMap<String, IgnoredAny>,
 }
 
-#[derive(Clone, Debug, Deserialize, Default)]
-#[config_example_generator(filename = "conduwuit-example.toml", section = "global.tls")]
-pub struct TlsConfig {
+#[derive(Clone, Debug, Deserialize)]
+#[config_example_generator(filename = "conduwuit-example.toml", section = "global.direct_tls")]
+pub struct DirectTlsConfig {
 	/// Path to a valid TLS certificate file.
 	///
 	/// example: "/path/to/my/certificate.crt"
-	pub certs: Option<String>,
+	pub certs: String,
 
 	/// Path to a valid TLS certificate private key.
 	///
 	/// example: "/path/to/my/certificate.key"
-	pub key: Option<String>,
+	pub key: String,
 
-	/// Whether to listen and allow for HTTP and HTTPS connections (insecure!)
-	#[serde(default)]
-	pub dual_protocol: bool,
+	/// Address to listen on with TLS.
+	///
+	/// example: "127.0.0.1"
+	pub tls_address: IpAddr,
+
+	/// Port to listen on with TLS.
+	///
+	/// example: 8448
+	pub tls_port: u16,
+}
+
+impl DirectTlsConfig {
+	#[must_use]
+	pub fn get_bind_addr(&self) -> SocketAddr { SocketAddr::new(self.tls_address, self.tls_port) }
 }
 
 #[allow(rustdoc::broken_intra_doc_links, rustdoc::bare_urls)]

@@ -1,6 +1,4 @@
 mod plain;
-#[cfg(feature = "direct_tls")]
-mod tls;
 mod unix;
 
 use std::sync::Arc;
@@ -31,15 +29,6 @@ pub(super) async fn serve(
 	let (app, _guard) = layers::build(&services)?;
 	if cfg!(unix) && config.unix_socket_path.is_some() {
 		unix::serve(server, app, shutdown).await
-	} else if config.tls.certs.is_some() {
-		#[cfg(feature = "direct_tls")]
-		return tls::serve(server, app, handle, addrs).await;
-
-		#[cfg(not(feature = "direct_tls"))]
-		return conduwuit::Err!(Config(
-			"tls",
-			"conduwuit was not built with direct TLS support (\"direct_tls\")"
-		));
 	} else {
 		plain::serve(server, app, handle, addrs).await
 	}
