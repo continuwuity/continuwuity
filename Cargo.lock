@@ -3966,7 +3966,7 @@ dependencies = [
 [[package]]
 name = "opentelemetry-instrumentation-tower"
 version = "0.19.0"
-source = "git+https://github.com/open-telemetry/opentelemetry-rust-contrib?rev=0b870150d9750e773ac805df0f08509d6b8d8502#0b870150d9750e773ac805df0f08509d6b8d8502"
+source = "git+https://github.com/open-telemetry/opentelemetry-rust-contrib?rev=5c876bd7a55d9d138d22e8fac4efa1c6b7ceca97#5c876bd7a55d9d138d22e8fac4efa1c6b7ceca97"
 dependencies = [
  "axum",
  "http",
