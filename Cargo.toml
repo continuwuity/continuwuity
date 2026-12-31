@@ -284,7 +284,7 @@ features = ["serde"]
 
 # Used for reading the configuration from continuwuity.toml & environment variables
 [workspace.dependencies.figment]
-version = "0.10.19"
+version = "0.11.0"
 default-features = false
 features = ["env", "toml"]
 
