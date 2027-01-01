@@ -180,11 +180,13 @@ impl super::Service {
 					},
 				};
 
-				assert!(
-					!fetched_state.is_empty(),
-					"fetch_full_state or fetch_and_handle_missing_events returned empty state \
-					 map"
-				);
+				if fetched_state.is_empty() {
+					return Err!(Request(NotFound(warn!(
+						elapsed=?start.elapsed(),
+						%origin,
+						"fetch_full_state or fetch_and_handle_auth_events returned empty state map"
+					))));
+				}
 				state_events.extend(fetched_state);
 			} else {
 				state_events = res
