@@ -403,7 +403,7 @@ impl super::Service {
 		let (_, calculated_event_id, value) = self
 			.parse_incoming_pdu(&res.pdu, Some(room_version_rules))
 			.await
-			.inspect(
+			.inspect_err(
 				|e| debug_warn!(%remote, %event_id, error=?e, "Could not parse event from remote"),
 			)?;
 
