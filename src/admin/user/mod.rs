@@ -92,23 +92,16 @@ pub enum UserCommand {
 		force: bool,
 	},
 
-	/// Forcefully log a user out of their devices.
-	///
-	/// By default, this requires a list of device IDs to be specified in a
-	/// Markdown code block below the command and will only log out the
-	/// specified devices.
+	/// Forcefully log a user out of all of their devices.
 	///
 	/// This will invalidate all access tokens for the specified user,
-	/// effectively logging them out from the specified sessions.
+	/// effectively logging them out from all sessions.
 	/// Note that this is destructive and may result in data loss for the user,
 	/// such as encryption keys. Use with caution. Can only be used in the admin
 	/// room.
 	Logout {
 		/// Username of the user to log out
 		user_id: String,
-		/// Log the user out of all of their devices
-		#[arg(short, long)]
-		all_devices: bool,
 	},
 
 	/// Suspend a user

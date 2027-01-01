@@ -12,8 +12,8 @@ use conduwuit::{
 use futures::{FutureExt, StreamExt};
 use lettre::Address;
 use ruma::{
-	OwnedDeviceId, OwnedEventId, OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName, OwnedUserId,
-	ServerName, UserId, assign,
+	OwnedEventId, OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName, OwnedUserId, ServerName,
+	UserId, assign,
 	events::{
 		RoomAccountDataEventType,
 		room::{power_levels::RoomPowerLevelsEventContent, redaction::RoomRedactionEventContent},
@@ -1012,7 +1012,7 @@ impl crate::Context<'_> {
 			.await
 	}
 
-	pub(super) async fn logout(&self, user_id: String, all_devices: bool) -> Result {
+	pub(super) async fn logout(&self, user_id: String) -> Result {
 		let user_id = parse_active_local_user_id(self.services, &user_id).await?;
 
 		if user_id == self.services.globals.server_user {
@@ -1023,62 +1023,18 @@ impl crate::Context<'_> {
 			return Err!("You cannot forcefully log out admin users.");
 		}
 
-		if all_devices {
-			self.services
-				.users
-				.all_device_ids(&user_id)
-				.for_each(async |device_id| {
-					self.services
-						.users
-						.remove_device(&user_id, &device_id)
-						.await;
-				})
-				.await;
-
-			self.write_str(&format!("User {user_id} has been logged out from all devices."))
-				.await
-		} else {
-			if self.body.len() < 2
-				|| !self.body[0].trim().starts_with("```")
-				|| self.body.last().unwrap_or(&"").trim() != "```"
-			{
-				return Err!("Expected code block in command body. Add --help for details.",);
-			}
-
-			let device_ids = self
-				.body
-				.to_vec()
-				.drain(1..self.body.len().saturating_sub(1))
-				.collect::<Vec<_>>();
-
-			let mut logged_out_count: usize = 0;
-			for device_id in device_ids {
-				let device_id = OwnedDeviceId::from(device_id.trim());
-				match self
-					.services
+		self.services
+			.users
+			.all_device_ids(&user_id)
+			.for_each(async |device_id| {
+				self.services
 					.users
-					.get_device_metadata(&user_id, &device_id)
-					.await
-				{
-					| Ok(_) => {
-						self.services
-							.users
-							.remove_device(&user_id, &device_id)
-							.await;
-						logged_out_count = logged_out_count.saturating_add(1);
-					},
-					| Err(_) => {
-						self.write_str(&format!(
-							"User {user_id} does not have a session {device_id}, skipping."
-						))
-						.await?;
-					},
-				}
-				self.write_str(&format!("Logged out {logged_out_count} devices."))
-					.await?;
-			}
-			Ok(())
-		}
+					.remove_device(&user_id, &device_id)
+					.await;
+			})
+			.await;
+		self.write_str(&format!("User {user_id} has been logged out from all devices."))
+			.await
 	}
 
 	pub(super) async fn disable_login(&self, user_id: String) -> Result {
