@@ -1,4 +1,5 @@
 use std::{
+	collections::HashSet,
 	net::IpAddr,
 	time::{Duration, SystemTime},
 };
@@ -6,7 +7,9 @@ use std::{
 use conduwuit::{
 	Err, Result,
 	config::experiments::ToggledExperiment,
-	debug, debug_error, debug_warn, err, error, info, trace,
+	debug, debug_error, debug_warn, err, error, info,
+	pdu::PartialPdu,
+	trace,
 	utils::{self, stream::TryIgnore},
 	warn,
 };
@@ -15,17 +18,20 @@ use futures::{FutureExt, Stream, StreamExt};
 use lettre::Address;
 use ruma::{
 	MilliSecondsSinceUnixEpoch, OwnedDeviceId, OwnedUserId, UserId,
-	api::client::profile::PropagateTo,
+	api::client::{
+		profile::PropagateTo,
+		uiaa::{EmailUserIdentifier, MatrixUserIdentifier, UserIdentifier},
+	},
 	events::{
-		GlobalAccountDataEventType, ignored_user_list::IgnoredUserListEvent,
-		invite_permission_config::InvitePermissionAction, push_rules::PushRulesEvent,
-		room::message::RoomMessageEventContent,
+		GlobalAccountDataEventType,
+		ignored_user_list::IgnoredUserListEventContent,
+		invite_permission_config::InvitePermissionAction,
+		room::{message::RoomMessageEventContent, power_levels::RoomPowerLevelsEventContent},
 	},
 	profile::ProfileFieldValue,
-	push::Ruleset,
 	room::JoinRule,
 };
-use ruminuwuity::invite_permission_config::{FilterLevel, InvitePermissionConfigEvent};
+use ruminuwuity::invite_permission_config::{FilterLevel, InvitePermissionConfigEventContent};
 
 use crate::{
 	appservice::RegistrationInfo,
@@ -76,14 +82,9 @@ impl super::Service {
 	pub async fn ignored_users(&self, user_id: &UserId) -> Vec<OwnedUserId> {
 		self.services
 			.account_data
-			.get_global(user_id, GlobalAccountDataEventType::IgnoredUserList)
+			.get::<IgnoredUserListEventContent>(user_id, None)
 			.await
-			.map_or_else(
-				|_| Vec::new(),
-				|ignored: IgnoredUserListEvent| {
-					ignored.content.ignored_users.into_keys().collect()
-				},
-			)
+			.map_or_default(|ignored| ignored.ignored_users.into_keys().collect())
 	}
 
 	/// Returns the recipient's filter level for an invite from the sender.
@@ -102,58 +103,65 @@ impl super::Service {
 			let (stable, unstable) = tokio::join!(
 				self.services
 					.account_data
-					.get_global::<InvitePermissionConfigEvent>(
+					.get_deserialized::<InvitePermissionConfigEventContent>(
 						recipient_user,
-						GlobalAccountDataEventType::InvitePermissionConfig
+						None,
+						GlobalAccountDataEventType::InvitePermissionConfig.to_string(),
 					),
 				self.services
 					.account_data
-					.get_global::<InvitePermissionConfigEvent>(
+					.get_deserialized::<InvitePermissionConfigEventContent>(
 						recipient_user,
-						"org.matrix.msc4155.invite_permission_config".into()
+						None,
+						"org.matrix.msc4155.invite_permission_config".into(),
 					) // TODO: MSC4155 probably needs upstreaming to ruma at some point
 			);
-			if stable.is_err() && unstable.is_err() {
-				return FilterLevel::Default;
-			}
-			let msc4494_enabled = self.services.config.experiments.msc4494.is_enabled();
-			if !self.services.config.experiments.msc4155.is_enabled() {
-				// Only MSC4380 should be checked here, since it's in spec.
-				let Some(action) = stable.ok().and_then(|c| c.content.default_action) else {
-					return FilterLevel::Default;
-				};
-				return match action {
-					| InvitePermissionAction::Block => FilterLevel::Block,
-					| InvitePermissionAction::DenyPublic if msc4494_enabled => {
-						if !self
-							.check_msc4494_mutual_room(sender_user, recipient_user)
-							.await
-						{
-							FilterLevel::Block
-						} else {
-							FilterLevel::Default
-						}
-					},
-					| _ => FilterLevel::Allow,
-				};
-			}
-			let content = stable.unwrap_or_else(|_| unstable.unwrap()).content;
-			let verdict = content.user_filter_level(sender_user);
-			if verdict != FilterLevel::Default {
-				return verdict;
-			}
-			// Apply other layers of invite blocking first, so that user/server
-			// denies take priority over implicit allows.
-			if msc4494_enabled
-				&& content.default_action == Some(InvitePermissionAction::DenyPublic)
-				&& !self
-					.check_msc4494_mutual_room(sender_user, recipient_user)
-					.await
-			{
-				return FilterLevel::Block;
+
+			let public_invite_blocking_enabled =
+				self.services.config.experiments.msc4494.is_enabled();
+			let advanced_invite_filtering_enabled =
+				self.services.config.experiments.msc4155.is_enabled();
+
+			// First we have to decide which config we want to use. If advanced
+			// filtering is disabled we'll only use the stable config, otherwise
+			// we'll check for the unstable config first and then the stable
+			// config. If neither are present we return Allow early.
+			let active_config = match (stable, unstable) {
+				| (Some(stable), _) if !advanced_invite_filtering_enabled => stable,
+				| (None, Some(config)) | (Some(config), None)
+					if advanced_invite_filtering_enabled =>
+					config,
+				| _ => return FilterLevel::Allow,
+			};
+
+			// Now we decide on the user-specific filter level. If advanced
+			// filtering is enabled we have to check the filters, otherwise it's
+			// always Default.
+			let user_filter_level = if advanced_invite_filtering_enabled {
+				active_config.user_filter_level(sender_user)
+			} else {
+				FilterLevel::Default
+			};
+
+			if user_filter_level != FilterLevel::Default {
+				return user_filter_level;
 			}
 
-			FilterLevel::Default
+			// Finally, if the user-specific filter level is Default, we check
+			// the default action.
+			match active_config.default_action {
+				| Some(InvitePermissionAction::Block) => FilterLevel::Block,
+				| Some(InvitePermissionAction::DenyPublic) if public_invite_blocking_enabled =>
+					if self
+						.check_msc4494_mutual_room(sender_user, recipient_user)
+						.await
+					{
+						FilterLevel::Allow
+					} else {
+						FilterLevel::Block
+					},
+				| _ => FilterLevel::Allow,
+			}
 		}
 	}
 
@@ -250,20 +258,8 @@ impl super::Service {
 			.expect("should be able to set display name");
 		};
 
-		// Set default push rules
-		self.services
-			.account_data
-			.update(
-				None,
-				user_id,
-				GlobalAccountDataEventType::PushRules.to_string().into(),
-				&serde_json::to_value(PushRulesEvent::new(
-					Ruleset::server_default(user_id).into(),
-				))
-				.expect("should be able to serialize push rules"),
-			)
-			.await
-			.expect("should be able to update account data");
+		// Set default push rules.
+		self.services.pusher.reset_push_rules(user_id).await;
 
 		// If the user registered with an email, associate it with their
 		// account.
@@ -307,7 +303,9 @@ impl super::Service {
 
 		// Autojoin the user to the configured autojoin rooms
 		for room in &self.services.config.auto_join_rooms {
-			let Ok(room_id) = self.services.alias.resolve(room).await else {
+			let Ok((room_id, servers)) =
+				self.services.alias.resolve_with_servers(room, None).await
+			else {
 				error!(
 					"Failed to resolve room alias to room ID when attempting to auto join \
 					 {room}, skipping"
@@ -327,33 +325,26 @@ impl super::Service {
 				continue;
 			}
 
-			if let Some(room_server_name) = room.server_name() {
-				match self
-					.services
-					.membership
-					.join_room(
-						user_id,
-						&room_id,
-						Some("Automatically joining this room upon registration".to_owned()),
-						&[
-							self.services.globals.server_name().to_owned(),
-							room_server_name.to_owned(),
-						],
-					)
-					.boxed()
-					.await
-				{
-					| Err(e) => {
-						// don't return this error so we don't fail
-						// registrations
-						error!(
-							"Failed to automatically join room {room} for user {user_id}: {e}"
-						);
-					},
-					| _ => {
-						info!("Automatically joined room {room} for user {user_id}");
-					},
-				}
+			match self
+				.services
+				.membership
+				.join_room(
+					user_id,
+					&room_id,
+					Some("Automatically joining this room upon registration".to_owned()),
+					HashSet::from_iter(servers),
+				)
+				.boxed()
+				.await
+			{
+				| Ok(()) => {
+					info!("Automatically joined room {room} for user {user_id}");
+				},
+				| Err(e) => {
+					// don't return this error so we don't fail
+					// registrations
+					error!("Failed to automatically join room {room} for user {user_id}: {e}");
+				},
 			}
 		}
 
@@ -461,25 +452,90 @@ impl super::Service {
 		}
 	}
 
-	/// Deactivates an account, removing all of their device IDs.
+	/// Deactivates an account.
+	#[tracing::instrument(level = "info", skip(self))]
 	pub async fn deactivate_account(&self, user_id: &UserId) -> Result<()> {
 		self.status(user_id).await.ensure_active()?;
 
-		// Remove all associated devices
-		self.all_device_ids(user_id)
-			.for_each(async |device_id| self.remove_device(user_id, &device_id).await)
-			.await;
+		if user_id == self.services.globals.server_user {
+			return Err!("Cannot deactivate the service account.");
+		}
 
 		// Mark user as deactivated
 		self.db.userid_deactivated.insert(user_id, "");
 
-		// Delayed events must not be sent after deactivation
+		// Remove queued delayed events
 		self.services
 			.delayed_events
 			.remove_all_for_user(user_id)
 			.await;
 
-		// TODO: Unhook 3PID
+		// Remove all devices
+		self.remove_all_devices(user_id).await;
+
+		// Remove all pushers
+		self.services
+			.pusher
+			.get_pushkeys(user_id)
+			.for_each(async |pushkey| {
+				self.services.pusher.delete_pusher(user_id, &pushkey).await;
+			})
+			.await;
+
+		// Demote self in all joined rooms
+		self.services
+			.state_cache
+			.rooms_joined(user_id)
+			.for_each(async |room_id| {
+				let room_power_levels = self
+					.services
+					.state_accessor
+					.get_room_power_levels(&room_id)
+					.await;
+
+				let user_can_demote_self =
+					room_power_levels.user_can_change_user_power_level(user_id, user_id);
+
+				if user_can_demote_self
+					&& let Ok(mut power_levels_content) =
+						RoomPowerLevelsEventContent::try_from(room_power_levels)
+				{
+					power_levels_content.users.remove(user_id);
+
+					let state_lock = self.services.state.mutex.lock(&room_id).await;
+
+					if let Err(err) = self
+						.services
+						.timeline
+						.build_and_append_pdu(
+							PartialPdu::state(String::new(), &power_levels_content),
+							user_id,
+							Some(&room_id),
+							&state_lock,
+						)
+						.await
+					{
+						warn!(?user_id, ?room_id, "Failed to demote self: {err}");
+					}
+				}
+			})
+			.await;
+
+		// Leave all rooms
+		// TODO: Rescind _sent_ invites once doing that over federation is
+		// properly supported. We already rescind sent knocks and reject
+		// _received_ invites.
+		self.services.membership.leave_all_rooms(user_id).await;
+
+		// Clear 3pid associations
+		self.services
+			.threepid
+			.disassociate_localpart_email(user_id.localpart())
+			.await;
+
+		// Wipe profile data
+		self.clear_profile(user_id).await;
+
 		Ok(())
 	}
 
@@ -732,6 +788,52 @@ impl super::Service {
 			.map_err(|_| err!(Request(Forbidden("Invalid identifier or password."))))?;
 
 		Ok(user_id)
+	}
+
+	/// Try to log a user in, given their user ID and password.
+	pub async fn handle_login(
+		&self,
+		identifier: Option<&UserIdentifier>,
+		password: &str,
+		user: Option<&String>,
+	) -> Result<OwnedUserId> {
+		debug!("Got password login type");
+
+		let user_id_or_localpart = match (identifier, user) {
+			| (Some(UserIdentifier::Matrix(MatrixUserIdentifier { user, .. })), _)
+			| (None, Some(user)) => user,
+			| (Some(UserIdentifier::Email(EmailUserIdentifier { address, .. })), _) => {
+				let email = Address::try_from(address.to_owned())
+					.map_err(|_| err!(Request(InvalidParam("Email is malformed"))))?;
+
+				&self
+					.services
+					.threepid
+					.get_localpart_for_email(&email)
+					.await
+					.ok_or_else(|| err!(Request(Forbidden("Invalid identifier or password"))))?
+			},
+			| _ => {
+				return Err!(Request(InvalidParam("Identifier type not recognized")));
+			},
+		};
+
+		let user_id = UserId::parse_with_server_name(
+			user_id_or_localpart,
+			self.services.globals.server_name(),
+		)
+		.map_err(|_| err!(Request(InvalidUsername("User ID is malformed"))))?;
+
+		if self.is_locked(&user_id).await? {
+			return Err!(Request(UserLocked("This account has been locked.")));
+		}
+
+		if self.is_login_disabled(&user_id).await {
+			warn!(%user_id, "user attempted to log in with a login-disabled account");
+			return Err!(Request(Forbidden("This account is not permitted to log in.")));
+		}
+
+		self.check_password(&user_id, password).await
 	}
 
 	/// Creates an OpenID token, which can be used to prove that a user has

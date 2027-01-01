@@ -1,18 +1,19 @@
 use std::collections::HashSet;
 
-use conduwuit::{Err, Event, Pdu, Result, is_not_empty, utils::ReadyExt};
+use conduwuit::{Err, Event, Pdu, Result, utils::ReadyExt};
 use database::{Json, serialize_key};
 use futures::StreamExt;
 use ruma::{
 	OwnedServerName, RoomId, UserId,
 	api::federation::membership::RawStrippedState,
 	events::{
-		GlobalAccountDataEventType, RoomAccountDataEventType, StateEventType,
-		direct::DirectEvent,
+		StateEventType,
+		direct::DirectEventContent,
 		room::{
 			create::RoomCreateEventContent,
 			member::{MembershipState, RoomMemberEventContent},
 		},
+		tag::TagEventContent,
 	},
 };
 use ruminuwuity::invite_permission_config::FilterLevel;
@@ -50,59 +51,29 @@ impl super::Service {
 							.map(|content: RoomCreateEventContent| content.predecessor)
 					{
 						// Copy old tags to new room
-						if let Ok(tag_event) = self
+						if let Some(tags) = self
 							.services
 							.account_data
-							.get_room(
-								&predecessor.room_id,
-								user_id,
-								RoomAccountDataEventType::Tag,
-							)
+							.get::<TagEventContent>(user_id, Some(&predecessor.room_id))
 							.await
 						{
 							self.services
 								.account_data
-								.update(
-									Some(room_id),
-									user_id,
-									RoomAccountDataEventType::Tag,
-									&tag_event,
-								)
-								.await
-								.ok();
+								.set(user_id, Some(room_id), tags)
+								.await;
 						}
 
 						// Copy direct chat flag
-						if let Ok(mut direct_event) = self
-							.services
+						self.services
 							.account_data
-							.get_global::<DirectEvent>(
-								user_id,
-								GlobalAccountDataEventType::Direct,
-							)
-							.await
-						{
-							let mut room_ids_updated = false;
-							for room_ids in direct_event.content.0.values_mut() {
-								if room_ids.iter().any(|r| r == &predecessor.room_id) {
-									room_ids.push(room_id.to_owned());
-									room_ids_updated = true;
+							.map::<DirectEventContent>(user_id, None, |direct| {
+								for room_ids in direct.0.values_mut() {
+									if room_ids.iter().any(|r| r == &predecessor.room_id) {
+										room_ids.push(room_id.to_owned());
+									}
 								}
-							}
-
-							if room_ids_updated {
-								self.services
-									.account_data
-									.update(
-										None,
-										user_id,
-										GlobalAccountDataEventType::Direct.to_string().into(),
-										&serde_json::to_value(&direct_event)
-											.expect("to json always works"),
-									)
-									.await?;
-							}
-						}
+							})
+							.await;
 					}
 				}
 
@@ -117,21 +88,27 @@ impl super::Service {
 					let invite_state = if is_local {
 						self.services
 							.state
-							.summary_stripped(pdu, room_id, user_id, false)
+							.room_stripped_state(pdu, room_id, user_id, false)
 							.await
 					} else {
 						vec![]
 					};
 
-					self.mark_as_invited(user_id, room_id, pdu.sender(), invite_state, None)
-						.await?;
+					self.mark_as_invited(
+						user_id,
+						room_id,
+						pdu.sender(),
+						invite_state,
+						HashSet::new(),
+					)
+					.await?;
 				}
 			},
 			| MembershipState::Knock => {
 				let knocked_state = if is_local {
 					self.services
 						.state
-						.summary_stripped(pdu, room_id, user_id, false)
+						.room_stripped_state(pdu, room_id, user_id, false)
 						.await
 				} else {
 					vec![]
@@ -341,7 +318,7 @@ impl super::Service {
 		room_id: &RoomId,
 		sender_user: &UserId,
 		last_state: Vec<RawStrippedState>,
-		invite_via: Option<Vec<OwnedServerName>>,
+		invite_via: HashSet<OwnedServerName>,
 	) -> Result<()> {
 		// return an error for blocked invites. ignored invites aren't handled
 		// here since the recipient's membership should still be changed to
@@ -383,9 +360,7 @@ impl super::Service {
 		self.db.userroomid_knockedstate.remove(&userroom_id);
 		self.db.roomuserid_knockedcount.remove(&roomuser_id);
 
-		if let Some(servers) = invite_via.filter(is_not_empty!()) {
-			self.add_servers_invite_via(room_id, servers).await;
-		}
+		self.add_servers_invite_via(room_id, invite_via).await;
 
 		Ok(())
 	}

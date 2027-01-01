@@ -1,6 +1,7 @@
 use axum::extract::State;
 use conduwuit::{
 	Err, Error, Result, at,
+	client_ip::ClientIp,
 	config::experiments::ToggledExperiment,
 	debug_warn,
 	matrix::{
@@ -40,7 +41,7 @@ use ruma::{
 };
 use ruminuwuity::invite_permission_config::FilterLevel;
 
-use crate::{Ruma, client_ip::ClientIp};
+use crate::Ruma;
 
 /// list of safe and common non-state events to ignore if the user is ignored
 const IGNORED_MESSAGE_TYPES: &[TimelineEventType] = &[

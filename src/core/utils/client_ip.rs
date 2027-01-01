@@ -5,9 +5,9 @@ use axum::{
 	extract::{ConnectInfo, FromRequestParts},
 	response::{IntoResponse, Response},
 };
-use conduwuit::{debug_info, debug_warn};
 use http::{HeaderMap, StatusCode, request::Parts};
-use service::Services;
+
+use crate::{debug_info, debug_warn};
 
 #[derive(Debug, PartialEq)]
 pub enum ClientIpError {
@@ -98,9 +98,13 @@ impl ClientIp {
 	}
 }
 
+pub trait ConfigProvider {
+	fn config(&self) -> &crate::Config;
+}
+
 impl<S> FromRequestParts<S> for ClientIp
 where
-	S: Deref<Target = Services> + Sync,
+	S: Deref<Target: ConfigProvider> + Sync,
 {
 	type Rejection = ClientIpError;
 
@@ -108,10 +112,12 @@ where
 		parts: &mut Parts,
 		state: &S,
 	) -> impl Future<Output = Result<Self, Self::Rejection>> {
+		let config = state.config();
+
 		std::future::ready(Self::for_config(
 			parts,
-			&state.config.accepted_ip_sources,
-			state.config.request_ip_source.as_ref(),
+			&config.accepted_ip_sources,
+			config.request_ip_source.as_ref(),
 		))
 	}
 }

@@ -82,7 +82,7 @@ unsafe impl<T: Service> Sync for Dep<T> {}
 /// amount of time to prove this.
 unsafe impl<T: Service> Send for Dep<T> {}
 
-impl<T: Service + Send + Sync> Deref for Dep<T> {
+impl<T: Service> Deref for Dep<T> {
 	type Target = Arc<T>;
 
 	/// Dereference a dependency. The dependency must be ready or panics.

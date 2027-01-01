@@ -6,7 +6,6 @@ use axum::{
 	response::{IntoResponse, Redirect},
 	routing::{get, on},
 };
-use conduwuit_api::client::handle_login;
 use openidconnect::core::CoreAuthPrompt;
 use ruma::{
 	OwnedUserId,
@@ -151,7 +150,10 @@ async fn route_login(
 					UserIdentifier::Matrix(MatrixUserIdentifier::new(identifier))
 				};
 
-				handle_login(&services, Some(&identifier), &form.password, None).await
+				services
+					.users
+					.handle_login(Some(&identifier), &form.password, None)
+					.await
 			},
 			| (None, None) => {
 				// The user isn't authenticated and didn't supply an identity

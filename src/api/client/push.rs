@@ -2,10 +2,9 @@ use std::sync::LazyLock;
 
 use axum::extract::State;
 use conduwuit::{Err, Error, Result, err, utils::IterStream};
-use conduwuit_service::{Services, pusher::ActivationOutcome};
+use conduwuit_service::pusher::ActivationOutcome;
 use futures::StreamExt;
 use ruma::{
-	CanonicalJsonObject, CanonicalJsonValue,
 	api::{
 		client::push::{
 			delete_pushrule, get_pushrule, get_pushrule_actions, get_pushrule_enabled,
@@ -14,10 +13,7 @@ use ruma::{
 		},
 		error::ErrorKind,
 	},
-	events::{
-		GlobalAccountDataEventType,
-		push_rules::{PushRulesEvent, PushRulesEventContent},
-	},
+	events::push_rules::PushRulesEventContent,
 	push::{
 		InsertPushRuleError, PredefinedContentRuleId, PredefinedOverrideRuleId,
 		RemovePushRuleError, Ruleset,
@@ -41,25 +37,19 @@ pub(crate) async fn get_pushrules_all_route(
 ) -> Result<get_pushrules_all::v3::Response> {
 	let sender_user = body.identity.expect_sender_user()?;
 
-	let Some(content_value) = services
+	let Some(push_rules) = services
 		.account_data
-		.get_global::<CanonicalJsonObject>(sender_user, GlobalAccountDataEventType::PushRules)
+		.get::<PushRulesEventContent>(sender_user, None)
 		.await
-		.ok()
-		.and_then(|event| event.get("content").cloned())
-		.filter(CanonicalJsonValue::is_object)
 	else {
 		// user somehow has non-existent push rule event. recreate it and return
 		// server default silently
-		return recreate_push_rules_and_return(&services, sender_user).await;
+		return Ok(get_pushrules_all::v3::Response::new(
+			services.pusher.reset_push_rules(sender_user).await,
+		));
 	};
 
-	let account_data_content =
-		serde_json::from_value::<PushRulesEventContent>(content_value.into()).map_err(|e| {
-			err!(Database(warn!("Invalid push rules account data event in database: {e}")))
-		})?;
-
-	let mut global_ruleset = account_data_content.global;
+	let mut global_ruleset = push_rules.global;
 
 	// remove old deprecated mentions push rules as per MSC4210
 	// and update the stored server default push rules
@@ -88,13 +78,10 @@ pub(crate) async fn get_pushrules_all_route(
 
 			global_ruleset.update_with_server_default(Ruleset::server_default(sender_user));
 
-			let ty = GlobalAccountDataEventType::PushRules;
-			let event = PushRulesEvent::new(PushRulesEventContent::new(global_ruleset.clone()));
-
 			services
 				.account_data
-				.update(None, sender_user, ty.to_string().into(), &serde_json::to_value(event)?)
-				.await?;
+				.set(sender_user, None, PushRulesEventContent::new(global_ruleset.clone()))
+				.await;
 		}
 	};
 
@@ -112,39 +99,19 @@ pub(crate) async fn get_pushrules_global_route(
 ) -> Result<get_pushrules_global_scope::v3::Response> {
 	let sender_user = body.identity.expect_sender_user()?;
 
-	let Some(content_value) = services
+	let Some(push_rules) = services
 		.account_data
-		.get_global::<CanonicalJsonObject>(sender_user, GlobalAccountDataEventType::PushRules)
+		.get::<PushRulesEventContent>(sender_user, None)
 		.await
-		.ok()
-		.and_then(|event| event.get("content").cloned())
-		.filter(CanonicalJsonValue::is_object)
 	else {
 		// user somehow has non-existent push rule event. recreate it and return
 		// server default silently
-
-		let global_ruleset = Ruleset::server_default(sender_user);
-		let event = PushRulesEvent::new(PushRulesEventContent::new(global_ruleset.clone()));
-
-		services
-			.account_data
-			.update(
-				None,
-				sender_user,
-				GlobalAccountDataEventType::PushRules.to_string().into(),
-				&serde_json::to_value(event)?,
-			)
-			.await?;
-
-		return Ok(get_pushrules_global_scope::v3::Response::new(global_ruleset));
+		return Ok(get_pushrules_global_scope::v3::Response::new(
+			services.pusher.reset_push_rules(sender_user).await,
+		));
 	};
 
-	let account_data_content =
-		serde_json::from_value::<PushRulesEventContent>(content_value.into()).map_err(|e| {
-			err!(Database(warn!("Invalid push rules account data event in database: {e}")))
-		})?;
-
-	let mut global_ruleset = account_data_content.global;
+	let mut global_ruleset = push_rules.global;
 
 	// remove old deprecated mentions push rules as per MSC4210
 	// and update the stored server default push rules
@@ -175,16 +142,8 @@ pub(crate) async fn get_pushrules_global_route(
 
 			services
 				.account_data
-				.update(
-					None,
-					sender_user,
-					GlobalAccountDataEventType::PushRules.to_string().into(),
-					&serde_json::to_value(PushRulesEvent::new(PushRulesEventContent::new(
-						global_ruleset.clone(),
-					)))
-					.expect("to json always works"),
-				)
-				.await?;
+				.set(sender_user, None, PushRulesEventContent::new(global_ruleset.clone()))
+				.await;
 		}
 	};
 
@@ -209,14 +168,13 @@ pub(crate) async fn get_pushrule_route(
 		return Err!(Request(NotFound("Push rule not found.")));
 	}
 
-	let event: PushRulesEvent = services
+	let push_rules = services
 		.account_data
-		.get_global(sender_user, GlobalAccountDataEventType::PushRules)
+		.get::<PushRulesEventContent>(sender_user, None)
 		.await
-		.map_err(|_| err!(Request(NotFound("PushRules event not found."))))?;
+		.ok_or_else(|| err!(Request(NotFound("PushRules event not found."))))?;
 
-	let rule = event
-		.content
+	let rule = push_rules
 		.global
 		.get(body.kind.clone(), &body.rule_id)
 		.map(Into::into);
@@ -237,17 +195,20 @@ pub(crate) async fn set_pushrule_route(
 ) -> Result<set_pushrule::v3::Response> {
 	let sender_user = body.identity.expect_sender_user()?;
 	let body = &body.body;
-	let mut account_data: PushRulesEvent = services
-		.account_data
-		.get_global(sender_user, GlobalAccountDataEventType::PushRules)
-		.await
-		.map_err(|_| err!(Request(NotFound("PushRules event not found."))))?;
 
-	if let Err(error) = account_data.content.global.insert(
-		body.rule.clone(),
-		body.after.as_deref(),
-		body.before.as_deref(),
-	) {
+	let Some(mut push_rules) = services
+		.account_data
+		.get::<PushRulesEventContent>(sender_user, None)
+		.await
+	else {
+		return Err!(Request(NotFound("Push rule account data not found.")));
+	};
+
+	if let Err(error) =
+		push_rules
+			.global
+			.insert(body.rule.clone(), body.after.as_deref(), body.before.as_deref())
+	{
 		let err = match error {
 			| InsertPushRuleError::ServerDefaultRuleId => Error::BadRequest(
 				ErrorKind::InvalidParam,
@@ -275,11 +236,10 @@ pub(crate) async fn set_pushrule_route(
 		return Err(err);
 	}
 
-	let ty = GlobalAccountDataEventType::PushRules;
 	services
 		.account_data
-		.update(None, sender_user, ty.to_string().into(), &serde_json::to_value(account_data)?)
-		.await?;
+		.set(sender_user, None, push_rules)
+		.await;
 
 	Ok(set_pushrule::v3::Response::new())
 }
@@ -302,14 +262,13 @@ pub(crate) async fn get_pushrule_actions_route(
 		return Err!(Request(NotFound("Push rule not found.")));
 	}
 
-	let event: PushRulesEvent = services
+	let push_rules = services
 		.account_data
-		.get_global(sender_user, GlobalAccountDataEventType::PushRules)
+		.get::<PushRulesEventContent>(sender_user, None)
 		.await
-		.map_err(|_| err!(Request(NotFound("PushRules event not found."))))?;
+		.ok_or_else(|| err!(Request(NotFound("PushRules event not found."))))?;
 
-	let actions = event
-		.content
+	let actions = push_rules
 		.global
 		.get(body.kind.clone(), &body.rule_id)
 		.map(|rule| rule.actions().to_owned())
@@ -327,14 +286,15 @@ pub(crate) async fn set_pushrule_actions_route(
 ) -> Result<set_pushrule_actions::v3::Response> {
 	let sender_user = body.identity.expect_sender_user()?;
 
-	let mut account_data: PushRulesEvent = services
+	let Some(mut push_rules) = services
 		.account_data
-		.get_global(sender_user, GlobalAccountDataEventType::PushRules)
+		.get::<PushRulesEventContent>(sender_user, None)
 		.await
-		.map_err(|_| err!(Request(NotFound("PushRules event not found."))))?;
+	else {
+		return Err!(Request(NotFound("Push rule account data not found.")));
+	};
 
-	if account_data
-		.content
+	if push_rules
 		.global
 		.set_actions(body.kind.clone(), &body.rule_id, body.actions.clone())
 		.is_err()
@@ -342,11 +302,10 @@ pub(crate) async fn set_pushrule_actions_route(
 		return Err!(Request(NotFound("Push rule not found.")));
 	}
 
-	let ty = GlobalAccountDataEventType::PushRules;
 	services
 		.account_data
-		.update(None, sender_user, ty.to_string().into(), &serde_json::to_value(account_data)?)
-		.await?;
+		.set(sender_user, None, push_rules)
+		.await;
 
 	Ok(set_pushrule_actions::v3::Response::new())
 }
@@ -369,14 +328,15 @@ pub(crate) async fn get_pushrule_enabled_route(
 		return Ok(get_pushrule_enabled::v3::Response::new(false));
 	}
 
-	let event: PushRulesEvent = services
+	let Some(push_rules) = services
 		.account_data
-		.get_global(sender_user, GlobalAccountDataEventType::PushRules)
+		.get::<PushRulesEventContent>(sender_user, None)
 		.await
-		.map_err(|_| err!(Request(NotFound("PushRules event not found."))))?;
+	else {
+		return Err!(Request(NotFound("Push rule account data not found.")));
+	};
 
-	let enabled = event
-		.content
+	let enabled = push_rules
 		.global
 		.get(body.kind.clone(), &body.rule_id)
 		.map(ruma::push::AnyPushRuleRef::enabled)
@@ -394,14 +354,15 @@ pub(crate) async fn set_pushrule_enabled_route(
 ) -> Result<set_pushrule_enabled::v3::Response> {
 	let sender_user = body.identity.expect_sender_user()?;
 
-	let mut account_data: PushRulesEvent = services
+	let Some(mut push_rules) = services
 		.account_data
-		.get_global(sender_user, GlobalAccountDataEventType::PushRules)
+		.get::<PushRulesEventContent>(sender_user, None)
 		.await
-		.map_err(|_| err!(Request(NotFound("PushRules event not found."))))?;
+	else {
+		return Err!(Request(NotFound("Push rule account data not found.")));
+	};
 
-	if account_data
-		.content
+	if push_rules
 		.global
 		.set_enabled(body.kind.clone(), &body.rule_id, body.enabled)
 		.is_err()
@@ -409,11 +370,10 @@ pub(crate) async fn set_pushrule_enabled_route(
 		return Err!(Request(NotFound("Push rule not found.")));
 	}
 
-	let ty = GlobalAccountDataEventType::PushRules;
 	services
 		.account_data
-		.update(None, sender_user, ty.to_string().into(), &serde_json::to_value(account_data)?)
-		.await?;
+		.set(sender_user, None, push_rules)
+		.await;
 
 	Ok(set_pushrule_enabled::v3::Response::new())
 }
@@ -427,17 +387,15 @@ pub(crate) async fn delete_pushrule_route(
 ) -> Result<delete_pushrule::v3::Response> {
 	let sender_user = body.identity.expect_sender_user()?;
 
-	let mut account_data: PushRulesEvent = services
+	let Some(mut push_rules) = services
 		.account_data
-		.get_global(sender_user, GlobalAccountDataEventType::PushRules)
+		.get::<PushRulesEventContent>(sender_user, None)
 		.await
-		.map_err(|_| err!(Request(NotFound("PushRules event not found."))))?;
+	else {
+		return Err!(Request(NotFound("Push rule account data not found.")));
+	};
 
-	if let Err(error) = account_data
-		.content
-		.global
-		.remove(body.kind.clone(), &body.rule_id)
-	{
+	if let Err(error) = push_rules.global.remove(body.kind.clone(), &body.rule_id) {
 		let err = match error {
 			| RemovePushRuleError::ServerDefault => Error::BadRequest(
 				ErrorKind::InvalidParam,
@@ -451,11 +409,10 @@ pub(crate) async fn delete_pushrule_route(
 		return Err(err);
 	}
 
-	let ty = GlobalAccountDataEventType::PushRules;
 	services
 		.account_data
-		.update(None, sender_user, ty.to_string().into(), &serde_json::to_value(account_data)?)
-		.await?;
+		.set(sender_user, None, push_rules)
+		.await;
 
 	Ok(delete_pushrule::v3::Response::new())
 }
@@ -550,26 +507,4 @@ static UNKNOWN_ACTIVATION_TOKEN: LazyLock<ErrorKind> =
 fn custom_error_kind(errcode: &str) -> ErrorKind {
 	serde_json::from_value(serde_json::json!({ "errcode": errcode }))
 		.expect("errcode deserializes into an ErrorKind")
-}
-
-/// user somehow has bad push rules, these must always exist per spec.
-/// so recreate it and return server default silently
-pub async fn recreate_push_rules_and_return(
-	services: &Services,
-	sender_user: &ruma::UserId,
-) -> Result<get_pushrules_all::v3::Response> {
-	let global_ruleset = Ruleset::server_default(sender_user);
-	let event = PushRulesEvent::new(PushRulesEventContent::new(global_ruleset.clone()));
-
-	services
-		.account_data
-		.update(
-			None,
-			sender_user,
-			GlobalAccountDataEventType::PushRules.to_string().into(),
-			&serde_json::to_value(event)?,
-		)
-		.await?;
-
-	Ok(get_pushrules_all::v3::Response::new(global_ruleset))
 }

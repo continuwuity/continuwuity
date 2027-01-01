@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use axum::extract::State;
 use conduwuit::{Err, Result};
 use ruma::{
@@ -49,7 +51,7 @@ pub(crate) async fn get_stripped_state_route(
 		.get_stripped_state_for_user(
 			user_id,
 			&room_id,
-			&body.via,
+			HashSet::from_iter(body.via.iter().cloned()),
 			&body.state,
 			body.num_joined_members,
 		)

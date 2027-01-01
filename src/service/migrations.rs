@@ -27,8 +27,8 @@ use ruma::{
 	OwnedUserId, RoomId, UserId,
 	api::{OAuthClientScope, client::backup::BackupAlgorithm},
 	events::{
-		AnyStrippedStateEvent, GlobalAccountDataEventType, StateEventType,
-		push_rules::PushRulesEvent,
+		AnyStrippedStateEvent, StateEventType,
+		push_rules::PushRulesEventContent,
 		room::member::{MembershipState, RoomMemberEventContent},
 	},
 	push::Ruleset,
@@ -269,6 +269,9 @@ migration!(stringify!($name) => $name)
 		migration!(migrate_backupid_metadata),
 		// Typing and presence left in the queue by older versions.
 		migration!(purge_queued_ephemeral),
+		// v23: Old versions may fail to deserialize the new format used for
+		// entries in `roomid_inviteviaservers`.
+		migration!(clear_invite_vias),
 	]
 };
 
@@ -466,17 +469,16 @@ async fn fix_push_rule_names(services: &Services) -> Result<()> {
 			},
 		};
 
-		let Some(mut account_data) = services
+		let Some(mut push_rules) = services
 			.account_data
-			.get_global::<PushRulesEvent>(&user, GlobalAccountDataEventType::PushRules)
+			.get::<PushRulesEventContent>(&user, None)
 			.await
-			.ok()
 		else {
 			// Skip users with no push rules
 			continue;
 		};
 
-		let rules_list = &mut account_data.content.global;
+		let rules_list = &mut push_rules.global;
 
 		//content rule
 		{
@@ -517,15 +519,7 @@ async fn fix_push_rule_names(services: &Services) -> Result<()> {
 			}
 		}
 
-		services
-			.account_data
-			.update(
-				None,
-				&user,
-				GlobalAccountDataEventType::PushRules.to_string().into(),
-				&serde_json::to_value(account_data).expect("to json value always works"),
-			)
-			.await?;
+		services.account_data.set(&user, None, push_rules).await;
 	}
 
 	Ok(())
@@ -548,31 +542,21 @@ async fn fix_server_default_push_rules(services: &Services) -> Result<()> {
 			},
 		};
 
-		let Some(mut account_data) = services
+		let Some(mut push_rules) = services
 			.account_data
-			.get_global::<PushRulesEvent>(&user, GlobalAccountDataEventType::PushRules)
+			.get::<PushRulesEventContent>(&user, None)
 			.await
-			.ok()
 		else {
 			// Skip users with no push rules
 			continue;
 		};
 
 		let user_default_rules = Ruleset::server_default(&user);
-		account_data
-			.content
+		push_rules
 			.global
 			.update_with_server_default(user_default_rules);
 
-		services
-			.account_data
-			.update(
-				None,
-				&user,
-				GlobalAccountDataEventType::PushRules.to_string().into(),
-				&serde_json::to_value(account_data).expect("to json value always works"),
-			)
-			.await?;
+		services.account_data.set(&user, None, push_rules).await;
 	}
 
 	Ok(())
@@ -923,7 +907,7 @@ async fn fix_local_invite_state(services: &Services) -> Result {
 				&& services.globals.user_is_local(&membership_event.sender) {
 
 				// build and save stripped state for their invite in the database
-				let stripped_state = services.rooms.state.summary_stripped(&membership_event, &room_id, &user_id, false).await;
+				let stripped_state = services.rooms.state.room_stripped_state(&membership_event, &room_id, &user_id, false).await;
 				userroomid_invitestate.put((&user_id, &room_id), Json(stripped_state));
 				fixed = fixed.saturating_add(1);
 			}
@@ -1557,6 +1541,16 @@ pub(crate) async fn migrate_backupid_metadata(services: &Services) -> Result {
 	db.db.drop_column("backupid_etag")?;
 
 	info!(?migrated, "Migrated key backup metadata.");
+
+	Ok(())
+}
+
+async fn clear_invite_vias(services: &Services) -> Result {
+	// Clear the roomid_inviteviaservers table, which previously
+	// stored invite via servers in a very unhelpful format.
+
+	services.db["roomid_inviteviaservers"].clear().await;
+	info!("Cleared roomid_inviteviaservers.");
 
 	Ok(())
 }

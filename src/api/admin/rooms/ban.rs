@@ -4,7 +4,7 @@ use futures::{FutureExt, StreamExt};
 use ruma::{OwnedRoomAliasId, events::room::message::RoomMessageEventContent};
 use ruminuwuity::admin::continuwuity::rooms;
 
-use crate::{Ruma, client::leave_room};
+use crate::Ruma;
 
 /// # `PUT /_continuwuity/admin/rooms/{roomID}/ban`
 ///
@@ -41,7 +41,10 @@ pub(crate) async fn ban_room(
 
 		while let Some(ref user_id) = users.next().await {
 			info!("Evicting user {} from room {}", user_id, body.room_id);
-			match leave_room(&services, user_id, &body.room_id, None)
+			match services
+				.rooms
+				.membership
+				.leave_room(user_id, &body.room_id, None)
 				.boxed()
 				.await
 			{

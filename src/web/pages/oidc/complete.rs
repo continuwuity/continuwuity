@@ -6,7 +6,7 @@ use axum::{
 	response::Redirect,
 	routing::on,
 };
-use conduwuit_api::client_ip::ClientIp;
+use conduwuit_core::client_ip::ClientIp;
 use conduwuit_service::{
 	oauth::grant::AuthorizationCodeResponse,
 	oidc::{ClaimedLocalUser, SessionCompletionStatus},

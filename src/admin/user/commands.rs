@@ -1,10 +1,7 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 
-use api::client::{
-	full_user_deactivate, leave_room, recreate_push_rules_and_return, remote_leave_room,
-};
 use conduwuit::{
-	Err, Result, debug_warn, info,
+	Err, Result, debug_warn,
 	matrix::{Event, pdu::PartialPdu},
 	utils::{self, ReadyExt},
 	warn,
@@ -12,12 +9,10 @@ use conduwuit::{
 use futures::{FutureExt, StreamExt};
 use lettre::Address;
 use ruma::{
-	OwnedEventId, OwnedRoomId, OwnedRoomOrAliasId, OwnedServerName, OwnedUserId, ServerName,
-	UserId, assign,
+	OwnedEventId, OwnedRoomId, OwnedRoomOrAliasId, OwnedUserId, ServerName, UserId, assign,
 	events::{
-		RoomAccountDataEventType,
 		room::{power_levels::RoomPowerLevelsEventContent, redaction::RoomRedactionEventContent},
-		tag::{TagEvent, TagEventContent, TagInfo},
+		tag::TagInfo,
 	},
 };
 use service::users::{AccountStatus, DeviceToken, HashedPassword};
@@ -117,7 +112,7 @@ impl crate::Context<'_> {
 		.await
 	}
 
-	pub(super) async fn deactivate(&self, no_leave_rooms: bool, user_id: String) -> Result {
+	pub(super) async fn deactivate(&self, user_id: String) -> Result {
 		// Validate user id
 		let user_id = parse_local_user_id(self.services, &user_id)?;
 
@@ -127,26 +122,6 @@ impl crate::Context<'_> {
 		}
 
 		self.services.users.deactivate_account(&user_id).await?;
-
-		if !no_leave_rooms {
-			self.services
-				.admin
-				.send_text(&format!("Making {user_id} leave all rooms after deactivation..."))
-				.await;
-
-			let all_joined_rooms: Vec<OwnedRoomId> = self
-				.services
-				.rooms
-				.state_cache
-				.rooms_joined(&user_id)
-				.map(Into::into)
-				.collect()
-				.await;
-
-			full_user_deactivate(self.services, &user_id, &all_joined_rooms)
-				.boxed()
-				.await?;
-		}
 
 		self.write_str(&format!("User {user_id} has been deactivated"))
 			.await
@@ -252,7 +227,7 @@ impl crate::Context<'_> {
 		Ok(())
 	}
 
-	pub(super) async fn deactivate_all(&self, no_leave_rooms: bool, force: bool) -> Result {
+	pub(super) async fn deactivate_all(&self, force: bool) -> Result {
 		if self.body.len() < 2
 			|| !self.body[0].trim().starts_with("```")
 			|| self.body.last().unwrap_or(&"").trim() != "```"
@@ -323,23 +298,6 @@ impl crate::Context<'_> {
 				},
 				| Ok(()) => {
 					deactivation_count = deactivation_count.saturating_add(1);
-					if !no_leave_rooms {
-						info!(
-							"Forcing user {user_id} to leave all rooms apart of deactivate-all"
-						);
-						let all_joined_rooms: Vec<OwnedRoomId> = self
-							.services
-							.rooms
-							.state_cache
-							.rooms_joined(&user_id)
-							.map(Into::into)
-							.collect()
-							.await;
-
-						full_user_deactivate(self.services, &user_id, &all_joined_rooms)
-							.boxed()
-							.await?;
-					}
 				},
 			}
 		}
@@ -416,7 +374,13 @@ impl crate::Context<'_> {
 			.state_cache
 			.rooms_invited(&user_id)
 			.filter_map(async |(room_id, _)| {
-				match leave_room(self.services, &user_id, &room_id, None).await {
+				match self
+					.services
+					.rooms
+					.membership
+					.leave_room(&user_id, &room_id, None)
+					.await
+				{
 					| Err(ref e) => {
 						warn!(%user_id, "Failed to leave {room_id}: {e}");
 						Some(())
@@ -496,6 +460,8 @@ impl crate::Context<'_> {
 			.resolve_with_servers(&room_id, None)
 			.await?;
 
+		let servers = HashSet::from_iter(servers);
+
 		if !self
 			.services
 			.rooms
@@ -563,10 +529,15 @@ impl crate::Context<'_> {
 				.services
 				.rooms
 				.membership
-				.join_room(&user_id, &room_id, Some(String::from(BULK_JOIN_REASON)), &servers)
+				.join_room(
+					&user_id,
+					&room_id,
+					Some(String::from(BULK_JOIN_REASON)),
+					servers.clone(),
+				)
 				.await
 			{
-				| Ok(_res) => {
+				| Ok(()) => {
 					successful_joins = successful_joins.saturating_add(1);
 				},
 				| Err(e) => {
@@ -610,6 +581,8 @@ impl crate::Context<'_> {
 			.resolve_with_servers(&room_id, None)
 			.await?;
 
+		let servers = HashSet::from_iter(servers);
+
 		if !self
 			.services
 			.rooms
@@ -645,10 +618,15 @@ impl crate::Context<'_> {
 				.services
 				.rooms
 				.membership
-				.join_room(user_id, &room_id, Some(String::from(BULK_JOIN_REASON)), &servers)
+				.join_room(
+					user_id,
+					&room_id,
+					Some(String::from(BULK_JOIN_REASON)),
+					servers.clone(),
+				)
 				.await
 			{
-				| Ok(_res) => {
+				| Ok(()) => {
 					successful_joins = successful_joins.saturating_add(1);
 				},
 				| Err(e) => {
@@ -667,22 +645,24 @@ impl crate::Context<'_> {
 		.await
 	}
 
-	pub(super) async fn force_join_room(
+	pub(super) async fn join_room(
 		&self,
 		user_id: String,
 		room_id: OwnedRoomOrAliasId,
 		via: Option<String>,
 	) -> Result {
 		let user_id = parse_local_user_id(self.services, &user_id)?;
-		let (room_id, mut servers) = self
+		let (room_id, servers) = self
 			.services
 			.rooms
 			.alias
 			.resolve_with_servers(&room_id, None)
 			.await?;
+
+		let mut servers = HashSet::from_iter(servers);
+
 		if let Some(via) = via.map(ServerName::parse).transpose()? {
-			servers.retain(|n| *n != via);
-			servers.insert(0, via);
+			servers.insert(via);
 		}
 
 		assert!(
@@ -692,14 +672,14 @@ impl crate::Context<'_> {
 		self.services
 			.rooms
 			.membership
-			.join_room(&user_id, &room_id, None, &servers)
+			.join_room(&user_id, &room_id, None, servers)
 			.await?;
 
 		self.write_str(&format!("{user_id} has been joined to {room_id}."))
 			.await
 	}
 
-	pub(super) async fn force_leave_room(
+	pub(super) async fn leave_room(
 		&self,
 		user_id: String,
 		room_id: OwnedRoomOrAliasId,
@@ -707,23 +687,10 @@ impl crate::Context<'_> {
 		let user_id = parse_local_user_id(self.services, &user_id)?;
 		let room_id = self.services.rooms.alias.resolve(&room_id).await?;
 
-		assert!(
-			self.services.globals.user_is_local(&user_id),
-			"Parsed user_id must be a local user"
-		);
-
-		if !self
-			.services
+		self.services
 			.rooms
-			.state_cache
-			.is_joined(&user_id, &room_id)
-			.await
-		{
-			return Err!("{user_id} is not joined in the room");
-		}
-
-		leave_room(self.services, &user_id, &room_id, None)
-			.boxed()
+			.membership
+			.leave_room(&user_id, &room_id, None)
 			.await?;
 
 		self.write_str(&format!("{user_id} has left {room_id}."))
@@ -809,27 +776,12 @@ impl crate::Context<'_> {
 	) -> Result {
 		let user_id = parse_active_local_user_id(self.services, &user_id).await?;
 
-		let mut tags_event = self
-			.services
-			.account_data
-			.get_room(&room_id, &user_id, RoomAccountDataEventType::Tag)
-			.await
-			.unwrap_or_else(|_| TagEvent::new(TagEventContent::new(BTreeMap::new())));
-
-		tags_event
-			.content
-			.tags
-			.insert(tag.clone().into(), TagInfo::new());
-
 		self.services
 			.account_data
-			.update(
-				Some(&room_id),
-				&user_id,
-				RoomAccountDataEventType::Tag,
-				&serde_json::to_value(tags_event).expect("to json value always works"),
-			)
-			.await?;
+			.update_room_tags(&user_id, &room_id, |tags| {
+				tags.insert(tag.clone().into(), TagInfo::new());
+			})
+			.await;
 
 		self.write_str(&format!(
 			"Successfully updated room account data for {user_id} and room {room_id} with tag \
@@ -846,24 +798,12 @@ impl crate::Context<'_> {
 	) -> Result {
 		let user_id = parse_active_local_user_id(self.services, &user_id).await?;
 
-		let mut tags_event = self
-			.services
-			.account_data
-			.get_room(&room_id, &user_id, RoomAccountDataEventType::Tag)
-			.await
-			.unwrap_or_else(|_| TagEvent::new(TagEventContent::new(BTreeMap::new())));
-
-		tags_event.content.tags.remove(&tag.clone().into());
-
 		self.services
 			.account_data
-			.update(
-				Some(&room_id),
-				&user_id,
-				RoomAccountDataEventType::Tag,
-				&serde_json::to_value(tags_event).expect("to json value always works"),
-			)
-			.await?;
+			.update_room_tags(&user_id, &room_id, |tags| {
+				tags.remove(&tag.clone().into());
+			})
+			.await;
 
 		self.write_str(&format!(
 			"Successfully updated room account data for {user_id} and room {room_id}, deleting \
@@ -875,15 +815,13 @@ impl crate::Context<'_> {
 	pub(super) async fn get_room_tags(&self, user_id: String, room_id: OwnedRoomId) -> Result {
 		let user_id = parse_active_local_user_id(self.services, &user_id).await?;
 
-		let tags_event = self
+		let tags = self
 			.services
 			.account_data
-			.get_room(&room_id, &user_id, RoomAccountDataEventType::Tag)
-			.await
-			.unwrap_or_else(|_| TagEvent::new(TagEventContent::new(BTreeMap::new())));
+			.get_room_tags(&user_id, &room_id)
+			.await;
 
-		self.write_str(&format!("```\n{:#?}\n```", tags_event.content.tags))
-			.await
+		self.write_str(&format!("```\n{tags:#?}\n```")).await
 	}
 
 	pub(super) async fn redact_event(&self, event_id: OwnedEventId) -> Result {
@@ -941,46 +879,6 @@ impl crate::Context<'_> {
 			"Successfully redacted event. Redaction event ID: {redaction_event_id}"
 		))
 		.await
-	}
-
-	pub(super) async fn force_leave_remote_room(
-		&self,
-		user_id: String,
-		room_id: OwnedRoomOrAliasId,
-		via: Option<String>,
-	) -> Result {
-		let user_id = parse_local_user_id(self.services, &user_id)?;
-		let (room_id, vias_raw) = self
-			.services
-			.rooms
-			.alias
-			.resolve_with_servers(
-				&room_id,
-				if let Some(v) = via.clone() {
-					Some(vec![ServerName::parse(v)?])
-				} else {
-					None
-				},
-			)
-			.await?;
-
-		assert!(
-			self.services.globals.user_is_local(&user_id),
-			"Parsed user_id must be a local user"
-		);
-		let mut vias: HashSet<OwnedServerName> = HashSet::new();
-		if let Some(via) = via {
-			vias.insert(ServerName::parse(via)?);
-		}
-		for server in vias_raw {
-			vias.insert(server);
-		}
-		remote_leave_room(self.services, &user_id, &room_id, None, vias)
-			.boxed()
-			.await?;
-
-		self.write_str(&format!("{user_id} successfully left {room_id} via remote server."))
-			.await
 	}
 
 	pub(super) async fn lock(&self, user_id: String) -> Result {
@@ -1165,7 +1063,8 @@ impl crate::Context<'_> {
 	pub(super) async fn reset_push_rules(&self, user_id: String) -> Result {
 		let user_id = parse_active_local_user_id(self.services, &user_id).await?;
 
-		recreate_push_rules_and_return(self.services, &user_id).await?;
+		self.services.pusher.reset_push_rules(&user_id).await;
+
 		self.write_str("Reset user's push rules to the server default.")
 			.await
 	}

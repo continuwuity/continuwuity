@@ -1,19 +1,15 @@
 use axum::extract::State;
 use conduwuit::{Err, Error, Result, info, matrix::pdu::PartialPdu, utils};
 use ruma::{
-	OwnedUserId,
 	api::{
 		error::{ErrorKind, IncompatibleRoomVersionErrorData},
 		federation::membership::prepare_join_event,
 	},
 	assign,
-	events::room::{
-		join_rules::JoinRule,
-		member::{MembershipState, RoomMemberEventContent},
-	},
+	events::room::member::{MembershipState, RoomMemberEventContent},
 };
 use serde_json::value::to_raw_value;
-use service::rooms::membership::{JoinConditionEntity, JoinConditionResult};
+use service::rooms::membership::LocalJoinAuth;
 
 use crate::Ruma;
 
@@ -50,14 +46,19 @@ pub(crate) async fn create_join_event_template_route(
 		.acl_check(&body.identity, &body.room_id)
 		.await?;
 
-	let room_version = services.rooms.state.get_room_version(&body.room_id).await?;
-	let room_version_rules = room_version.rules().unwrap();
+	let room_version = services
+		.rooms
+		.state
+		.get_room_version(&body.room_id)
+		.await
+		.expect("room version should be known");
+
 	if !body.ver.contains(&room_version) {
 		return Err(Error::BadRequest(
 			ErrorKind::IncompatibleRoomVersion(IncompatibleRoomVersionErrorData::new(
 				room_version,
 			)),
-			"Room version not supported.",
+			"This room's version is not supported by your server.",
 		));
 	}
 
@@ -65,79 +66,30 @@ pub(crate) async fn create_join_event_template_route(
 
 	let current_membership = services
 		.rooms
-		.state_accessor
-		.get_member(&body.room_id, &body.user_id)
+		.state_cache
+		.user_membership(&body.user_id, &body.room_id)
 		.await
-		.ok()
-		.map_or(MembershipState::Leave, |content| content.membership);
+		.unwrap_or(MembershipState::Leave);
 
-	let join_authorized_via_users_server: Option<OwnedUserId> = {
-		if matches!(
-			current_membership,
-			MembershipState::Join | MembershipState::Invite | MembershipState::Knock
-		) {
-			// User is already joined, invited, or knocked, and consequently
-			// does not need an authorising user
-			None
-		} else if !room_version_rules.authorization.restricted_join_rule {
-			// Room version does not support restricted join rules
-			None
-		} else {
-			let join_rules = services
-				.rooms
-				.state_accessor
-				.get_join_rules(&body.room_id)
-				.await;
-
-			if let JoinRule::Restricted(conditions) | JoinRule::KnockRestricted(conditions) =
-				join_rules
-			{
-				match services
-					.rooms
-					.membership
-					.evaluate_join_conditions(
-						&body.room_id,
-						JoinConditionEntity::User(&body.user_id),
-						&conditions,
-					)
-					.await
-				{
-					| JoinConditionResult::Satisfied => {
-						// Try to find an authorizing user
-						services
-							.rooms
-							.membership
-							.select_authorizing_user(&body.room_id, &body.user_id, &state_lock)
-							.await
-							.map(Some)?
-					},
-					| JoinConditionResult::Unsatisfied => {
-						return Err!(Request(Forbidden(
-							"You do not satisfy this room's join conditions."
-						)));
-					},
-					| JoinConditionResult::UnableToAuthorizeJoin => {
-						return Err!(Request(UnableToAuthorizeJoin(
-							"This server cannot check this room's join conditions."
-						)));
-					},
-				}
-			} else {
-				None
-			}
-		}
+	let auth_user = match services
+		.rooms
+		.membership
+		.can_authorize_join(&body.user_id, &body.room_id, &current_membership, &state_lock)
+		.await?
+	{
+		| LocalJoinAuth::Authorized(auth_user) => auth_user,
+		| LocalJoinAuth::UnableToAuthorizeJoin => {
+			return Err!(Request(UnableToAuthorizeJoin(
+				"This server cannot check this room's join conditions."
+			)));
+		},
+		| LocalJoinAuth::UnableToGrantJoin => {
+			return Err!(Request(UnableToGrantJoin(
+				"You satisfy this room's join conditions, but this server cannot grant your \
+				 join request. Try another server."
+			)));
+		},
 	};
-
-	if services.antispam.check_all_joins() {
-		if services
-			.antispam
-			.meowlnir_accept_make_join(body.room_id.clone(), body.user_id.clone())
-			.await
-			!= JoinConditionResult::Satisfied
-		{
-			return Err!(Request(Forbidden("Antispam rejected join request.")));
-		}
-	}
 
 	let (pdu, _) = services
 		.rooms
@@ -146,7 +98,7 @@ pub(crate) async fn create_join_event_template_route(
 			PartialPdu::state(
 				body.user_id.to_string(),
 				&assign!(RoomMemberEventContent::new(MembershipState::Join), {
-					join_authorized_via_users_server,
+					join_authorized_via_users_server: auth_user,
 				}),
 			),
 			&body.user_id,

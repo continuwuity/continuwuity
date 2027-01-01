@@ -10,7 +10,7 @@ allow_device_name_federation = true
 allow_public_room_directory_over_federation = true
 allow_registration = true
 database_path = "/database"
-log = "trace,h2=debug,hyper=debug,conduwuit_database=warn,conduwuit_service::manager=info,conduwuit_api::router=error,conduwuit_router=error,tower_http=error"
+log = "trace,h2=warn,hyper=warn,hickory_resolver=warn,hickory_net=warn,hickory_proto=warn,resolvematrix=warn,conduwuit_database=warn,conduwuit_service::federation::execute=info,conduwuit_service::manager=info,conduwuit_api::router=error,conduwuit_router=error,tower_http=error"
 port = [8008, 8448]
 trusted_servers = []
 only_query_trusted_key_servers = false
@@ -45,6 +45,7 @@ sender_timeout = 300
 sender_idle_timeout = 300
 sender_retry_backoff_limit = 300
 force_disable_first_run_mode = true
+accepted_ip_sources = ["direct"]
 
 [global.tls]
 dual_protocol = true
