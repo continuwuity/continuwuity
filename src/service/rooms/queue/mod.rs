@@ -12,8 +12,8 @@ use std::{
 
 use async_trait::async_trait;
 use conduwuit::{
-	Error, Result, Server, SyncMutex, debug, debug_info, err, error, info,
-	utils::millis_since_unix_epoch, warn,
+	Error, Result, Server, debug, debug_info, err, error, info, utils::millis_since_unix_epoch,
+	warn,
 };
 use futures::StreamExt;
 use opentelemetry::KeyValue;
@@ -24,25 +24,26 @@ use ruma::{
 use serde::{Deserialize, Serialize};
 use tokio::{
 	sync::{
-		Notify, mpsc,
-		mpsc::{Sender, UnboundedReceiver, UnboundedSender},
+		Mutex, Notify, mpsc,
+		mpsc::{Receiver, Sender},
 	},
 	task::JoinSet,
 };
 
 use crate::{
-	rooms,
+	config, rooms,
 	service::{Args, Dep},
 };
 
 pub struct Services {
+	config: Dep<config::Service>,
 	event_handler: Dep<rooms::event_handler::Service>,
 	server: Arc<Server>,
 }
 
 pub struct Service {
 	data: data::Data,
-	queues: SyncMutex<HashMap<OwnedRoomId, UnboundedSender<(u64, QueueJob)>>>,
+	queues: Mutex<HashMap<OwnedRoomId, Sender<(u64, QueueJob)>>>,
 	roomworker_backpressure: AtomicU64,
 	roomworker_active_workers: AtomicU64,
 	roomworker_persistent_backlog: AtomicU64,
@@ -60,7 +61,7 @@ impl crate::Service for Service {
 	{
 		Ok(Arc::new(Self {
 			data: data::Data::new(&args),
-			queues: SyncMutex::new(HashMap::new()),
+			queues: Mutex::new(HashMap::new()),
 			roomworker_backpressure: AtomicU64::new(0),
 			roomworker_active_workers: AtomicU64::new(0),
 			roomworker_persistent_backlog: AtomicU64::new(0),
@@ -68,6 +69,7 @@ impl crate::Service for Service {
 			shutdown: Notify::new(),
 			send: OnceLock::new(),
 			services: Services {
+				config: args.depend("config"),
 				event_handler: args.depend("rooms::event_handler"),
 				server: args.server.clone(),
 			},
@@ -78,13 +80,13 @@ impl crate::Service for Service {
 	/// and dispatches them to room-specific workers, spawning them if
 	/// necessary, and ultimately controlling their lifecycle.
 	async fn worker(self: Arc<Self>) -> Result<()> {
-		let (send, recv) = mpsc::channel(5);
+		let (send, recv) = mpsc::channel(self.services.config.max_room_worker_backpressure);
 		self.send
 			.set(send)
 			.expect("send channel cannot already be set during worker init");
 		let mut recv = tokio_stream::wrappers::ReceiverStream::new(recv);
 		let mut handles = JoinSet::new();
-		let (yielder, mut yielding) = mpsc::channel(5);
+		let (yielder, mut yielding) = mpsc::channel(100);
 
 		let latest_job_id = self.data.current_job_id().await;
 		let backlog_count = self.data.txn_jobid_job.count().await;
@@ -112,7 +114,7 @@ impl crate::Service for Service {
 				},
 				room_id = yielding.recv() => {
 					if let Some(room_id) = room_id {
-						self.queues.lock().remove(&room_id);
+						self.queues.lock().await.remove(&room_id);
 						self.decrement_active_workers();
 						continue 'a;
 					}
@@ -126,12 +128,13 @@ impl crate::Service for Service {
 				break 'a;
 			};
 
-			let mut queues = self.queues.lock();
+			let mut queues = self.queues.lock().await;
 			match queues.entry(job.room_id.clone()) {
 				| Entry::Occupied(entry) => {
 					entry
 						.get()
 						.send((job_id, job))
+						.await
 						.inspect_err(|e| {
 							error!(error=?e, %job_id, "failed to send job to existing room worker");
 							self.services
@@ -146,9 +149,11 @@ impl crate::Service for Service {
 				},
 				| Entry::Vacant(entry) => {
 					let room_id = entry.key().to_owned();
-					let (sender, receiver) = mpsc::unbounded_channel();
+					let (sender, receiver) =
+						mpsc::channel(self.services.config.max_room_worker_backpressure);
 					sender
 						.send((job_id, job))
+						.await
 						.inspect_err(|e| {
 							error!(error=?e, %job_id, "failed to send job to new room worker?");
 							self.services
@@ -255,7 +260,7 @@ impl Service {
 	async fn room_worker(
 		self: Arc<Self>,
 		room_id: OwnedRoomId,
-		mut channel: UnboundedReceiver<(u64, QueueJob)>,
+		mut channel: Receiver<(u64, QueueJob)>,
 		yielder: Sender<OwnedRoomId>,
 	) {
 		debug!("Room worker starting up");

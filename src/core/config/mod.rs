@@ -908,6 +908,16 @@ pub struct Config {
 	#[serde(default = "true_fn")]
 	pub allow_federation: bool,
 
+	/// Controls the maximum number of backlogged event jobs that a single room
+	/// worker can have at any given time. You should only change this if you
+	/// know your queue is a problem.
+	///
+	/// default: 1024
+	///
+	/// display: hidden
+	#[serde(default = "default_max_room_worker_backpressure")]
+	pub max_room_worker_backpressure: usize,
+
 	/// Allows federation requests to be made to itself
 	///
 	/// This isn't intended and is very likely a bug if federation requests are
@@ -3518,6 +3528,8 @@ fn default_delayed_events_max_delay_ms() -> u64 { 7 * 24 * 60 * 60 * 1000 }
 fn default_delayed_events_max_scheduled() -> u64 { 100 }
 
 fn default_additional_scopes() -> Vec<Scope> { vec![Scope::new("profile".to_owned())] }
+
+fn default_max_room_worker_backpressure() -> usize { 1024 }
 
 // NOTE: This must be declared *after* every config struct in this file. The
 // example config generator writes sections in macro expansion order, and the
