@@ -49,16 +49,14 @@ impl super::Service {
 				|e| debug_warn!(elapsed=?start.elapsed(), "Fetching state for event failed: {e}"),
 			) {
 			| Ok(resp) => Ok(resp),
-			| Err(e) =>
-				if e.is_not_found() {
-					self.fetch_state_ids_from_backfill_servers(
-						event_id.to_owned(),
-						room_id.to_owned(),
-					)
-					.await
-				} else {
-					Err(e)
-				},
+			| Err(e) => self
+				.fetch_state_ids_from_backfill_servers(
+					origin,
+					event_id.to_owned(),
+					room_id.to_owned(),
+				)
+				.await
+				.or(Err(e)),
 		}?;
 
 		debug!(elapsed=?start.elapsed(), events = res.pdu_ids.len(), "Fetching state events");
@@ -258,14 +256,16 @@ impl super::Service {
 
 	async fn fetch_state_ids_from_backfill_servers(
 		&self,
+		origin: &ServerName,
 		event_id: OwnedEventId,
 		room_id: OwnedRoomId,
 	) -> Result<get_room_state_ids::v1::Response> {
-		let candidates = self
+		let mut candidates = self
 			.services
 			.timeline
 			.candidate_backfill_servers(&room_id)
 			.await;
+		candidates.remove(origin);
 		if candidates.is_empty() {
 			return Err!(Request(NotFound(
 				"Cannot ask any other servers for the state at this event"
