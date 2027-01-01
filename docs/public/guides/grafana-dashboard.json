@@ -5071,7 +5071,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(rate(tokio_worker_busy_duration_milliseconds_total{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval])) / sum(continuwuity_tokio_workers{service_name=\"continuwuity\",${instance_label}=~\"$instance\"})",
+          "expr": "sum(rate(tokio_worker_busy_duration_milliseconds_total{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}[$__rate_interval])) / sum(continuwuity_tokio_workers{service_name=\"continuwuity\",${instance_label}=~\"$instance\"}) / 1000",
           "legendFormat": "busy",
           "range": true,
           "refId": "A"
