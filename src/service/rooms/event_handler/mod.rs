@@ -23,7 +23,7 @@ pub use fetch_and_handle_outliers::{
 };
 use http::StatusCode;
 use ruma::{
-	EventId, OwnedEventId, OwnedRoomId, OwnedServerName,
+	EventId, OwnedEventId, OwnedRoomId, OwnedServerName, RoomId,
 	api::error::{ErrorKind, LimitExceededErrorData, RetryAfter},
 	events::room::create::RoomCreateEventContent,
 	room_version_rules::RoomVersionRules,
@@ -39,7 +39,7 @@ pub struct Service {
 	pub mutex_federation: RoomMutexMap,
 	pub federation_handletime: SyncRwLock<HandleTimeMap>,
 	pub extremity_squashers: SyncRwLock<HashMap<OwnedRoomId, mpsc::Sender<(usize, bool)>>>,
-	failed_pdu_pulls: SyncRwLock<HashMap<OwnedEventId, FailedPDUPull>>,
+	failed_pdu_pulls: SyncRwLock<HashMap<OwnedRoomId, HashMap<OwnedEventId, FailedPDUPull>>>,
 	joining_rooms: SyncRwLock<HashMap<OwnedRoomId, mpsc::Sender<PendingJoinPdu>>>,
 	services: Services,
 	server_shutdown: Notify,
@@ -139,9 +139,15 @@ impl Service {
 	/// pull attempt.
 	///
 	/// If the event is not being backed off from, `Ok(())` is returned.
-	pub(super) fn ensure_can_pull_event(&self, event_id: &EventId) -> Result<()> {
+	pub(super) fn ensure_can_pull_event(
+		&self,
+		room_id: &RoomId,
+		event_id: &EventId,
+	) -> Result<()> {
 		let map = self.failed_pdu_pulls.read();
-		let Some((retry_count, last_retry)) = map.get(event_id) else {
+		let Some((retry_count, last_retry)) =
+			map.get(room_id).and_then(|room_map| room_map.get(event_id))
+		else {
 			return Ok(());
 		};
 		let next_retry = self
@@ -164,9 +170,11 @@ impl Service {
 
 	/// Marks a PDU as having a failed pull attempt, preventing it from being
 	/// immediately re-fetched without a short cooldown.
-	pub(super) fn hit_failed_pdu_pull(&self, event_id: OwnedEventId) {
+	pub(super) fn hit_failed_pdu_pull(&self, room_id: &RoomId, event_id: OwnedEventId) {
 		let mut map = self.failed_pdu_pulls.write();
-		map.entry(event_id)
+		map.entry(room_id.to_owned())
+			.or_default()
+			.entry(event_id)
 			.and_modify(|(retries, last_retry)| {
 				let next_retry = self.services.server.config.sender_retry_backoff(*retries);
 				if next_retry > last_retry.elapsed() {
@@ -183,12 +191,17 @@ impl Service {
 
 	/// Removes a PDU from the failed pulls map, allowing it to be re-fetched in
 	/// future if needed.
-	pub(super) fn clear_failed_pdu(&self, event_id: &EventId) {
+	pub(super) fn clear_failed_pdu(&self, room_id: &RoomId, event_id: &EventId) {
 		// NOTE: this is a bit pointless since we're unlikely to try pulling an
 		// event again if we fetch it successfully, but it doesn't hurt to
 		// have to prevent the map growing indefinitely.
 		let mut map = self.failed_pdu_pulls.write();
-		map.remove(event_id);
+		if let Some(room_map) = map.get_mut(room_id) {
+			room_map.remove(event_id);
+			if room_map.is_empty() {
+				map.remove(room_id);
+			}
+		}
 	}
 }
 

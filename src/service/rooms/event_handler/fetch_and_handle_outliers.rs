@@ -535,14 +535,15 @@ impl super::Service {
 
 				// Are we allowed to try to pull this event? If not, propagate
 				// the error.
-				self.ensure_can_pull_event(&target_id).inspect_err(|e| {
-					debug_warn!(
-						error=?e,
-						%apex_event_id,
-						auth_event_id=%target_id,
-						"Failed to fetch missing auth event over federation"
-					);
-				})?;
+				self.ensure_can_pull_event(room_id, &target_id)
+					.inspect_err(|e| {
+						debug_warn!(
+							error=?e,
+							%apex_event_id,
+							auth_event_id=%target_id,
+							"Failed to fetch missing auth event over federation"
+						);
+					})?;
 				debug!(elapsed=?start.elapsed(), "Fetching {target_id} over federation");
 				let value = match self
 					.fetch_event_vias(
@@ -554,7 +555,7 @@ impl super::Service {
 					.await
 				{
 					| Ok((_, value)) => {
-						self.clear_failed_pdu(&target_id);
+						self.clear_failed_pdu(room_id, &target_id);
 						value
 					},
 					| Err(e) => {
@@ -562,7 +563,7 @@ impl super::Service {
 						// Back off on the event, and fail the fetch attempt
 						// (since even one missing auth event makes the entire
 						// call unusable).
-						self.hit_failed_pdu_pull(target_id.clone());
+						self.hit_failed_pdu_pull(room_id, target_id.clone());
 						// TODO(nex): We should still persist the events we
 						// already fetched to avoid another event being received
 						// and immediately triggering the same walk we're
@@ -623,7 +624,7 @@ impl super::Service {
 								?e,
 								"event {target_id} is malformed (bad auth_events), skipping"
 							);
-							self.hit_failed_pdu_pull(target_id.clone());
+							self.hit_failed_pdu_pull(room_id, target_id.clone());
 							unusable_events.insert(target_id);
 							continue;
 						},
@@ -718,7 +719,7 @@ impl super::Service {
 			if discovered_events.contains_key(&next_id) {
 				continue;
 			}
-			if let Err(e) = self.ensure_can_pull_event(&next_id) {
+			if let Err(e) = self.ensure_can_pull_event(room_id, &next_id) {
 				debug_warn!(error=?e, "Not attempting to pull missing prev event");
 				continue;
 			}
@@ -732,7 +733,7 @@ impl super::Service {
 				.await
 			{
 				| Ok((_, data)) => {
-					self.clear_failed_pdu(&next_id);
+					self.clear_failed_pdu(room_id, &next_id);
 					data
 				},
 				| Err(e) => {
@@ -740,7 +741,7 @@ impl super::Service {
 					// we're missing some prevs, since we will fall back to
 					// other behaviours for resolving things like state. As
 					// such, we can just continue as before.
-					self.hit_failed_pdu_pull(next_id.clone());
+					self.hit_failed_pdu_pull(room_id, next_id.clone());
 					warn!("Failed to fetch prev event {next_id} from any candidate: {e}");
 					continue;
 				},

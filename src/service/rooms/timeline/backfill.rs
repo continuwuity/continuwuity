@@ -122,7 +122,7 @@ impl super::Service {
 
 		self.services
 			.event_handler
-			.ensure_can_pull_event(event_id)
+			.ensure_can_pull_event(room_id, event_id)
 			.inspect_err(|e| {
 				debug_warn!(%event_id, error=?e, "Not attempting to fetch remote PDU");
 			})?;
@@ -156,7 +156,7 @@ impl super::Service {
 						.inspect_err(|_| {
 							self.services
 								.event_handler
-								.hit_failed_pdu_pull(event_id.to_owned());
+								.hit_failed_pdu_pull(room_id, event_id.to_owned());
 						})?;
 					debug!("Successfully backfilled {event_id} from {backfill_server}");
 					Some(self.get_pdu(event_id).await)
@@ -168,14 +168,16 @@ impl super::Service {
 			};
 			if let Some(pdu) = pdu {
 				debug!("Fetched {event_id} from {backfill_server}");
-				self.services.event_handler.clear_failed_pdu(event_id);
+				self.services
+					.event_handler
+					.clear_failed_pdu(room_id, event_id);
 				return pdu;
 			}
 		}
 
 		self.services
 			.event_handler
-			.hit_failed_pdu_pull(event_id.to_owned());
+			.hit_failed_pdu_pull(room_id, event_id.to_owned());
 		Err!("No servers could be used to fetch {} in {}.", room_id, event_id)
 	}
 
