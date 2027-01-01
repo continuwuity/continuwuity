@@ -8,7 +8,8 @@ use std::{
 
 use async_trait::async_trait;
 use conduwuit::{
-	Error, Result, Server, SyncMutex, debug, err, error, info, utils::millis_since_unix_epoch,
+	Error, Result, Server, SyncMutex, debug, debug_info, err, error, info,
+	utils::millis_since_unix_epoch, warn,
 };
 use futures::StreamExt;
 use opentelemetry::KeyValue;
@@ -77,24 +78,27 @@ impl crate::Service for Service {
 		let backlog = std::pin::pin!(self.data.stream_all_pending_jobs());
 		let mut combined_recv = backlog.chain(&mut recv);
 
-		loop {
+		'a: loop {
 			let Some((job_id, job)) = tokio::select! (
 				() = self.shutdown.notified() => {
 					info!("Shutting down");
-					yielding.close();
 					recv.close();
-					break;
+					yielding.close();
+					break 'a;
 				},
 				room_id = yielding.recv() => {
 					if let Some(room_id) = room_id {
 						self.queues.lock().remove(&room_id);
+						continue 'a;
 					}
-					continue;
+					// None values mean `yielding` has been closed,
+					// which means the worker is shutting down.
+					break 'a;
 				},
 				job = combined_recv.next() => job,
 			) else {
-				debug!("Room queue worker channel closed without shutdown?");
-				break;
+				warn!("Room queue worker channel closed without shutdown?");
+				break 'a;
 			};
 
 			let mut queues = self.queues.lock();
@@ -135,7 +139,7 @@ impl crate::Service for Service {
 		while let Some(ret) = handles.join_next_with_id().await {
 			match ret {
 				| Ok((id, ())) => {
-					debug!(?id, "room queue worker finished");
+					debug_info!(?id, "room queue worker finished");
 				},
 				| Err(error) => {
 					error!(id = ?error.id(), ?error, "room queue worker failed");
@@ -186,7 +190,7 @@ impl Service {
 				job = channel.recv() => job
 			};
 			let Some((job_id, job)) = job else {
-				debug!("Room worker channel closed without shutdown?");
+				warn!("Room worker channel closed without shutdown?");
 				break;
 			};
 			debug!(
