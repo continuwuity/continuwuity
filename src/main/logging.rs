@@ -43,10 +43,11 @@ pub(crate) fn init(
 
 	let cap_state = Arc::new(capture::State::new());
 	let cap_layer = capture::Layer::new(&cap_state);
+	let cap_filter = capture::LayerFilter::new(&cap_state);
 
 	let subscriber = Registry::default()
 		.with(console_layer.with_filter(console_reload_filter))
-		.with(cap_layer);
+		.with(cap_layer.with_filter(cap_filter));
 
 	// If journald logging is enabled on Unix platforms, create a separate
 	// subscriber for it

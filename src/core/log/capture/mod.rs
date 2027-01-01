@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 pub use data::Data;
 use guard::Guard;
-pub use layer::{Layer, Value};
+pub use layer::{Layer, LayerFilter, Value};
 pub use state::State;
 pub use util::*;
 
