@@ -74,6 +74,9 @@ impl crate::Service for Service {
 		}))
 	}
 
+	/// Coordination worker for the room queue that handles incoming queue jobs
+	/// and dispatches them to room-specific workers, spawning them if
+	/// necessary, and ultimately controlling their lifecycle.
 	async fn worker(self: Arc<Self>) -> Result<()> {
 		let (send, recv) = mpsc::channel(5);
 		self.send
@@ -193,6 +196,8 @@ impl crate::Service for Service {
 		Ok(())
 	}
 
+	/// Stops the service, shutting down all room workers immediately, and
+	/// resetting metrics back to zero.
 	fn interrupt(&self) {
 		self.shutdown.notify_waiters();
 		self.roomworker_backpressure.store(0, Ordering::Relaxed);
@@ -213,6 +218,10 @@ impl crate::Service for Service {
 }
 
 impl Service {
+	/// Creates a new job and sends it to the queue worker for processing.
+	/// An error is returned if the job cannot be checkpointed into the database
+	/// or if sending to the queue worker fails (which can happen during
+	/// shutdown).
 	pub async fn new_job(&self, mut job: QueueJob) -> Result<()> {
 		job.queued_at_ms = millis_since_unix_epoch();
 		let job_id = self.data.save_job(&job).await?;
@@ -239,6 +248,9 @@ impl Service {
 			})
 	}
 
+	/// Per-room worker that handles incoming jobs for a specific room, which
+	/// handles incoming jobs on a channel, and shuts down after 5 minutes of
+	/// inactivity or when the service is shutting down.
 	#[tracing::instrument(skip(self,channel,yielder), fields(%room_id))]
 	async fn room_worker(
 		self: Arc<Self>,
@@ -357,6 +369,7 @@ impl Service {
 	}
 }
 
+/// Represents the data necessary to handle an incoming PDU.
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct QueueJob {
 	pub origin: OwnedServerName,
