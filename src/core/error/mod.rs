@@ -14,9 +14,7 @@ use crate::Error::BadRequest;
 #[derive(thiserror::Error)]
 pub enum Error {
 	#[error("PANIC!")]
-	PanicAny(Box<dyn Any + Send>),
-	#[error("PANIC! {0}")]
-	Panic(&'static str, Box<dyn Any + Send + 'static>),
+	Panic(Box<dyn Any + Send>),
 
 	// std
 	#[error(transparent)]
@@ -164,6 +162,15 @@ impl Error {
 			| Self::Federation(origin, error) => format!("Answer from {origin}: {error}"),
 			| Self::Ruma(error) => response::ruma_error_message(error),
 			| Self::Request(_, message, _) => message.clone().into_owned(),
+			| Self::Panic(payload) => {
+				if let Some(message) = payload.downcast_ref::<&'static str>() {
+					message.to_string()
+				} else if let Some(message) = payload.downcast_ref::<String>() {
+					message.clone()
+				} else {
+					String::from("PANIC! (could not extract panic message from payload)")
+				}
+			},
 			| _ => format!("{self}"),
 		}
 	}
