@@ -16,7 +16,6 @@ use conduwuit::{
 	warn,
 };
 use futures::{StreamExt, future::select_ok};
-use itertools::Itertools;
 use ruma::{
 	CanonicalJsonObject, CanonicalJsonValue, EventId, MilliSecondsSinceUnixEpoch, OwnedEventId,
 	OwnedServerName, RoomId, ServerName, UInt,
@@ -30,6 +29,13 @@ use super::get_room_version_rules;
 use crate::rooms::event_handler::parse_incoming_pdu::expect_event_id_array;
 
 pub const GET_MISSING_EVENTS_MAX_BATCH_SIZE: usize = 50;
+
+fn is_unretryable_fetch_error(e: &conduwuit::Error) -> bool {
+	let status = e.status_code();
+	status.is_client_error()
+		&& status != http::StatusCode::REQUEST_TIMEOUT
+		&& status != http::StatusCode::TOO_MANY_REQUESTS
+}
 
 pub enum DagBuilderTree {
 	PrevEvents,
@@ -561,8 +567,8 @@ impl super::Service {
 					| Err(e) => {
 						// The remote server returned an error for this event.
 						// Back off on the event, and fail the fetch attempt
-						// (since even one missing auth event makes the entire
-						// call unusable).
+						// when the event is a non-apex auth event or the error
+						// is retryable.
 						self.hit_failed_pdu_pull(room_id, target_id.clone());
 						// TODO(nex): We should still persist the events we
 						// already fetched to avoid another event being received
@@ -578,12 +584,11 @@ impl super::Service {
 						// effectively drop state in the room.
 						//
 						// As a compromise, we only skip over this error if the
-						// missing event is in the apex events array. This way,
-						// missing auth events are inadmissible (can never be
-						// authenticated), but state that is later relied upon
-						// for auth will be fetched via the auth events call,
-						// effectively lazy-fetching it.
-						if !events.iter().contains(&target_id) {
+						// missing event is an apex event and failed with an
+						// unretryable error. This way, missing auth events are
+						// inadmissible (can never be authenticated), and
+						// transient failures do not drop state.
+						if target_id != *apex_event_id || !is_unretryable_fetch_error(&e) {
 							return Err!(Request(NotFound(warn!(
 								elapsed=?start.elapsed(),
 								%apex_event_id,
@@ -599,6 +604,7 @@ impl super::Service {
 							error=?e,
 							"failed to fetch missing auth event from any candidate, ignoring"
 						);
+						unusable_events.insert(target_id);
 						continue;
 					},
 				};
