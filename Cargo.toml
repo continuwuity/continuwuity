@@ -506,7 +506,7 @@ default-features = false
 features = ["use_std"]
 [workspace.dependencies.jemalloc_pprof]
 version = "0.9.0"
-features = ["symbolize"]
+features = []
 
 [workspace.dependencies.console-subscriber]
 version = "0.5"

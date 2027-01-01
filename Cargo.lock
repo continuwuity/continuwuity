@@ -4410,7 +4410,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "993a046bf1185ca9d883de83e61ae91576ffe3ffffe4cce7edc97b73246ead1d"
 dependencies = [
  "anyhow",
- "backtrace",
  "flate2",
  "num-traits",
  "paste",
