@@ -1,8 +1,12 @@
 mod data;
+mod metrics;
 
 use std::{
 	collections::{HashMap, hash_map::Entry},
-	sync::{Arc, OnceLock},
+	sync::{
+		Arc, OnceLock,
+		atomic::{AtomicU64, Ordering},
+	},
 	time::{Duration, Instant},
 };
 
@@ -39,6 +43,10 @@ pub struct Services {
 pub struct Service {
 	data: data::Data,
 	queues: SyncMutex<HashMap<OwnedRoomId, UnboundedSender<(u64, QueueJob)>>>,
+	roomworker_backpressure: AtomicU64,
+	roomworker_active_workers: AtomicU64,
+	roomworker_persistent_backlog: AtomicU64,
+	roomworker_inflight: AtomicU64,
 	send: OnceLock<Sender<(u64, QueueJob)>>,
 	shutdown: Notify,
 	services: Services,
@@ -53,6 +61,10 @@ impl crate::Service for Service {
 		Ok(Arc::new(Self {
 			data: data::Data::new(&args),
 			queues: SyncMutex::new(HashMap::new()),
+			roomworker_backpressure: AtomicU64::new(0),
+			roomworker_active_workers: AtomicU64::new(0),
+			roomworker_persistent_backlog: AtomicU64::new(0),
+			roomworker_inflight: AtomicU64::new(0),
 			shutdown: Notify::new(),
 			send: OnceLock::new(),
 			services: Services {
@@ -74,6 +86,15 @@ impl crate::Service for Service {
 		let latest_job_id = self.data.current_job_id().await;
 		let backlog_count = self.data.txn_jobid_job.count().await;
 		debug!(latest_job_id, backlog_count, "Starting room queue worker");
+		let backlog_count = u64::try_from(backlog_count).unwrap_or(u64::MAX);
+		self.roomworker_persistent_backlog
+			.store(backlog_count, Ordering::Relaxed);
+		self.services
+			.server
+			.metrics
+			.instruments
+			.roomworker_persistent_backlog
+			.record(backlog_count, &[]);
 
 		let backlog = std::pin::pin!(self.data.stream_all_pending_jobs());
 		let mut combined_recv = backlog.chain(&mut recv);
@@ -89,6 +110,7 @@ impl crate::Service for Service {
 				room_id = yielding.recv() => {
 					if let Some(room_id) = room_id {
 						self.queues.lock().remove(&room_id);
+						self.decrement_active_workers();
 						continue 'a;
 					}
 					// None values mean `yielding` has been closed,
@@ -107,26 +129,41 @@ impl crate::Service for Service {
 					entry
 						.get()
 						.send((job_id, job))
-						.inspect_err(
-							|e| error!(error=?e, %job_id, "failed to send job to existing room worker"),
-						)
-						.ok();
+						.inspect_err(|e| {
+							error!(error=?e, %job_id, "failed to send job to existing room worker");
+							self.services
+								.server
+								.metrics
+								.instruments
+								.roomworker_failures
+								.add(1, &[KeyValue::new("reason", "send")]);
+						})
+						.ok()
+						.inspect(|()| self.increment_backpressure());
 				},
 				| Entry::Vacant(entry) => {
 					let room_id = entry.key().to_owned();
 					let (sender, receiver) = mpsc::unbounded_channel();
 					sender
 						.send((job_id, job))
-						.inspect_err(
-							|e| error!(error=?e, %job_id, "failed to send job to new room worker?"),
-						)
-						.ok();
+						.inspect_err(|e| {
+							error!(error=?e, %job_id, "failed to send job to new room worker?");
+							self.services
+								.server
+								.metrics
+								.instruments
+								.roomworker_failures
+								.add(1, &[KeyValue::new("reason", "send")]);
+						})
+						.ok()
+						.inspect(|()| self.increment_backpressure());
 
 					handles.spawn_on(
 						Self::room_worker(self.clone(), room_id, receiver, yielder.clone()),
 						self.services.server.runtime(),
 					);
 					entry.insert(sender);
+					self.increment_active_workers();
 				},
 			}
 		}
@@ -143,6 +180,12 @@ impl crate::Service for Service {
 				},
 				| Err(error) => {
 					error!(id = ?error.id(), ?error, "room queue worker failed");
+					self.services
+						.server
+						.metrics
+						.instruments
+						.roomworker_failures
+						.add(1, &[KeyValue::new("reason", "task")]);
 				},
 			}
 		}
@@ -150,20 +193,50 @@ impl crate::Service for Service {
 		Ok(())
 	}
 
-	fn interrupt(&self) { self.shutdown.notify_waiters(); }
+	fn interrupt(&self) {
+		self.shutdown.notify_waiters();
+		self.roomworker_backpressure.store(0, Ordering::Relaxed);
+		self.roomworker_active_workers.store(0, Ordering::Relaxed);
+		self.roomworker_inflight.store(0, Ordering::Relaxed);
+		self.services
+			.server
+			.metrics
+			.instruments
+			.roomworker_global_backpressure
+			.record(0, &[]);
+		let instruments = &self.services.server.metrics.instruments;
+		instruments.roomworker_active_workers.record(0, &[]);
+		instruments.roomworker_inflight.record(0, &[]);
+	}
 
 	fn name(&self) -> &'static str { module_path!() }
 }
 
 impl Service {
-	pub async fn new_job(&self, job: QueueJob) -> Result<()> {
+	pub async fn new_job(&self, mut job: QueueJob) -> Result<()> {
+		job.queued_at_ms = millis_since_unix_epoch();
 		let job_id = self.data.save_job(&job).await?;
+		self.increment_persistent_backlog();
+		self.services
+			.server
+			.metrics
+			.instruments
+			.roomworker_jobs_queued
+			.add(1, &[]);
 		self.send
 			.get()
 			.expect("send channel must be set before new_job is called")
 			.send((job_id, job))
 			.await
-			.map_err(|e| err!("failed to send PDU to worker: {e}"))
+			.map_err(|e| {
+				self.services
+					.server
+					.metrics
+					.instruments
+					.roomworker_failures
+					.add(1, &[KeyValue::new("reason", "send")]);
+				err!("failed to send PDU to worker: {e}")
+			})
 	}
 
 	#[tracing::instrument(skip(self,channel,yielder), fields(%room_id))]
@@ -191,8 +264,31 @@ impl Service {
 			};
 			let Some((job_id, job)) = job else {
 				warn!("Room worker channel closed without shutdown?");
+				self.services
+					.server
+					.metrics
+					.instruments
+					.roomworker_failures
+					.add(1, &[KeyValue::new("reason", "channel_closed")]);
 				break;
 			};
+			self.decrement_backpressure();
+			self.increment_inflight();
+			self.services
+				.server
+				.metrics
+				.instruments
+				.roomworker_jobs_received
+				.add(1, &[]);
+			if job.queued_at_ms != 0 {
+				let wait = millis_since_unix_epoch().saturating_sub(job.queued_at_ms);
+				self.services
+					.server
+					.metrics
+					.instruments
+					.roomworker_queue_wait
+					.record(Duration::from_millis(wait).as_secs_f64(), &[]);
+			}
 			debug!(
 				%job_id,
 				event_id=%job.event_id,
@@ -200,12 +296,19 @@ impl Service {
 				backpressure=%channel.len(),
 				"Handling incoming job"
 			);
+			let lock_wait_start = Instant::now();
 			let _room_lock = self
 				.services
 				.event_handler
 				.mutex_federation
 				.lock(room_id.as_str())
 				.await;
+			self.services
+				.server
+				.metrics
+				.instruments
+				.roomworker_federation_lock_wait
+				.record(lock_wait_start.elapsed().as_secs_f64(), &[]);
 			debug!(%job_id, event_id=%job.event_id, origin=%job.origin, "Acquired room federation lock");
 
 			let event_type = KeyValue::new(
@@ -226,6 +329,8 @@ impl Service {
 				.handle_incoming_pdu(&job.origin, &job.room_id, &job.event_id, job.object, false)
 				.await;
 			self.data.finish_job(job_id);
+			self.decrement_persistent_backlog();
+			self.decrement_inflight();
 
 			let outcome = KeyValue::new("outcome", match &result {
 				| Ok(_) => "accepted",
@@ -258,6 +363,8 @@ pub struct QueueJob {
 	pub event_id: OwnedEventId,
 	pub room_id: OwnedRoomId,
 	pub object: CanonicalJsonObject,
+	#[serde(default)]
+	pub queued_at_ms: u64,
 }
 
 /// Known event types, or `other`, so remote servers cannot create new

@@ -377,6 +377,7 @@ async fn handle_room(
 			event_id: event_id.clone(),
 			origin: origin.to_owned(),
 			object: value,
+			queued_at_ms: 0,
 		};
 
 		results.push((event_id, services.rooms.queue.new_job(job).await));

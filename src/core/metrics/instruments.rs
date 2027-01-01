@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use opentelemetry::{
 	KeyValue,
-	metrics::{Counter, Histogram, Meter},
+	metrics::{Counter, Gauge, Histogram, Meter},
 };
 use opentelemetry_semantic_conventions::{attribute, metric};
 use tokio::runtime;
@@ -17,6 +17,16 @@ pub struct Instruments {
 	pub federation_incoming_pdu_lag: Histogram<f64>,
 	pub federation_incoming_edus: Counter<u64>,
 	pub federation_incoming_edu_duration: Histogram<f64>,
+
+	pub roomworker_global_backpressure: Gauge<u64>,
+	pub roomworker_active_workers: Gauge<u64>,
+	pub roomworker_persistent_backlog: Gauge<u64>,
+	pub roomworker_inflight: Gauge<u64>,
+	pub roomworker_jobs_received: Counter<u64>,
+	pub roomworker_jobs_queued: Counter<u64>,
+	pub roomworker_queue_wait: Histogram<f64>,
+	pub roomworker_federation_lock_wait: Histogram<f64>,
+	pub roomworker_failures: Counter<u64>,
 
 	pub sender_transaction_duration: Histogram<f64>,
 	pub sender_events: Counter<u64>,
@@ -102,6 +112,50 @@ impl Instruments {
 				"continuwuity.federation.incoming.edu.duration",
 				"Time taken to handle an incoming federation EDU",
 			),
+
+			roomworker_global_backpressure: meter
+				.u64_gauge("continuwuity.roomworker.global.backpressure")
+				.with_description("Number of jobs queued across all room worker queues")
+				.with_unit("{job}")
+				.build(),
+			roomworker_active_workers: meter
+				.u64_gauge("continuwuity.roomworker.active")
+				.with_description("Number of active room workers")
+				.with_unit("{worker}")
+				.build(),
+			roomworker_persistent_backlog: meter
+				.u64_gauge("continuwuity.roomworker.persistent_backlog")
+				.with_description("Number of jobs pending in persistent storage")
+				.with_unit("{job}")
+				.build(),
+			roomworker_inflight: meter
+				.u64_gauge("continuwuity.roomworker.inflight")
+				.with_description("Number of jobs currently being processed")
+				.with_unit("{job}")
+				.build(),
+			roomworker_jobs_received: meter
+				.u64_counter("continuwuity.roomworker.jobs.received")
+				.with_description("Jobs received by room workers")
+				.with_unit("{job}")
+				.build(),
+			roomworker_jobs_queued: meter
+				.u64_counter("continuwuity.roomworker.jobs.queued")
+				.with_description("Jobs added to the room queue")
+				.with_unit("{job}")
+				.build(),
+			roomworker_queue_wait: duration(
+				"continuwuity.roomworker.queue.wait",
+				"Time jobs wait in the room queue before processing",
+			),
+			roomworker_federation_lock_wait: duration(
+				"continuwuity.roomworker.federation.lock.wait",
+				"Time room jobs wait to acquire the federation room lock",
+			),
+			roomworker_failures: meter
+				.u64_counter("continuwuity.roomworker.failures")
+				.with_description("Room worker send, channel, and task failures")
+				.with_unit("{failure}")
+				.build(),
 
 			sender_transaction_duration: long_duration(
 				"continuwuity.sender.transaction.duration",
