@@ -72,8 +72,9 @@ impl super::Service {
 			.broad_filter_map(|event_id| async move {
 				self.services
 					.timeline
-					.pdu_exists(&event_id)
+					.get_pdu(&event_id)
 					.await
+					.is_ok()
 					.or_some(event_id)
 			})
 			.collect()
@@ -84,15 +85,15 @@ impl super::Service {
 				.pdu_ids
 				.iter()
 				.stream()
-				.broad_filter_map(|event_id| async move {
-					Some((
+				.broad_then(|event_id| async move {
+					(
 						event_id.clone(),
 						self.services
 							.timeline
 							.get_pdu(event_id)
 							.await
 							.expect("Event disappeared between filtering and fetching"),
-					))
+					)
 				})
 				.collect()
 				.await;
