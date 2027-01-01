@@ -918,6 +918,16 @@ pub struct Config {
 	#[serde(default = "default_max_room_worker_backpressure")]
 	pub max_room_worker_backpressure: usize,
 
+	/// Controls the maximum lifetime of a room worker in seconds.
+	/// After this number of seconds of inactivity, a room worker will destroy
+	/// itself.
+	///
+	/// default: 300
+	///
+	/// display: hidden
+	#[serde(default = "default_max_room_worker_lifetime")]
+	pub max_room_worker_lifetime: u64,
+
 	/// Allows federation requests to be made to itself
 	///
 	/// This isn't intended and is very likely a bug if federation requests are
@@ -3530,6 +3540,7 @@ fn default_delayed_events_max_scheduled() -> u64 { 100 }
 fn default_additional_scopes() -> Vec<Scope> { vec![Scope::new("profile".to_owned())] }
 
 fn default_max_room_worker_backpressure() -> usize { 1024 }
+fn default_max_room_worker_lifetime() -> u64 { 300 }
 
 // NOTE: This must be declared *after* every config struct in this file. The
 // example config generator writes sections in macro expansion order, and the

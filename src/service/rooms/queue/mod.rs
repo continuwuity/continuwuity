@@ -271,8 +271,8 @@ impl Service {
 					channel.close();
 					return;
 				},
-				() = tokio::time::sleep(Duration::from_mins(5)) => {
-					debug!("Room worker self-reaping (no activity in 5 minutes)");
+				() = tokio::time::sleep(Duration::from_secs(self.services.server.config.max_room_worker_lifetime)) => {
+					debug!("Room worker self-reaping (no activity in {} seconds)", self.services.server.config.max_room_worker_lifetime);
 					yielder.send(room_id).await.ok();
 					debug!("Room worker reaped. Goodbye.");
 					return;
