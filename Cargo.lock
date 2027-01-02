@@ -4942,7 +4942,7 @@ dependencies = [
 [[package]]
 name = "ruma"
 version = "0.18.0"
-source = "git+https://github.com/ruma/ruma.git?rev=45a11f87c9333ff080afd3947bfd75c588cbd712#45a11f87c9333ff080afd3947bfd75c588cbd712"
+source = "git+https://github.com/ruma/ruma.git?rev=29854d6e93e2d2a200abd52aa140f679f8c34e4b#29854d6e93e2d2a200abd52aa140f679f8c34e4b"
 dependencies = [
  "assign",
  "js_int",
@@ -4961,7 +4961,7 @@ dependencies = [
 [[package]]
 name = "ruma-appservice-api"
 version = "0.18.0"
-source = "git+https://github.com/ruma/ruma.git?rev=45a11f87c9333ff080afd3947bfd75c588cbd712#45a11f87c9333ff080afd3947bfd75c588cbd712"
+source = "git+https://github.com/ruma/ruma.git?rev=29854d6e93e2d2a200abd52aa140f679f8c34e4b#29854d6e93e2d2a200abd52aa140f679f8c34e4b"
 dependencies = [
  "http",
  "js_int",
@@ -4974,7 +4974,7 @@ dependencies = [
 [[package]]
 name = "ruma-client-api"
 version = "0.26.0"
-source = "git+https://github.com/ruma/ruma.git?rev=45a11f87c9333ff080afd3947bfd75c588cbd712#45a11f87c9333ff080afd3947bfd75c588cbd712"
+source = "git+https://github.com/ruma/ruma.git?rev=29854d6e93e2d2a200abd52aa140f679f8c34e4b#29854d6e93e2d2a200abd52aa140f679f8c34e4b"
 dependencies = [
  "as_variant",
  "assign",
@@ -4996,7 +4996,7 @@ dependencies = [
 [[package]]
 name = "ruma-common"
 version = "0.21.0"
-source = "git+https://github.com/ruma/ruma.git?rev=45a11f87c9333ff080afd3947bfd75c588cbd712#45a11f87c9333ff080afd3947bfd75c588cbd712"
+source = "git+https://github.com/ruma/ruma.git?rev=29854d6e93e2d2a200abd52aa140f679f8c34e4b#29854d6e93e2d2a200abd52aa140f679f8c34e4b"
 dependencies = [
  "as_variant",
  "base64 0.23.1",
@@ -5029,7 +5029,7 @@ dependencies = [
 [[package]]
 name = "ruma-events"
 version = "0.36.0"
-source = "git+https://github.com/ruma/ruma.git?rev=45a11f87c9333ff080afd3947bfd75c588cbd712#45a11f87c9333ff080afd3947bfd75c588cbd712"
+source = "git+https://github.com/ruma/ruma.git?rev=29854d6e93e2d2a200abd52aa140f679f8c34e4b#29854d6e93e2d2a200abd52aa140f679f8c34e4b"
 dependencies = [
  "as_variant",
  "indexmap 2.14.2",
@@ -5050,7 +5050,7 @@ dependencies = [
 [[package]]
 name = "ruma-federation-api"
 version = "0.17.0"
-source = "git+https://github.com/ruma/ruma.git?rev=45a11f87c9333ff080afd3947bfd75c588cbd712#45a11f87c9333ff080afd3947bfd75c588cbd712"
+source = "git+https://github.com/ruma/ruma.git?rev=29854d6e93e2d2a200abd52aa140f679f8c34e4b#29854d6e93e2d2a200abd52aa140f679f8c34e4b"
 dependencies = [
  "bytes",
  "http",
@@ -5072,7 +5072,7 @@ dependencies = [
 [[package]]
 name = "ruma-identifiers-validation"
 version = "0.14.1"
-source = "git+https://github.com/ruma/ruma.git?rev=45a11f87c9333ff080afd3947bfd75c588cbd712#45a11f87c9333ff080afd3947bfd75c588cbd712"
+source = "git+https://github.com/ruma/ruma.git?rev=29854d6e93e2d2a200abd52aa140f679f8c34e4b#29854d6e93e2d2a200abd52aa140f679f8c34e4b"
 dependencies = [
  "js_int",
  "thiserror 2.0.21",
@@ -5081,7 +5081,7 @@ dependencies = [
 [[package]]
 name = "ruma-macros"
 version = "0.20.3"
-source = "git+https://github.com/ruma/ruma.git?rev=45a11f87c9333ff080afd3947bfd75c588cbd712#45a11f87c9333ff080afd3947bfd75c588cbd712"
+source = "git+https://github.com/ruma/ruma.git?rev=29854d6e93e2d2a200abd52aa140f679f8c34e4b#29854d6e93e2d2a200abd52aa140f679f8c34e4b"
 dependencies = [
  "as_variant",
  "cfg-if",
@@ -5097,7 +5097,7 @@ dependencies = [
 [[package]]
 name = "ruma-push-gateway-api"
 version = "0.17.0"
-source = "git+https://github.com/ruma/ruma.git?rev=45a11f87c9333ff080afd3947bfd75c588cbd712#45a11f87c9333ff080afd3947bfd75c588cbd712"
+source = "git+https://github.com/ruma/ruma.git?rev=29854d6e93e2d2a200abd52aa140f679f8c34e4b#29854d6e93e2d2a200abd52aa140f679f8c34e4b"
 dependencies = [
  "js_int",
  "ruma-common",
@@ -5109,7 +5109,7 @@ dependencies = [
 [[package]]
 name = "ruma-signatures"
 version = "0.23.0"
-source = "git+https://github.com/ruma/ruma.git?rev=45a11f87c9333ff080afd3947bfd75c588cbd712#45a11f87c9333ff080afd3947bfd75c588cbd712"
+source = "git+https://github.com/ruma/ruma.git?rev=29854d6e93e2d2a200abd52aa140f679f8c34e4b#29854d6e93e2d2a200abd52aa140f679f8c34e4b"
 dependencies = [
  "base64 0.23.1",
  "ed25519-dalek",
@@ -5126,7 +5126,7 @@ dependencies = [
 [[package]]
 name = "ruma-state-res"
 version = "0.19.0"
-source = "git+https://github.com/ruma/ruma.git?rev=45a11f87c9333ff080afd3947bfd75c588cbd712#45a11f87c9333ff080afd3947bfd75c588cbd712"
+source = "git+https://github.com/ruma/ruma.git?rev=29854d6e93e2d2a200abd52aa140f679f8c34e4b#29854d6e93e2d2a200abd52aa140f679f8c34e4b"
 dependencies = [
  "js_int",
  "ruma-common",
