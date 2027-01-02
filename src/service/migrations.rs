@@ -1521,16 +1521,25 @@ async fn embed_rejection_status(services: &Services) -> Result {
 			else {
 				return;
 			};
-			let unsigned = pdu
-				.get_as_object_or_insert_default("unsigned", "unsigned")
-				.unwrap_or_else(|_| {
-					panic!(
-						"could not deserialize PDU {event_id} unsigned object as an object \
-						 (unrecoverable)"
-					)
-				});
+			let unsigned = match pdu.get_as_object_or_insert_default("unsigned", "unsigned") {
+				| Ok(unsigned) => unsigned,
+				| Err(e) => {
+					error!(
+						%event_id,
+						error=?e,
+						"Could not deserialize PDU unsigned field as an object; overwriting"
+					);
+					pdu.insert("unsigned".into(), CanonicalJsonValue::Object(Default::default()));
+					pdu.get_as_object_mut("unsigned", "unsigned")
+						.unwrap()
+						.unwrap()
+				},
+			};
 			unsigned.insert("org.continuwuity.rejected".into(), CanonicalJsonValue::Bool(true));
-			services.rooms.outlier.add_pdu_outlier(&event_id, unsigned);
+			services
+				.rooms
+				.outlier
+				.add_pdu_outlier(&event_id, &to_canonical_object(pdu).unwrap());
 		})
 		.await;
 	Ok(())
